@@ -3052,9 +3052,14 @@ bool Controller::handle_cmdu_1905_failed_connection_message(const sMacAddr &src_
 bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
                                                   ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    // TODO(PPM-4384): Parse and store Beacon Metrics Response measurements.
     const auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "got beacon response from STA. mid: 0x" << std::hex << mid;
+
+    // ACK the response even when no report is usable.
+    auto response = cmdu_rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
+    if (response) {
+        database.record_6ghz_beacon_metrics(src_mac, *response);
+    }
 
     if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {
         LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
