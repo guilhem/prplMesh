@@ -7,19 +7,28 @@ here=$(dirname "$(realpath "$0")")
 usage() {
     echo "Usage: build-apk.sh OUTPUT [SOURCE_FEED TRUSTED_PUBLIC_KEY]
        build-apk.sh --compile {mipsel_24kc|aarch64_generic} OUTPUT
-       build-apk.sh --from-build INPUT OUTPUT" >&2
+       build-apk.sh --from-build INPUT OUTPUT
+       build-apk.sh --test-upgrade INPUT BASELINE OUTPUT" >&2
     exit 1
 }
 
 compile_only=
 source_feed=
 trusted_key=
+baseline=
 case ${1-} in
     --compile)
         [[ $# == 3 && ($2 == mipsel_24kc || $2 == aarch64_generic) ]] || usage
         compile_only=$2
         unset APK_SIGNING_KEY
         shift 2
+        ;;
+    --test-upgrade)
+        [[ $# == 4 ]] || usage
+        unset APK_SIGNING_KEY
+        source_feed=$(realpath -e -- "$2")
+        baseline=$(realpath -e -- "$3")
+        shift 3
         ;;
     --from-build)
         # Unsigned compiler outputs are trusted only within the same CI run.
@@ -130,6 +139,9 @@ sign_and_test() (
         test -x "$bin/beerocks_controller"
         test -x "$bin/beerocks_cli"
     done
+    if [[ -n $baseline ]]; then
+        "$here/test-upgrade.sh" "$apk" "$baseline" "$source_feed" "$release" "$arch" "$version"
+    fi
 )
 
 sdk_files=()
@@ -172,6 +184,16 @@ if [[ -z $source_feed ]]; then
     done
     if [[ -n $compile_only ]]; then
         mkdir "$out"
+        # Link against the SDK install tree before OpenWrt strips section headers.
+        # The probe travels alongside the unsigned build and never enters a feed.
+        sdk=$work/$compile_only
+        stage=("$sdk"/staging_dir/target-*)
+        prefix=("$sdk"/build_dir/target-*/prplMesh-*/ipkg-install/usr/libexec/prplmesh)
+        cxx=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-g++)
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" \
+            -std=c++17 -Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib" \
+            -Wl,-rpath-link,"${prefix[0]}/lib:${stage[0]}/usr/lib" \
+            "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

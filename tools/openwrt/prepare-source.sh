@@ -14,6 +14,10 @@ sed -i -e "s/^PKG_HASH:=.*/PKG_HASH:=$hash/" \
        -e "s|^PKG_SOURCE_URL:=.*|PKG_SOURCE_URL:=file://$(dirname "$archive")|" \
        -e "s/^PKG_SOURCE:=.*/PKG_SOURCE:=$(basename "$archive")/" "$package/Makefile"
 
+# Keep only prplMesh's install tree for the cross-compiled QEMU consumer.
+sed -i '/^include .*\/rules.mk$/a override CONFIG_AUTOREMOVE:=' "$package/Makefile"
+patch --batch --fuzz=0 -p1 -d "$package" <"$here/steering-uci.patch"
+
 # These files already contain the NBAPI guard or the required cstdint
 # include. Filter by path so offsets in unrelated hunks do not matter.
 cd "$package/patches"
