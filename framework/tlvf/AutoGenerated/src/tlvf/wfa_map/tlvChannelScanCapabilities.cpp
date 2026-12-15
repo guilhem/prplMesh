@@ -100,7 +100,6 @@ bool tlvChannelScanCapabilities::add_radio_list(std::shared_ptr<cRadiosWithScanC
     size_t len = ptr->getLen();
     m_radio_list_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -118,30 +117,7 @@ void tlvChannelScanCapabilities::class_swap()
 
 bool tlvChannelScanCapabilities::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvChannelScanCapabilities::get_initial_size()
@@ -162,19 +138,16 @@ bool tlvChannelScanCapabilities::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_CHANNEL_SCAN_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_radio_list_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_radio_list_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -293,7 +266,6 @@ bool cRadiosWithScanCapabilities::add_operating_classes_list(std::shared_ptr<cOp
     size_t len = ptr->getLen();
     m_operating_classes_list_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -308,33 +280,6 @@ void cRadiosWithScanCapabilities::class_swap()
     for (size_t i = 0; i < m_operating_classes_list_idx__; i++){
         std::get<1>(operating_classes_list(i)).class_swap();
     }
-}
-
-bool cRadiosWithScanCapabilities::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cRadiosWithScanCapabilities::get_initial_size()
@@ -355,25 +300,21 @@ bool cRadiosWithScanCapabilities::init()
     }
     m_radio_uid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_radio_uid->struct_init(); }
     m_capabilities = reinterpret_cast<sCapabilities*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sCapabilities))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sCapabilities) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_capabilities->struct_init(); }
     m_minimum_scan_interval = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     m_operating_classes_list_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_operating_classes_list_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_operating_classes_list = reinterpret_cast<cOperatingClasses*>(m_buff_ptr__);
@@ -455,7 +396,6 @@ bool cOperatingClasses::alloc_channel_list(size_t count) {
     m_channel_list_idx__ += count;
     *m_channel_list_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -463,33 +403,6 @@ bool cOperatingClasses::alloc_channel_list(size_t count) {
 
 void cOperatingClasses::class_swap()
 {
-}
-
-bool cOperatingClasses::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cOperatingClasses::get_initial_size()
@@ -508,20 +421,17 @@ bool cOperatingClasses::init()
     }
     m_operating_class = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_channel_list_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_channel_list_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_channel_list = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     uint8_t channel_list_length = *m_channel_list_length;
     m_channel_list_idx__ = channel_list_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (channel_list_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (channel_list_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

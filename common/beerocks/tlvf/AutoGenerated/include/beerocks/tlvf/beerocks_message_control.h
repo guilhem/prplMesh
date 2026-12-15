@@ -37,7 +37,6 @@ class cACTION_CONTROL_SLAVE_HANDSHAKE_REQUEST : public BaseClass
             return (eActionOp_CONTROL)(ACTION_CONTROL_SLAVE_HANDSHAKE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -56,7 +55,6 @@ class cACTION_CONTROL_SLAVE_HANDSHAKE_RESPONSE : public BaseClass
             return (eActionOp_CONTROL)(ACTION_CONTROL_SLAVE_HANDSHAKE_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -86,7 +84,6 @@ class cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION : public BaseClass
         uint8_t& low_pass_filter_on();
         uint8_t& enable_repeater_mode();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -121,7 +118,6 @@ class cACTION_CONTROL_SLAVE_JOINED_RESPONSE : public BaseClass
         uint8_t& err_code();
         sSonConfig& config();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -146,7 +142,6 @@ class cACTION_CONTROL_ARP_QUERY_REQUEST : public BaseClass
         }
         sArpQuery& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -167,7 +162,6 @@ class cACTION_CONTROL_ARP_QUERY_RESPONSE : public BaseClass
         }
         sArpMonitorData& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -188,7 +182,6 @@ class cACTION_CONTROL_CHANGE_MODULE_LOGGING_LEVEL : public BaseClass
         }
         sLoggingLevelChange& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -209,7 +202,6 @@ class cACTION_CONTROL_HOSTAP_CSA_ERROR_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -230,7 +222,6 @@ class cACTION_CONTROL_HOSTAP_CSA_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -251,7 +242,6 @@ class cACTION_CONTROL_HOSTAP_ACS_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -272,7 +262,6 @@ class cACTION_CONTROL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION : public BaseClass
         }
         sDfsCacCompleted& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -293,7 +282,6 @@ class cACTION_CONTROL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION : public BaseCla
         }
         sDfsChannelAvailable& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -314,7 +302,6 @@ class cACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST : public Ba
         }
         sApSetRestrictedFailsafe& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -335,7 +322,6 @@ class cACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE : public B
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -356,7 +342,6 @@ class cACTION_CONTROL_HOSTAP_CHANNEL_SWITCH_ACS_START : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -377,7 +362,6 @@ class cACTION_CONTROL_HOSTAP_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST : public Ba
         }
         uint32_t& attempts();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -398,7 +382,6 @@ class cACTION_CONTROL_HOSTAP_STATS_MEASUREMENT_REQUEST : public BaseClass
         }
         uint8_t& sync();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -424,7 +407,6 @@ class cACTION_CONTROL_HOSTAP_STATS_MEASUREMENT_RESPONSE : public BaseClass
         std::tuple<bool, sStaStatsParams&> sta_stats(size_t idx);
         bool alloc_sta_stats(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -451,7 +433,6 @@ class cACTION_CONTROL_HOSTAP_LOAD_MEASUREMENT_NOTIFICATION : public BaseClass
         }
         sApLoadNotificationParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -472,7 +453,6 @@ class cACTION_CONTROL_HOSTAP_SET_NEIGHBOR_11K_REQUEST : public BaseClass
         }
         sNeighborSetParams11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -493,7 +473,6 @@ class cACTION_CONTROL_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST : public BaseClass
         }
         sNeighborRemoveParams11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -514,7 +493,6 @@ class cACTION_CONTROL_HOSTAP_ACTIVITY_NOTIFICATION : public BaseClass
         }
         sApActivityNotificationParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -535,7 +513,6 @@ class cACTION_CONTROL_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION : public BaseClass
         }
         sVapsList& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -556,7 +533,6 @@ class cACTION_CONTROL_HOSTAP_AP_DISABLED_NOTIFICATION : public BaseClass
         }
         int8_t& vap_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -578,7 +554,6 @@ class cACTION_CONTROL_HOSTAP_AP_ENABLED_NOTIFICATION : public BaseClass
         int8_t& vap_id();
         sVapInfo& vap_info();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -602,7 +577,6 @@ class cACTION_CONTROL_BSS_SET_QOS_MANAGEMENT_REQUEST : public BaseClass
         uint8_t& mscs_enable();
         uint8_t& scs_enable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -625,7 +599,6 @@ class cACTION_CONTROL_CLIENT_START_MONITORING_REQUEST : public BaseClass
         }
         sClientMonitoringParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -646,7 +619,6 @@ class cACTION_CONTROL_CLIENT_START_MONITORING_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -667,7 +639,6 @@ class cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_REQUEST : public BaseClass
         }
         sNodeRssiMeasurementRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -688,7 +659,6 @@ class cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE : public BaseClass
         }
         sNodeRssiMeasurement& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -709,7 +679,6 @@ class cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_START_NOTIFICATION : public Bas
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -730,7 +699,6 @@ class cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE : public BaseClass
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -751,7 +719,6 @@ class cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_NOTIFICATION : public BaseClass
         }
         sNodeRssiMeasurement& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -772,7 +739,6 @@ class cACTION_CONTROL_CLIENT_NO_ACTIVITY_NOTIFICATION : public BaseClass
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -793,7 +759,6 @@ class cACTION_CONTROL_CLIENT_NO_RESPONSE_NOTIFICATION : public BaseClass
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -815,7 +780,6 @@ class cACTION_CONTROL_CLIENT_NEW_IP_ADDRESS_NOTIFICATION : public BaseClass
         sMacAddr& mac();
         beerocks::net::sIpv4Addr& ipv4();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -841,7 +805,6 @@ class cACTION_CONTROL_CLIENT_DISCONNECT_REQUEST : public BaseClass
         uint32_t& reason();
         eClientDisconnectSource& src();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -866,7 +829,6 @@ class cACTION_CONTROL_CLIENT_DISCONNECT_RESPONSE : public BaseClass
         }
         sClientDisconnectResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -892,7 +854,6 @@ class cACTION_CONTROL_CLIENT_DHCP_COMPLETE_NOTIFICATION : public BaseClass
         bool set_name(const std::string& str);
         bool set_name(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -917,7 +878,6 @@ class cACTION_CONTROL_CLIENT_ARP_MONITOR_NOTIFICATION : public BaseClass
         }
         sArpMonitorData& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -938,7 +898,6 @@ class cACTION_CONTROL_CLIENT_BEACON_11K_REQUEST : public BaseClass
         }
         sBeaconRequest11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -959,7 +918,6 @@ class cACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE : public BaseClass
         }
         sBeaconResponse11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -980,7 +938,6 @@ class cACTION_CONTROL_STEERING_CLIENT_SET_GROUP_REQUEST : public BaseClass
         }
         sSteeringSetGroupRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1001,7 +958,6 @@ class cACTION_CONTROL_STEERING_CLIENT_SET_GROUP_RESPONSE : public BaseClass
         }
         sSteeringSetGroupResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1022,7 +978,6 @@ class cACTION_CONTROL_STEERING_CLIENT_SET_REQUEST : public BaseClass
         }
         sSteeringClientSetRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1043,7 +998,6 @@ class cACTION_CONTROL_STEERING_CLIENT_SET_RESPONSE : public BaseClass
         }
         sSteeringClientSetResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1064,7 +1018,6 @@ class cACTION_CONTROL_STEERING_EVENT_CLIENT_ACTIVITY_NOTIFICATION : public BaseC
         }
         sSteeringEvActivity& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1085,7 +1038,6 @@ class cACTION_CONTROL_STEERING_EVENT_SNR_XING_NOTIFICATION : public BaseClass
         }
         sSteeringEvSnrXing& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1106,7 +1058,6 @@ class cACTION_CONTROL_STEERING_EVENT_PROBE_REQ_NOTIFICATION : public BaseClass
         }
         sSteeringEvProbeReq& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1127,7 +1078,6 @@ class cACTION_CONTROL_STEERING_EVENT_AUTH_FAIL_NOTIFICATION : public BaseClass
         }
         sSteeringEvAuthFail& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1148,7 +1098,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST : public BaseClass
         }
         sTriggerChannelScanParams& scan_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1169,7 +1118,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1189,7 +1137,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST : public BaseClass
             return (eActionOp_CONTROL)(ACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1209,7 +1156,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_TRIGGERED_NOTIFICATION : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1233,7 +1179,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_RESULTS_NOTIFICATION : public BaseClass
         //1 - notification contains a result dump, 0 - notification that results are ready
         uint8_t& is_dump();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1257,7 +1202,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_ABORT_NOTIFICATION : public BaseClass
         uint8_t& reason();
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1279,7 +1223,6 @@ class cACTION_CONTROL_CHANNEL_SCAN_FINISHED_NOTIFICATION : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

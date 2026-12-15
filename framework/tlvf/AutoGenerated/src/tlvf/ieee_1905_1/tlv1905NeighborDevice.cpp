@@ -65,7 +65,6 @@ bool tlv1905NeighborDevice::alloc_mac_al_1905_device(size_t count) {
     }
     m_mac_al_1905_device_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -86,30 +85,7 @@ void tlv1905NeighborDevice::class_swap()
 
 bool tlv1905NeighborDevice::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlv1905NeighborDevice::get_initial_size()
@@ -130,18 +106,15 @@ bool tlv1905NeighborDevice::init()
     m_type = reinterpret_cast<eTlvType*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvType::TLV_1905_NEIGHBOR_DEVICE;
     if (!buffPtrIncrementSafe(sizeof(eTlvType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvType) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_mac_local_iface = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
@@ -154,7 +127,6 @@ bool tlv1905NeighborDevice::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_mac_al_1905_device_idx__ = len/sizeof(sMacAl1905Device);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }

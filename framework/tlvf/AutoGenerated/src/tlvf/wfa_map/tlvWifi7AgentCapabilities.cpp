@@ -132,7 +132,6 @@ bool tlvWifi7AgentCapabilities::add_radio_wifi7_capabilities(std::shared_ptr<cRa
     size_t len = ptr->getLen();
     m_radio_wifi7_capabilities_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -152,30 +151,7 @@ void tlvWifi7AgentCapabilities::class_swap()
 
 bool tlvWifi7AgentCapabilities::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvWifi7AgentCapabilities::get_initial_size()
@@ -200,38 +176,32 @@ bool tlvWifi7AgentCapabilities::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_WIFI_7_AGENT_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_max_num_mlds = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
     m_flags1 = reinterpret_cast<sFlags1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags1) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sFlags1); }
     if (!m_parse__) { m_flags1->struct_init(); }
     m_flags2 = reinterpret_cast<sFlags2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags2) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sFlags2); }
     if (!m_parse__) { m_flags2->struct_init(); }
     m_reserved = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (13))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (13) << ") Failed!";
         return false;
     }
     m_reserved_idx__  = 13;
@@ -241,7 +211,6 @@ bool tlvWifi7AgentCapabilities::init()
     m_num_radio = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_radio = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -374,7 +343,6 @@ bool cRadioWifi7Capabilities::add_ap_wifi7_capabilities(std::shared_ptr<cWifi7Ca
     m_bsta_wifi7_capabilities = (cWifi7Capabilities *)((uint8_t *)(m_bsta_wifi7_capabilities) + len - ptr->get_initial_size());
     m_ap_wifi7_capabilities_ptr = ptr;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -428,7 +396,6 @@ bool cRadioWifi7Capabilities::add_bsta_wifi7_capabilities(std::shared_ptr<cWifi7
     size_t len = ptr->getLen();
     m_bsta_wifi7_capabilities_ptr = ptr;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -442,33 +409,6 @@ void cRadioWifi7Capabilities::class_swap()
     m_bsta_modes_support->struct_swap();
     if (m_ap_wifi7_capabilities_ptr) { m_ap_wifi7_capabilities_ptr->class_swap(); }
     if (m_bsta_wifi7_capabilities_ptr) { m_bsta_wifi7_capabilities_ptr->class_swap(); }
-}
-
-bool cRadioWifi7Capabilities::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cRadioWifi7Capabilities::get_initial_size()
@@ -489,25 +429,21 @@ bool cRadioWifi7Capabilities::init()
     }
     m_ruid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ruid->struct_init(); }
     m_reserved = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (24))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (24) << ") Failed!";
         return false;
     }
     m_reserved_idx__  = 24;
     m_ap_modes_support = reinterpret_cast<sWifi7CapabilitiesSupport*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sWifi7CapabilitiesSupport))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sWifi7CapabilitiesSupport) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ap_modes_support->struct_init(); }
     m_bsta_modes_support = reinterpret_cast<sWifi7CapabilitiesSupport*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sWifi7CapabilitiesSupport))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sWifi7CapabilitiesSupport) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bsta_modes_support->struct_init(); }
@@ -632,7 +568,6 @@ bool cWifi7Capabilities::add_str_config(std::shared_ptr<cRadioConfig> ptr) {
     m_emlmr_config = (cRadioConfig *)((uint8_t *)(m_emlmr_config) + len - ptr->get_initial_size());
     m_str_config_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -714,7 +649,6 @@ bool cWifi7Capabilities::add_nstr_config(std::shared_ptr<cRadioConfig> ptr) {
     m_emlmr_config = (cRadioConfig *)((uint8_t *)(m_emlmr_config) + len - ptr->get_initial_size());
     m_nstr_config_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -792,7 +726,6 @@ bool cWifi7Capabilities::add_emlsr_config(std::shared_ptr<cRadioConfig> ptr) {
     m_emlmr_config = (cRadioConfig *)((uint8_t *)(m_emlmr_config) + len - ptr->get_initial_size());
     m_emlsr_config_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -866,7 +799,6 @@ bool cWifi7Capabilities::add_emlmr_config(std::shared_ptr<cRadioConfig> ptr) {
     size_t len = ptr->getLen();
     m_emlmr_config_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -889,33 +821,6 @@ void cWifi7Capabilities::class_swap()
     }
 }
 
-bool cWifi7Capabilities::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cWifi7Capabilities::get_initial_size()
 {
     size_t class_size = 0;
@@ -935,7 +840,6 @@ bool cWifi7Capabilities::init()
     m_num_str_records = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_str_records = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_str_config = reinterpret_cast<cRadioConfig*>(m_buff_ptr__);
@@ -957,7 +861,6 @@ bool cWifi7Capabilities::init()
     m_num_nstr_records = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_nstr_records = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_nstr_config = reinterpret_cast<cRadioConfig*>(m_buff_ptr__);
@@ -979,7 +882,6 @@ bool cWifi7Capabilities::init()
     m_num_emlsr_records = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_emlsr_records = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_emlsr_config = reinterpret_cast<cRadioConfig*>(m_buff_ptr__);
@@ -1001,7 +903,6 @@ bool cWifi7Capabilities::init()
     m_num_emlmr_records = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_emlmr_records = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_emlmr_config = reinterpret_cast<cRadioConfig*>(m_buff_ptr__);
@@ -1048,33 +949,6 @@ void cRadioConfig::class_swap()
     m_frequency_separation->struct_swap();
 }
 
-bool cRadioConfig::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cRadioConfig::get_initial_size()
 {
     size_t class_size = 0;
@@ -1091,13 +965,11 @@ bool cRadioConfig::init()
     }
     m_ruid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ruid->struct_init(); }
     m_frequency_separation = reinterpret_cast<sFrequencySeparation*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFrequencySeparation))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFrequencySeparation) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_frequency_separation->struct_init(); }

@@ -43,33 +43,6 @@ void cDppAttrInitiatorCapabilities::class_swap()
     m_initiator_capabilities->struct_swap();
 }
 
-bool cDppAttrInitiatorCapabilities::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cDppAttrInitiatorCapabilities::get_initial_size()
 {
     size_t class_size = 0;
@@ -88,18 +61,15 @@ bool cDppAttrInitiatorCapabilities::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_INITIATOR_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0x1;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_initiator_capabilities = reinterpret_cast<cDppAttrInitiatorCapabilities::sWecICapabilitiesBitfield*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(cDppAttrInitiatorCapabilities::sWecICapabilitiesBitfield))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(cDppAttrInitiatorCapabilities::sWecICapabilitiesBitfield) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_initiator_capabilities->struct_init(); }
@@ -135,33 +105,6 @@ void cDppAttrResponderCapabilities::class_swap()
     m_responder_capabilities->struct_swap();
 }
 
-bool cDppAttrResponderCapabilities::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cDppAttrResponderCapabilities::get_initial_size()
 {
     size_t class_size = 0;
@@ -180,17 +123,14 @@ bool cDppAttrResponderCapabilities::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_RESPONDER_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_responder_capabilities = reinterpret_cast<cDppAttrResponderCapabilities::sWecRCapabilitiesBitfield*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(cDppAttrResponderCapabilities::sWecRCapabilitiesBitfield))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(cDppAttrResponderCapabilities::sWecRCapabilitiesBitfield) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_responder_capabilities->struct_init(); }
@@ -256,7 +196,6 @@ bool cDppAttrWrappedDataAttribute::alloc_wrapped_data(size_t count) {
     }
     m_wrapped_data_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -271,30 +210,7 @@ void cDppAttrWrappedDataAttribute::class_swap()
 
 bool cDppAttrWrappedDataAttribute::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrWrappedDataAttribute::get_initial_size()
@@ -314,13 +230,11 @@ bool cDppAttrWrappedDataAttribute::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_WRAPPED_DATA;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_wrapped_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -331,7 +245,6 @@ bool cDppAttrWrappedDataAttribute::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_wrapped_data_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -397,7 +310,6 @@ bool cDppAttrInitiatorAuthenticatingTag::alloc_initiator_authenticating_tag(size
     }
     m_initiator_authenticating_tag_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -412,30 +324,7 @@ void cDppAttrInitiatorAuthenticatingTag::class_swap()
 
 bool cDppAttrInitiatorAuthenticatingTag::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrInitiatorAuthenticatingTag::get_initial_size()
@@ -455,13 +344,11 @@ bool cDppAttrInitiatorAuthenticatingTag::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_INITIATOR_AUTHENTICATING_TAG;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_initiator_authenticating_tag = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -472,7 +359,6 @@ bool cDppAttrInitiatorAuthenticatingTag::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_initiator_authenticating_tag_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -538,7 +424,6 @@ bool cDppAttrResponderAuthenticatingTag::alloc_responder_authenticating_tag(size
     }
     m_responder_authenticating_tag_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -553,30 +438,7 @@ void cDppAttrResponderAuthenticatingTag::class_swap()
 
 bool cDppAttrResponderAuthenticatingTag::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrResponderAuthenticatingTag::get_initial_size()
@@ -596,13 +458,11 @@ bool cDppAttrResponderAuthenticatingTag::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_RESPONDER_AUTHENTICATING_TAG;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_responder_authenticating_tag = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -613,7 +473,6 @@ bool cDppAttrResponderAuthenticatingTag::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_responder_authenticating_tag_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -691,7 +550,6 @@ bool cDppAttrDppConfigurationObject::alloc_configuration_object(size_t count) {
     }
     m_configuration_object_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -706,30 +564,7 @@ void cDppAttrDppConfigurationObject::class_swap()
 
 bool cDppAttrDppConfigurationObject::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrDppConfigurationObject::get_initial_size()
@@ -749,13 +584,11 @@ bool cDppAttrDppConfigurationObject::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DPP_CONFIGURATION_OBJECT;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_configuration_object = reinterpret_cast<char*>(m_buff_ptr__);
@@ -766,7 +599,6 @@ bool cDppAttrDppConfigurationObject::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_configuration_object_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -844,7 +676,6 @@ bool cDppAttrDppConnector::alloc_connector(size_t count) {
     }
     m_connector_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -859,30 +690,7 @@ void cDppAttrDppConnector::class_swap()
 
 bool cDppAttrDppConnector::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrDppConnector::get_initial_size()
@@ -902,13 +710,11 @@ bool cDppAttrDppConnector::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DPP_CONNECTOR;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_connector = reinterpret_cast<char*>(m_buff_ptr__);
@@ -919,7 +725,6 @@ bool cDppAttrDppConnector::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_connector_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -997,7 +802,6 @@ bool cDppAttrDppConfigurationRequestObject::alloc_configuration_request_object(s
     }
     m_configuration_request_object_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1012,30 +816,7 @@ void cDppAttrDppConfigurationRequestObject::class_swap()
 
 bool cDppAttrDppConfigurationRequestObject::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrDppConfigurationRequestObject::get_initial_size()
@@ -1055,13 +836,11 @@ bool cDppAttrDppConfigurationRequestObject::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DPP_CONFIGURATION_REQUEST_OBJECT;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_configuration_request_object = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1072,7 +851,6 @@ bool cDppAttrDppConfigurationRequestObject::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_configuration_request_object_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1150,7 +928,6 @@ bool cDppAttrBootstrappingKey::alloc_configuration_request_object(size_t count) 
     }
     m_configuration_request_object_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1165,30 +942,7 @@ void cDppAttrBootstrappingKey::class_swap()
 
 bool cDppAttrBootstrappingKey::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrBootstrappingKey::get_initial_size()
@@ -1208,13 +962,11 @@ bool cDppAttrBootstrappingKey::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_BOOTSTRAPPING_KEY;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_configuration_request_object = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1225,7 +977,6 @@ bool cDppAttrBootstrappingKey::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_configuration_request_object_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1311,7 +1062,6 @@ bool cDppAttrCodeIdentifier::alloc_code_identifier(size_t count) {
     }
     m_code_identifier_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1326,30 +1076,7 @@ void cDppAttrCodeIdentifier::class_swap()
 
 bool cDppAttrCodeIdentifier::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrCodeIdentifier::get_initial_size()
@@ -1369,13 +1096,11 @@ bool cDppAttrCodeIdentifier::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_CODE_IDENTIFIER;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_code_identifier = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1386,7 +1111,6 @@ bool cDppAttrCodeIdentifier::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_code_identifier_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1464,7 +1188,6 @@ bool cDppAttrBootstrappingInfo::alloc_bootstrapping_info(size_t count) {
     }
     m_bootstrapping_info_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1479,30 +1202,7 @@ void cDppAttrBootstrappingInfo::class_swap()
 
 bool cDppAttrBootstrappingInfo::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrBootstrappingInfo::get_initial_size()
@@ -1522,13 +1222,11 @@ bool cDppAttrBootstrappingInfo::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_BOOTSTRAPPING_INFO;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_bootstrapping_info = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1539,7 +1237,6 @@ bool cDppAttrBootstrappingInfo::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_bootstrapping_info_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1605,7 +1302,6 @@ bool cDppAttrDppEnvelopedData::alloc_enveloped_data(size_t count) {
     }
     m_enveloped_data_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1620,30 +1316,7 @@ void cDppAttrDppEnvelopedData::class_swap()
 
 bool cDppAttrDppEnvelopedData::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrDppEnvelopedData::get_initial_size()
@@ -1663,13 +1336,11 @@ bool cDppAttrDppEnvelopedData::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DPP_ENVELOPED_DATA;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_enveloped_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -1680,7 +1351,6 @@ bool cDppAttrDppEnvelopedData::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_enveloped_data_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1758,7 +1428,6 @@ bool cDppAttrDppConnectionStatusObject::alloc_dpp_connection_status_json_object(
     }
     m_dpp_connection_status_json_object_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1773,30 +1442,7 @@ void cDppAttrDppConnectionStatusObject::class_swap()
 
 bool cDppAttrDppConnectionStatusObject::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cDppAttrDppConnectionStatusObject::get_initial_size()
@@ -1816,13 +1462,11 @@ bool cDppAttrDppConnectionStatusObject::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_CONN_STATUS_OBJECT;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_dpp_connection_status_json_object = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1833,7 +1477,6 @@ bool cDppAttrDppConnectionStatusObject::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_dpp_connection_status_json_object_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1869,33 +1512,6 @@ void cDppAttrReconfigurationFlags::class_swap()
     m_reconfiguration_flags->struct_swap();
 }
 
-bool cDppAttrReconfigurationFlags::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cDppAttrReconfigurationFlags::get_initial_size()
 {
     size_t class_size = 0;
@@ -1914,18 +1530,15 @@ bool cDppAttrReconfigurationFlags::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_RECONFIGURATION_FLAGS;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0x1;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_reconfiguration_flags = reinterpret_cast<cDppAttrReconfigurationFlags::sWecReconfigurationFlags*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(cDppAttrReconfigurationFlags::sWecReconfigurationFlags))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(cDppAttrReconfigurationFlags::sWecReconfigurationFlags) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_reconfiguration_flags->struct_init(); }
@@ -1991,7 +1604,6 @@ bool cDppAttrEtagId::alloc_etag_id(size_t count) {
     }
     m_etag_id_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -2001,33 +1613,6 @@ void cDppAttrEtagId::class_swap()
 {
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_type));
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_length));
-}
-
-bool cDppAttrEtagId::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cDppAttrEtagId::get_initial_size()
@@ -2047,12 +1632,10 @@ bool cDppAttrEtagId::init()
     m_type = reinterpret_cast<eWecDppAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_E_TAG_ID;
     if (!buffPtrIncrementSafe(sizeof(eWecDppAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWecDppAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_etag_id = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -2060,7 +1643,6 @@ bool cDppAttrEtagId::init()
         size_t len = getBuffRemainingBytes();
         m_etag_id_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }

@@ -148,7 +148,6 @@ class cRadioScanResult : public BaseClass
         uint32_t& aggregate_scan_duration();
         eScanType& scan_type();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -221,7 +220,6 @@ class cNeighbors : public BaseClass
         uint16_t* station_count();
         bool set_station_count(const uint16_t station_count);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

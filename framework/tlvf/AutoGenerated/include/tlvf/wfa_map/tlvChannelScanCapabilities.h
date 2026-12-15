@@ -117,7 +117,6 @@ class cRadiosWithScanCapabilities : public BaseClass
         std::shared_ptr<cOperatingClasses> create_operating_classes_list();
         bool add_operating_classes_list(std::shared_ptr<cOperatingClasses> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -148,7 +147,6 @@ class cOperatingClasses : public BaseClass
         bool set_channel_list(const void* buffer, size_t size);
         bool alloc_channel_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

@@ -174,7 +174,6 @@ class cPreferenceOperatingClasses : public BaseClass
         bool alloc_channel_list(size_t count = 1);
         sFlags& flags();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

@@ -72,7 +72,6 @@ class cRadioInfo : public BaseClass
         std::shared_ptr<cRadioBssInfo> create_radio_bss_list();
         bool add_radio_bss_list(std::shared_ptr<cRadioBssInfo> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -101,7 +100,6 @@ class cRadioBssInfo : public BaseClass
         bool set_ssid(const char buffer[], size_t size);
         bool alloc_ssid(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

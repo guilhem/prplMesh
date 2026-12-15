@@ -301,7 +301,6 @@ class cDppAttrInitiatorCapabilities : public BaseClass
         const uint8_t& length();
         cDppAttrInitiatorCapabilities::sWecICapabilitiesBitfield& initiator_capabilities();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -340,7 +339,6 @@ class cDppAttrResponderCapabilities : public BaseClass
         uint8_t& length();
         cDppAttrResponderCapabilities::sWecRCapabilitiesBitfield& responder_capabilities();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -677,7 +675,6 @@ class cDppAttrReconfigurationFlags : public BaseClass
         uint8_t& length();
         cDppAttrReconfigurationFlags::sWecReconfigurationFlags& reconfiguration_flags();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -701,7 +698,6 @@ class cDppAttrEtagId : public BaseClass
         bool set_etag_id(const void* buffer, size_t size);
         bool alloc_etag_id(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

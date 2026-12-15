@@ -75,7 +75,6 @@ class cSsidVlanId : public BaseClass
         //0x0FFF - 0xFFFF: Reserved
         uint16_t& vlan_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

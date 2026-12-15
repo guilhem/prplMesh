@@ -144,7 +144,6 @@ class cMeasurementReportElement : public BaseClass
         uint8_t& antenna_id();
         uint32_t& parent_tsf();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

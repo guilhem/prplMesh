@@ -39,7 +39,6 @@ class cACSChannelList : public BaseClass
         std::shared_ptr<cExcludeList> create_acs_list();
         bool add_acs_list(std::shared_ptr<cExcludeList> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -65,7 +64,6 @@ class cExcludeList : public BaseClass
         bool set_exclude_channels(const void* buffer, size_t size);
         bool alloc_exclude_channels(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

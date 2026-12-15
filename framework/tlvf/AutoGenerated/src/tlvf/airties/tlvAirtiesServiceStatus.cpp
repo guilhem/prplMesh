@@ -39,33 +39,6 @@ void tlvAirtiesServiceStatus::class_swap()
     m_payload->struct_swap();
 }
 
-bool tlvAirtiesServiceStatus::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t tlvAirtiesServiceStatus::get_initial_size()
 {
     size_t class_size = 0;
@@ -82,12 +55,10 @@ bool tlvAirtiesServiceStatus::init()
     }
     m_tlv_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_payload = reinterpret_cast<sServiceStatusTlvPayload*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sServiceStatusTlvPayload))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sServiceStatusTlvPayload) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_payload->struct_init(); }

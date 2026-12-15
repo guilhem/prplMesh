@@ -91,7 +91,6 @@ class cRadiosToScan : public BaseClass
         std::shared_ptr<cOperatingClasses> create_operating_classes_list();
         bool add_operating_classes_list(std::shared_ptr<cOperatingClasses> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

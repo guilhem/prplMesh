@@ -39,7 +39,6 @@ class cACTION_CLI_ENABLE_DIAGNOSTICS_MEASUREMENTS : public BaseClass
         }
         int8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -60,7 +59,6 @@ class cACTION_CLI_ENABLE_DEBUG : public BaseClass
         }
         int8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -81,7 +79,6 @@ class cACTION_CLI_SET_SLAVES_STOP_ON_FAILURE_ATTEMPTS : public BaseClass
         }
         int32_t& attempts();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -103,7 +100,6 @@ class cACTION_CLI_RESPONSE_INT : public BaseClass
         uint8_t& isOK();
         int8_t& currentValue();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -130,7 +126,6 @@ class cACTION_CLI_RESPONSE_STR : public BaseClass
         bool set_buffer(const char buffer[], size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -156,7 +151,6 @@ class cACTION_CLI_CROSS_RX_RSSI_MEASUREMENT : public BaseClass
         sMacAddr& hostap_mac();
         uint16_t& center_frequency();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -179,7 +173,6 @@ class cACTION_CLI_OPTIMAL_PATH_TASK : public BaseClass
         }
         sMacAddr& client_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -200,7 +193,6 @@ class cACTION_CLI_LOAD_BALANCER_TASK : public BaseClass
         }
         sMacAddr& ap_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -220,7 +212,6 @@ class cACTION_CLI_IRE_NETWORK_OPTIMIZATION_TASK : public BaseClass
             return (eActionOp_CLI)(ACTION_CLI_IRE_NETWORK_OPTIMIZATION_TASK);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -240,7 +231,6 @@ class cACTION_CLI_DUMP_NODE_INFO : public BaseClass
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -262,7 +252,6 @@ class cACTION_CLI_BACKHAUL_ROAM_REQUEST : public BaseClass
         sMacAddr& slave_mac();
         sMacAddr& bssid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -285,7 +274,6 @@ class cACTION_CLI_CLIENT_ALLOW_REQUEST : public BaseClass
         sMacAddr& client_mac();
         sMacAddr& hostap_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -308,7 +296,6 @@ class cACTION_CLI_CLIENT_DISALLOW_REQUEST : public BaseClass
         sMacAddr& client_mac();
         sMacAddr& hostap_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -332,7 +319,6 @@ class cACTION_CLI_CLIENT_DISCONNECT_REQUEST : public BaseClass
         eDisconnectType& type();
         uint32_t& reason();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -357,7 +343,6 @@ class cACTION_CLI_CLIENT_BSS_STEER_REQUEST : public BaseClass
         sMacAddr& bssid();
         uint32_t& disassoc_timer_ms();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -390,7 +375,6 @@ class cACTION_CLI_CLIENT_BEACON_11K_REQUEST : public BaseClass
         uint16_t& repeats();
         int16_t& op_class();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -423,7 +407,6 @@ class cACTION_CLI_HOSTAP_CHANNEL_SWITCH_REQUEST : public BaseClass
         sMacAddr& mac();
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -448,7 +431,6 @@ class cACTION_CLI_HOSTAP_SET_NEIGHBOR_11K_REQUEST : public BaseClass
         uint8_t& channel();
         int8_t& vap_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -474,7 +456,6 @@ class cACTION_CLI_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST : public BaseClass
         sMacAddr& bssid();
         int8_t& vap_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -497,7 +478,6 @@ class cACTION_CLI_HOSTAP_STATS_MEASUREMENT : public BaseClass
         }
         sMacAddr& ap_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

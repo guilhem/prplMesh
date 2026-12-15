@@ -56,33 +56,6 @@ void cCmduHeader::class_swap()
     m_flags->struct_swap();
 }
 
-bool cCmduHeader::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cCmduHeader::get_initial_size()
 {
     size_t class_size = 0;
@@ -104,35 +77,29 @@ bool cCmduHeader::init()
     m_message_version = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_message_version = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_reserved = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_reserved = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_message_type = reinterpret_cast<eMessageType*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eMessageType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eMessageType) << ") Failed!";
         return false;
     }
     m_message_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_message_id = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_fragment_id = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_fragment_id = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_flags = reinterpret_cast<sFlags*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_flags->struct_init(); }

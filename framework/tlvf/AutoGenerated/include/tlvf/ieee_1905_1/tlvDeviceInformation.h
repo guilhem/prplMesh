@@ -75,7 +75,6 @@ class cLocalInterfaceInfo : public BaseClass
         bool set_media_info(const void* buffer, size_t size);
         bool alloc_media_info(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

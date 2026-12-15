@@ -100,7 +100,6 @@ class cCacCapabilitiesRadio : public BaseClass
         std::shared_ptr<cCacTypes> create_cac_types();
         bool add_cac_types(std::shared_ptr<cCacTypes> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -129,7 +128,6 @@ class cCacTypes : public BaseClass
         std::shared_ptr<cCacCapabilitiesOperatingClasses> create_operating_classes();
         bool add_operating_classes(std::shared_ptr<cCacCapabilitiesOperatingClasses> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -158,7 +156,6 @@ class cCacCapabilitiesOperatingClasses : public BaseClass
         bool set_channels(const void* buffer, size_t size);
         bool alloc_channels(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

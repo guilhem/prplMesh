@@ -79,7 +79,6 @@ class cRadioEntry : public BaseClass
         uint8_t* reserved(size_t idx = 0);
         bool set_reserved(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -136,7 +135,6 @@ class cBssEntry : public BaseClass
         uint8_t* reserved(size_t idx = 0);
         bool set_reserved(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

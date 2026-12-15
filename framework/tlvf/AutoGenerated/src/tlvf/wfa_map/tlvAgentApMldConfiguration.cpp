@@ -100,7 +100,6 @@ bool tlvAgentApMldConfiguration::add_ap_mld(std::shared_ptr<cApMld> ptr) {
     size_t len = ptr->getLen();
     m_ap_mld_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -118,30 +117,7 @@ void tlvAgentApMldConfiguration::class_swap()
 
 bool tlvAgentApMldConfiguration::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvAgentApMldConfiguration::get_initial_size()
@@ -162,19 +138,16 @@ bool tlvAgentApMldConfiguration::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_AGENT_AP_MLD_CONFIGURATION;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_num_ap_mld = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_ap_mld = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -280,7 +253,6 @@ bool cApMld::alloc_ssid(size_t count) {
     m_ssid_idx__ += count;
     *m_ssid_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -381,7 +353,6 @@ bool cApMld::add_affiliated_ap(std::shared_ptr<cAffiliatedAp> ptr) {
     size_t len = ptr->getLen();
     m_affiliated_ap_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -396,33 +367,6 @@ void cApMld::class_swap()
     for (size_t i = 0; i < m_affiliated_ap_idx__; i++){
         std::get<1>(affiliated_ap(i)).class_swap();
     }
-}
-
-bool cApMld::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cApMld::get_initial_size()
@@ -445,45 +389,38 @@ bool cApMld::init()
     }
     m_ap_mld_mac_addr_valid = reinterpret_cast<sApMldMacAddrValid*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApMldMacAddrValid))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApMldMacAddrValid) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ap_mld_mac_addr_valid->struct_init(); }
     m_ssid_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_ssid_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_ssid = reinterpret_cast<char*>(m_buff_ptr__);
     uint8_t ssid_length = *m_ssid_length;
     m_ssid_idx__ = ssid_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (ssid_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (ssid_length) << ") Failed!";
         return false;
     }
     m_ap_mld_mac_addr = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ap_mld_mac_addr->struct_init(); }
     m_modes = reinterpret_cast<sModes*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sModes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sModes) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_modes->struct_init(); }
     m_reserved = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (20))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (20) << ") Failed!";
         return false;
     }
     m_reserved_idx__  = 20;
     m_num_affiliated_ap = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_affiliated_ap = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_affiliated_ap = reinterpret_cast<cAffiliatedAp*>(m_buff_ptr__);
@@ -559,33 +496,6 @@ void cAffiliatedAp::class_swap()
     m_affiliated_ap_mac_addr->struct_swap();
 }
 
-bool cAffiliatedAp::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cAffiliatedAp::get_initial_size()
 {
     size_t class_size = 0;
@@ -605,30 +515,25 @@ bool cAffiliatedAp::init()
     }
     m_affiliated_ap_fields_valid = reinterpret_cast<sAffiliatedApFieldsValid*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sAffiliatedApFieldsValid))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sAffiliatedApFieldsValid) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_affiliated_ap_fields_valid->struct_init(); }
     m_ruid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ruid->struct_init(); }
     m_affiliated_ap_mac_addr = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_affiliated_ap_mac_addr->struct_init(); }
     m_linkid = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_reserved = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (18))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (18) << ") Failed!";
         return false;
     }
     m_reserved_idx__  = 18;

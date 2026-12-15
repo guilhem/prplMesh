@@ -121,7 +121,6 @@ class cApMld : public BaseClass
         std::shared_ptr<cAffiliatedAp> create_affiliated_ap();
         bool add_affiliated_ap(std::shared_ptr<cAffiliatedAp> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -174,7 +173,6 @@ class cAffiliatedAp : public BaseClass
         uint8_t* reserved(size_t idx = 0);
         bool set_reserved(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

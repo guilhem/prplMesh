@@ -86,7 +86,6 @@ bool cStaHeCapability::alloc_rx_mcs_160() {
     m_tx_mcs_80_80 = (uint16_t *)((uint8_t *)(m_tx_mcs_80_80) + len);
     m_ppe_thresholds = (uint8_t *)((uint8_t *)(m_ppe_thresholds) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -131,7 +130,6 @@ bool cStaHeCapability::alloc_tx_mcs_160() {
     m_tx_mcs_80_80 = (uint16_t *)((uint8_t *)(m_tx_mcs_80_80) + len);
     m_ppe_thresholds = (uint8_t *)((uint8_t *)(m_ppe_thresholds) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -175,7 +173,6 @@ bool cStaHeCapability::alloc_rx_mcs_80_80() {
     m_tx_mcs_80_80 = (uint16_t *)((uint8_t *)(m_tx_mcs_80_80) + len);
     m_ppe_thresholds = (uint8_t *)((uint8_t *)(m_ppe_thresholds) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -218,7 +215,6 @@ bool cStaHeCapability::alloc_tx_mcs_80_80() {
     }
     m_ppe_thresholds = (uint8_t *)((uint8_t *)(m_ppe_thresholds) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -283,7 +279,6 @@ bool cStaHeCapability::alloc_ppe_thresholds(size_t count) {
     }
     m_ppe_thresholds_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -315,30 +310,7 @@ void cStaHeCapability::class_swap()
 
 bool cStaHeCapability::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cStaHeCapability::get_initial_size()
@@ -366,87 +338,73 @@ bool cStaHeCapability::init()
     m_type = reinterpret_cast<eElementID*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ID_EID_EXTENSION;
     if (!buffPtrIncrementSafe(sizeof(eElementID))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eElementID) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_subtype = reinterpret_cast<eExtElementID*>(m_buff_ptr__);
     if (!m_parse__) *m_subtype = EXTID_HE_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eExtElementID))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eExtElementID) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eExtElementID); }
     m_mac_cap_info1 = reinterpret_cast<assoc_frame::sStaHeMacCapInfo1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(assoc_frame::sStaHeMacCapInfo1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(assoc_frame::sStaHeMacCapInfo1) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(assoc_frame::sStaHeMacCapInfo1); }
     if (!m_parse__) { m_mac_cap_info1->struct_init(); }
     m_mac_cap_info2 = reinterpret_cast<assoc_frame::sStaHeMacCapInfo2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(assoc_frame::sStaHeMacCapInfo2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(assoc_frame::sStaHeMacCapInfo2) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(assoc_frame::sStaHeMacCapInfo2); }
     if (!m_parse__) { m_mac_cap_info2->struct_init(); }
     m_supported_channel_width_set = reinterpret_cast<sStaHePhyCapInfoB1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sStaHePhyCapInfoB1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sStaHePhyCapInfoB1) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sStaHePhyCapInfoB1); }
     if (!m_parse__) { m_supported_channel_width_set->struct_init(); }
     m_phy_cap_info1 = reinterpret_cast<assoc_frame::sStaHePhyCapInfo1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(assoc_frame::sStaHePhyCapInfo1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(assoc_frame::sStaHePhyCapInfo1) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(assoc_frame::sStaHePhyCapInfo1); }
     if (!m_parse__) { m_phy_cap_info1->struct_init(); }
     m_phy_cap_info2 = reinterpret_cast<assoc_frame::sStaHePhyCapInfo2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(assoc_frame::sStaHePhyCapInfo2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(assoc_frame::sStaHePhyCapInfo2) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(assoc_frame::sStaHePhyCapInfo2); }
     if (!m_parse__) { m_phy_cap_info2->struct_init(); }
     m_rx_mcs_le_80 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_tx_mcs_le_80 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_rx_mcs_160 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if ((m_supported_channel_width_set->bw_160_in_5) && !buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_tx_mcs_160 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if ((m_supported_channel_width_set->bw_160_in_5) && !buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_rx_mcs_80_80 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if ((m_supported_channel_width_set->bw_160_80p80_in_5) && !buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_tx_mcs_80_80 = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if ((m_supported_channel_width_set->bw_160_80p80_in_5) && !buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_ppe_thresholds = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -457,7 +415,6 @@ bool cStaHeCapability::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_ppe_thresholds_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }

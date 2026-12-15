@@ -74,7 +74,6 @@ class tlvAirtiesServiceStatus : public BaseClass
         uint16_t& tlv_id();
         sServiceStatusTlvPayload& payload();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

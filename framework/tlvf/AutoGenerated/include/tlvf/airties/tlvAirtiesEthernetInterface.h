@@ -118,7 +118,6 @@ class cInterfaceList : public BaseClass
         sFlags1& flags1();
         sFlags2& flags2();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

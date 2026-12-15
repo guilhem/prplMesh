@@ -120,7 +120,6 @@ bool tlvProfile2CacCapabilities::add_cac_radios(std::shared_ptr<cCacCapabilities
     size_t len = ptr->getLen();
     m_cac_radios_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -138,30 +137,7 @@ void tlvProfile2CacCapabilities::class_swap()
 
 bool tlvProfile2CacCapabilities::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvProfile2CacCapabilities::get_initial_size()
@@ -183,18 +159,15 @@ bool tlvProfile2CacCapabilities::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_PROFILE2_CAC_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_country_code = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (2) << ") Failed!";
         return false;
     }
     m_country_code_idx__  = 2;
@@ -204,7 +177,6 @@ bool tlvProfile2CacCapabilities::init()
     m_number_of_cac_radios = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_cac_radios = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -315,7 +287,6 @@ bool cCacCapabilitiesRadio::add_cac_types(std::shared_ptr<cCacTypes> ptr) {
     size_t len = ptr->getLen();
     m_cac_types_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -328,33 +299,6 @@ void cCacCapabilitiesRadio::class_swap()
     for (size_t i = 0; i < m_cac_types_idx__; i++){
         std::get<1>(cac_types(i)).class_swap();
     }
-}
-
-bool cCacCapabilitiesRadio::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cCacCapabilitiesRadio::get_initial_size()
@@ -373,13 +317,11 @@ bool cCacCapabilitiesRadio::init()
     }
     m_radio_uid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_radio_uid->struct_init(); }
     m_number_of_cac_type_supported = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_cac_types = reinterpret_cast<cCacTypes*>(m_buff_ptr__);
@@ -503,7 +445,6 @@ bool cCacTypes::add_operating_classes(std::shared_ptr<cCacCapabilitiesOperatingC
     size_t len = ptr->getLen();
     m_operating_classes_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -515,33 +456,6 @@ void cCacTypes::class_swap()
     for (size_t i = 0; i < m_operating_classes_idx__; i++){
         std::get<1>(operating_classes(i)).class_swap();
     }
-}
-
-bool cCacTypes::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cCacTypes::get_initial_size()
@@ -561,18 +475,15 @@ bool cCacTypes::init()
     }
     m_cac_method = reinterpret_cast<eCacMethod*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eCacMethod))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eCacMethod) << ") Failed!";
         return false;
     }
     m_duration = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (3))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (3) << ") Failed!";
         return false;
     }
     m_duration_idx__  = 3;
     m_number_of_operating_classes = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_operating_classes = reinterpret_cast<cCacCapabilitiesOperatingClasses*>(m_buff_ptr__);
@@ -654,7 +565,6 @@ bool cCacCapabilitiesOperatingClasses::alloc_channels(size_t count) {
     m_channels_idx__ += count;
     *m_number_of_channels += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -662,33 +572,6 @@ bool cCacCapabilitiesOperatingClasses::alloc_channels(size_t count) {
 
 void cCacCapabilitiesOperatingClasses::class_swap()
 {
-}
-
-bool cCacCapabilitiesOperatingClasses::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cCacCapabilitiesOperatingClasses::get_initial_size()
@@ -707,19 +590,16 @@ bool cCacCapabilitiesOperatingClasses::init()
     }
     m_operating_class = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_number_of_channels = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_channels = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     uint8_t number_of_channels = *m_number_of_channels;
     m_channels_idx__ = number_of_channels;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (number_of_channels))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (number_of_channels) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

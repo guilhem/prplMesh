@@ -40,7 +40,6 @@ class cACTION_BACKHAUL_REGISTER_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_REGISTER_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -59,7 +58,6 @@ class cACTION_BACKHAUL_REGISTER_RESPONSE : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_REGISTER_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -78,7 +76,6 @@ class cACTION_BACKHAUL_ENABLE : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_ENABLE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -97,7 +94,6 @@ class cACTION_BACKHAUL_CONNECTED_NOTIFICATION : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_CONNECTED_NOTIFICATION);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -118,7 +114,6 @@ class cACTION_BACKHAUL_DISCONNECTED_NOTIFICATION : public BaseClass
         uint8_t& stopped();
         uint8_t& teardown_fronthaul();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -146,7 +141,6 @@ class cACTION_BACKHAUL_ENABLE_APS_REQUEST : public BaseClass
         beerocks::eWiFiBandwidth& bandwidth();
         uint8_t& center_channel();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -172,7 +166,6 @@ class cACTION_BACKHAUL_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST : public BaseClas
         }
         uint32_t& attempts();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -196,7 +189,6 @@ class cACTION_BACKHAUL_AP_DISABLED_NOTIFICATION : public BaseClass
         bool set_iface(const std::string& str);
         bool set_iface(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -219,7 +211,6 @@ class cACTION_BACKHAUL_CLIENT_RX_RSSI_MEASUREMENT_REQUEST : public BaseClass
         }
         sNodeRssiMeasurementRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -240,7 +231,6 @@ class cACTION_BACKHAUL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE : public BaseClass
         }
         sNodeRssiMeasurement& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -261,7 +251,6 @@ class cACTION_BACKHAUL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE : public BaseClas
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -285,7 +274,6 @@ class cACTION_BACKHAUL_START_WPS_PBC_REQUEST : public BaseClass
         bool set_iface(const std::string& str);
         bool set_iface(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -309,7 +297,6 @@ class cACTION_BACKHAUL_SET_ASSOC_DISALLOW_REQUEST : public BaseClass
         uint8_t& enable();
         sMacAddr& bssid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -330,7 +317,6 @@ class cACTION_BACKHAUL_APPLY_VLAN_POLICY_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_APPLY_VLAN_POLICY_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -353,7 +339,6 @@ class cACTION_BACKHAUL_ZWDFS_RADIO_DETECTED : public BaseClass
         bool set_front_iface_name(const std::string& str);
         bool set_front_iface_name(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -375,7 +360,6 @@ class cACTION_BACKHAUL_CHANNELS_LIST_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_CHANNELS_LIST_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -394,7 +378,6 @@ class cACTION_BACKHAUL_CHANNELS_LIST_RESPONSE : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_CHANNELS_LIST_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -421,7 +404,6 @@ class cACTION_BACKHAUL_HOSTAP_CHANNEL_SWITCH_ACS_START : public BaseClass
         sEhtOperationParams& eo_params();
         uint8_t& eht_operation_valid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -452,7 +434,6 @@ class cACTION_BACKHAUL_PLATFORM_ACS : public BaseClass
         bool add_acs_params(std::shared_ptr<airties::cACSChannelList> ptr);
         std::shared_ptr<airties::cACSChannelList> acs_params() { return m_acs_params_ptr; }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -477,7 +458,6 @@ class cACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -498,7 +478,6 @@ class cACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -519,7 +498,6 @@ class cACTION_BACKHAUL_HOSTAP_CSA_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -540,7 +518,6 @@ class cACTION_BACKHAUL_HOSTAP_CSA_ERROR_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -561,7 +538,6 @@ class cACTION_BACKHAUL_HOSTAP_DFS_CAC_STARTED_NOTIFICATION : public BaseClass
         }
         sCacStartedNotificationParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -582,7 +558,6 @@ class cACTION_BACKHAUL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION : public BaseClass
         }
         sDfsCacCompleted& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -603,7 +578,6 @@ class cACTION_BACKHAUL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION : public BaseCl
         }
         sDfsChannelAvailable& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -628,7 +602,6 @@ class cACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST : public BaseClas
         uint32_t& center_frequency();
         uint8_t& csa_count();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -653,7 +626,6 @@ class cACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE : public BaseCla
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -677,7 +649,6 @@ class cACTION_BACKHAUL_RADIO_DISABLE_REQUEST : public BaseClass
         bool set_iface(const std::string& str);
         bool set_iface(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -699,7 +670,6 @@ class cACTION_BACKHAUL_RADIO_TEAR_DOWN_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_RADIO_TEAR_DOWN_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -718,7 +688,6 @@ class cACTION_BACKHAUL_DISCONNECT_COMMAND : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_DISCONNECT_COMMAND);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -737,7 +706,6 @@ class cACTION_BACKHAUL_RECONNECT_COMMAND : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_RECONNECT_COMMAND);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -756,7 +724,6 @@ class cACTION_BACKHAUL_WIRED_ONBOARDING_FAILED : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_WIRED_ONBOARDING_FAILED);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -776,7 +743,6 @@ class cACTION_BACKHAUL_WIRED_CONTROLLER_DETECTED : public BaseClass
         }
         uint32_t& iface_index();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -797,7 +763,6 @@ class cACTION_BACKHAUL_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION : public BaseCla
         }
         sSpatialReuseParams& sr_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -822,7 +787,6 @@ class cACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST : public BaseClass
         bool add_wifi_credentials(std::shared_ptr<WSC::cEncryptedSettingsPayload> ptr);
         std::shared_ptr<WSC::cEncryptedSettingsPayload> wifi_credentials() { return m_wifi_credentials_ptr; }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -849,7 +813,6 @@ class cACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT : public BaseClass
         sMacAddr& radio_mac();
         uint8_t& enable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -873,7 +836,6 @@ class cACTION_BACKHAUL_MLD_UPDATE_REQUEST : public BaseClass
         int8_t& mld_unit();
         uint8_t& mld_mode();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -895,7 +857,6 @@ class cACTION_BACKHAUL_TOPOLOGY_NOTIFICATION_COMMAND : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_TOPOLOGY_NOTIFICATION_COMMAND);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -915,7 +876,6 @@ class cACTION_BACKHAUL_TRIGGER_ON_BOOT_SCAN : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -937,7 +897,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST : public BaseClass
         uint8_t& cert_mode();
         sTriggerChannelScanParams& scan_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -959,7 +918,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_TRIGGER_SCAN_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -979,7 +937,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -999,7 +956,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_DUMP_RESULTS_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1020,7 +976,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_TRIGGERED_NOTIFICATION : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1044,7 +999,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_RESULTS_NOTIFICATION : public BaseClass
         //1 - notification contains a result dump, 0 - notification that results are ready
         uint8_t& is_dump();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1066,7 +1020,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_ABORT_REQUEST : public BaseClass
             return (eActionOp_BACKHAUL)(ACTION_BACKHAUL_CHANNEL_SCAN_ABORT_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1086,7 +1039,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_ABORT_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1108,7 +1060,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_ABORTED_NOTIFICATION : public BaseClass
         uint8_t& reason();
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1130,7 +1081,6 @@ class cACTION_BACKHAUL_CHANNEL_SCAN_FINISHED_NOTIFICATION : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

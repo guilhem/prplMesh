@@ -68,7 +68,6 @@ bool tlvAkmSuiteCapabilities::alloc_backhaul_bss_akm_suite_selectors(size_t coun
     m_backhaul_bss_akm_suite_selectors_idx__ += count;
     *m_number_of_bh_bss_akm_suite_selectors += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -111,7 +110,6 @@ bool tlvAkmSuiteCapabilities::alloc_fronthaul_bss_akm_suite_selectors(size_t cou
     m_fronthaul_bss_akm_suite_selectors_idx__ += count;
     *m_number_of_fh_bss_akm_suite_selectors += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -134,30 +132,7 @@ void tlvAkmSuiteCapabilities::class_swap()
 
 bool tlvAkmSuiteCapabilities::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvAkmSuiteCapabilities::get_initial_size()
@@ -179,19 +154,16 @@ bool tlvAkmSuiteCapabilities::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_AKM_SUITE_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_number_of_bh_bss_akm_suite_selectors = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_bh_bss_akm_suite_selectors = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -199,13 +171,11 @@ bool tlvAkmSuiteCapabilities::init()
     uint8_t number_of_bh_bss_akm_suite_selectors = *m_number_of_bh_bss_akm_suite_selectors;
     m_backhaul_bss_akm_suite_selectors_idx__ = number_of_bh_bss_akm_suite_selectors;
     if (!buffPtrIncrementSafe(sizeof(sBssAkmSuiteSelector) * (number_of_bh_bss_akm_suite_selectors))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sBssAkmSuiteSelector) * (number_of_bh_bss_akm_suite_selectors) << ") Failed!";
         return false;
     }
     m_number_of_fh_bss_akm_suite_selectors = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_fh_bss_akm_suite_selectors = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -213,7 +183,6 @@ bool tlvAkmSuiteCapabilities::init()
     uint8_t number_of_fh_bss_akm_suite_selectors = *m_number_of_fh_bss_akm_suite_selectors;
     m_fronthaul_bss_akm_suite_selectors_idx__ = number_of_fh_bss_akm_suite_selectors;
     if (!buffPtrIncrementSafe(sizeof(sBssAkmSuiteSelector) * (number_of_fh_bss_akm_suite_selectors))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sBssAkmSuiteSelector) * (number_of_fh_bss_akm_suite_selectors) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

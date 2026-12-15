@@ -297,7 +297,6 @@ class sMacHeader : public BaseClass
         sMacAddr& addr3();
         uint16_t& seq_ctrl();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

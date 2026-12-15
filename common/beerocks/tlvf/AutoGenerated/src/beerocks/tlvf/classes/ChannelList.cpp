@@ -92,7 +92,6 @@ bool cChannelList::add_channels_list(std::shared_ptr<cChannel> ptr) {
     size_t len = ptr->getLen();
     m_channels_list_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -104,33 +103,6 @@ void cChannelList::class_swap()
     for (size_t i = 0; i < m_channels_list_idx__; i++){
         std::get<1>(channels_list(i)).class_swap();
     }
-}
-
-bool cChannelList::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cChannelList::get_initial_size()
@@ -149,7 +121,6 @@ bool cChannelList::init()
     m_channels_list_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_channels_list_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_channels_list = reinterpret_cast<cChannel*>(m_buff_ptr__);
@@ -227,7 +198,6 @@ bool cChannel::alloc_supported_bandwidths(size_t count) {
     m_supported_bandwidths_idx__ += count;
     *m_supported_bandwidths_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if (!m_parse__) { 
@@ -241,33 +211,6 @@ void cChannel::class_swap()
     for (size_t i = 0; i < m_supported_bandwidths_idx__; i++){
         m_supported_bandwidths[i].struct_swap();
     }
-}
-
-bool cChannel::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cChannel::get_initial_size()
@@ -288,31 +231,26 @@ bool cChannel::init()
     }
     m_beacon_channel = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_tx_power_dbm = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_tx_power_dbm = INT8_MIN;
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_dfs_state = reinterpret_cast<eDfsState*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eDfsState))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eDfsState) << ") Failed!";
         return false;
     }
     m_supported_bandwidths_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_supported_bandwidths_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_supported_bandwidths = reinterpret_cast<sSupportedBandwidth*>(m_buff_ptr__);
     uint8_t supported_bandwidths_length = *m_supported_bandwidths_length;
     m_supported_bandwidths_idx__ = supported_bandwidths_length;
     if (!buffPtrIncrementSafe(sizeof(sSupportedBandwidth) * (supported_bandwidths_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSupportedBandwidth) * (supported_bandwidths_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

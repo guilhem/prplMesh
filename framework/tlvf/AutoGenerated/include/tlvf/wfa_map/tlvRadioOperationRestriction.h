@@ -84,7 +84,6 @@ class cRestrictedOperatingClasses : public BaseClass
         std::tuple<bool, sChannelInfo&> channel_list(size_t idx);
         bool alloc_channel_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

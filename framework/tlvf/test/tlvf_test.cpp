@@ -9,6 +9,7 @@
 #include "tlvf/CmduMessageRx.h"
 #include "tlvf/CmduMessageTx.h"
 #include "tlvf/WSC/EncryptedSettingsPayload.h"
+#include "tlvf/WSC/WSC_Attributes.h"
 #include "tlvf/WSC/m1.h"
 #include "tlvf/WSC/m2.h"
 #include "tlvf/ieee_1905_1/tlv1905NeighborDevice.h"
@@ -323,6 +324,49 @@ bool parse_encrypted_settings(std::shared_ptr<tlvWsc> tlv, uint8_t *keywrapkey, 
                << utils::dump_buffer((uint8_t *)m2->authenticator(),
                                      WSC::eWscLengths::WSC_AUTHENTICATOR_LENGTH);
     return true;
+}
+
+int test_nested_finalize()
+{
+    constexpr size_t reserved = 32;
+    const auto used           = WSC::cWscAttrVersion::get_initial_size();
+
+    // Exercise both wire length widths through the same virtual interface.
+    auto finish = [&](BaseClass &outer, uint8_t *payload) {
+        auto inner = std::make_shared<ClassList>(payload, reserved);
+        outer.addInnerClassList(inner);
+        const auto initial = outer.getLen();
+        if (outer.finalize() || outer.is_finalized() || outer.getLen() != initial) {
+            return false; // An empty inner list must leave the outer class retryable.
+        }
+        auto version = inner->addClass<WSC::cWscAttrVersion>();
+        return version && outer.finalize() && version->is_finalized() && outer.is_finalized() &&
+               outer.finalize() && outer.getLen() == initial - reserved + used;
+    };
+
+    std::array<uint8_t, 64> buf{};
+    tlvWsc wsc(buf.data(), buf.size());
+    if (!wsc.alloc_payload(reserved) || !finish(wsc, wsc.payload()) || buf[1] != 0 ||
+        buf[2] != used) {
+        MAPF_ERR("Wrong 16-bit nested length in network byte order");
+        return 1;
+    }
+
+    tlvWsc parsed(buf.data(), wsc.getLen(), true);
+    const auto before = buf;
+    if (!parsed.isInitialized() || !parsed.finalize() || parsed.is_finalized() || buf != before) {
+        MAPF_ERR("Finalizing a parsed TLV must leave it unchanged");
+        return 1;
+    }
+
+    std::array<uint8_t, 64> ie{};
+    assoc_frame::cUnknownField field(ie.data(), ie.size());
+    if (!field.alloc_data(reserved) || !finish(field, field.data()) || ie[1] != used) {
+        MAPF_ERR("Wrong 8-bit nested length");
+        return 1;
+    }
+
+    return 0;
 }
 
 int test_parser()
@@ -2252,6 +2296,7 @@ int main(int argc, char *argv[])
     errors += test_int_len_list();
     errors += test_complex_list();
     errors += test_all();
+    errors += test_nested_finalize();
     errors += test_parser();
     errors += test_mac_from_string();
     errors += test_mac_list_to_csv_string();
