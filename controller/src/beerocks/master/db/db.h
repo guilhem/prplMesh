@@ -39,6 +39,7 @@
 #include <tlvf/wfa_map/tlvApWifi6Capabilities.h>
 #include <tlvf/wfa_map/tlvAssociatedStaExtendedLinkMetrics.h>
 #include <tlvf/wfa_map/tlvAssociatedWiFi6StaStatusReport.h>
+#include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
 #include <tlvf/wfa_map/tlvEHTOperations.h>
 #include <tlvf/wfa_map/tlvProfile2ApRadioAdvancedCapabilities.h>
 #include <tlvf/wfa_map/tlvProfile2CacCapabilities.h>
@@ -933,6 +934,14 @@ public:
      * @return True on success, false otherwise.
      */
     bool dm_add_radio_element(Agent::sRadio &radio, Agent &agent);
+
+    /**
+     * Record the latest observation of a remote 6 GHz BSS by a connected 5 GHz client.
+     * The agent may send MID zero. Receipt time alone cannot establish query freshness
+     * or authorize steering. The existing roaming score never consumes these samples.
+     */
+    void record_6ghz_beacon_metrics(const sMacAddr &src_mac,
+                                    wfa_map::tlvBeaconMetricsResponse &response);
 
     /**
     * @brief Add instance of data element 'MeasurementReport'.

@@ -170,6 +170,19 @@ public:
     void assign_client_locating_task_id(int new_task_id, bool new_connection);
     int get_client_locating_task_id(bool new_connection);
 
+    // Keep unsolicited EasyMesh observations separate from solicited roaming measurements.
+    struct sBeaconObservation {
+        std::chrono::steady_clock::time_point received;
+        uint64_t start_tsf;
+        sMacAddr bssid;
+        uint8_t op_class;
+        uint8_t channel;
+        uint8_t rcpi;
+        uint8_t rsni;
+    };
+    const sBeaconObservation *
+    get_6ghz_beacon_since(std::chrono::steady_clock::time_point since) const;
+
     bool get_beacon_measurement(const std::string &ap_mac_, uint8_t &rcpi, uint8_t &rsni);
     void set_beacon_measurement(const std::string &ap_mac_, uint8_t rcpi, uint8_t rsni);
     bool get_cross_rx_rssi(const std::string &ap_mac_, int8_t &rssi, int8_t &rx_packets);
@@ -222,6 +235,7 @@ private:
     bool m_handoff = false;
     std::chrono::steady_clock::time_point last_state_change;
 
+    std::unique_ptr<sBeaconObservation> m_latest_6ghz_beacon;
     class beacon_measurement;
     std::unordered_map<std::string, std::shared_ptr<beacon_measurement>> m_beacon_measurements;
 

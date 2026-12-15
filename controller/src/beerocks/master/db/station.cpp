@@ -143,12 +143,25 @@ void Station::clear_cross_rssi()
 {
     m_cross_rx_rssi.clear();
     m_beacon_measurements.clear();
+    m_latest_6ghz_beacon.reset();
 }
 
 void Station::set_bSta(bool bSta) { m_is_bSta = bSta; }
 
+const Station::sBeaconObservation *
+Station::get_6ghz_beacon_since(std::chrono::steady_clock::time_point since) const
+{
+    if (!m_latest_6ghz_beacon || m_latest_6ghz_beacon->received < since) {
+        return nullptr;
+    }
+    return m_latest_6ghz_beacon.get();
+}
+
 void Station::set_bss(std::shared_ptr<Agent::sRadio::sBss> bss)
 {
+    if (!bss || bss != m_bss.lock()) {
+        m_latest_6ghz_beacon.reset();
+    }
     m_previous_bss = m_bss;
     m_bss          = bss;
 }

@@ -20,6 +20,7 @@
 #include <bpl/bpl_db.h>
 #include <cmath>
 #include <easylogging++.h>
+#include <endian.h>
 #include <tlvf/tlvftypes.h>
 
 #include <algorithm>
@@ -665,6 +666,90 @@ bool db::dm_set_multi_ap_sta_noise_param(Station &station, const uint8_t rcpi, c
                                      anpi + bss->radio.stats_info->noise);
 }
 
+void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
+                                    wfa_map::tlvBeaconMetricsResponse &response)
+{
+    using Report     = wfa_map::cMeasurementReportElement;
+    const auto count = response.measurement_report_list_length();
+    // TLVF models the fixed-size reports sent by the agent, without optional subelements.
+    if (response.reserved() != Report::BEACON_REPORT_RESP_SUCCESS || !count ||
+        response.length() + sizeof(response.type()) + sizeof(response.length()) !=
+            response.get_initial_size() + count * Report::get_initial_size()) {
+        return;
+    }
+
+    auto sta   = m_stations.get(response.associated_sta_mac());
+    auto agent = m_agents.get(src_mac);
+    if (!sta || !agent || sta->is_bSta() || sta->state != STATE_CONNECTED ||
+        sta->al_mac != src_mac) {
+        return;
+    }
+    auto source = sta->get_bss();
+    if (!source || source->ssid.empty() || source->radio.wifi_channel.get_freq_type() != FREQ_5G ||
+        get_bss(source->bssid, src_mac) != source) {
+        return;
+    }
+
+    auto &latest = sta->m_latest_6ghz_beacon;
+    for (size_t i = 0; i < count; ++i) {
+        auto entry = response.measurement_report_list(i);
+        if (!std::get<0>(entry)) {
+            return;
+        }
+        auto &report = std::get<1>(entry);
+        if (report.element_id() != Report::ID_MEASUREMENT_REPORT ||
+            report.length() != Report::get_initial_size() - 2 ||
+            report.measurement_type() != Report::TYPE_BEACON || report.measurement_req_mode() ||
+            report.rcpi() > RCPI_MAX ||
+            wireless_utils::which_freq_op_cls(report.op_class()) != FREQ_6G ||
+            !wireless_utils::is_channel_in_operating_class(report.op_class(), report.channel())) {
+            continue;
+        }
+
+        auto target = get_bss(report.bssid());
+        if (!target || !target->enabled || !target->fronthaul || target->ssid != source->ssid ||
+            agent->radios.get(target->radio.radio_uid)) {
+            continue;
+        }
+        const auto &wifi = target->radio.wifi_channel;
+        if (wifi.get_freq_type() != FREQ_6G) {
+            continue;
+        }
+        // A 20 MHz report identifies the primary channel. Wider classes use the center.
+        auto channel = wifi.get_channel();
+        if (wireless_utils::is_operating_class_using_central_channel(report.op_class())) {
+            if (report.op_class() != wireless_utils::get_operating_class_by_channel(wifi)) {
+                continue;
+            }
+            channel = wireless_utils::get_center_channel(channel, report.op_class(),
+                                                         wifi.get_bandwidth());
+        }
+        if (report.channel() != channel) {
+            continue;
+        }
+
+        // The embedded 802.11 element uses little-endian TSF, even though TLVF swaps
+        // multi-byte fields as network order. Compare only within this association.
+        const auto start_tsf = le64toh(htonll(report.start_time()));
+        if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
+            continue;
+        }
+        if (!latest) {
+            latest = std::make_unique<Station::sBeaconObservation>();
+        }
+        *latest = {std::chrono::steady_clock::now(),
+                   start_tsf,
+                   report.bssid(),
+                   report.op_class(),
+                   report.channel(),
+                   report.rcpi(),
+                   report.rsni()};
+        LOG(DEBUG) << "6 GHz beacon observed by " << sta->mac << " on " << latest->bssid
+                   << " class " << int(latest->op_class) << " channel " << int(latest->channel)
+                   << " RCPI " << int(latest->rcpi) << " RSNI " << int(latest->rsni);
+    }
+}
+
 bool db::dm_add_sta_beacon_measurement(const beerocks_message::sBeaconResponse11k &beacon)
 {
     auto sta = get_station(beacon.sta_mac);
@@ -1101,6 +1186,9 @@ bool db::set_sta_state(const std::string &mac, beerocks::eNodeState state)
     if (!pSta) {
         LOG(WARNING) << __FUNCTION__ << " - station " << mac << " does not exist!";
         return false;
+    }
+    if (state != STATE_CONNECTED) {
+        pSta->m_latest_6ghz_beacon.reset();
     }
     pSta->state = state;
     return true;

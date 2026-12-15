@@ -11,9 +11,12 @@
 #include "ambiorix_dummy.h"
 #include "ambiorix_mock.h"
 
+#include <endian.h>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <memory>
+#include <tlvf/CmduMessageRx.h>
+#include <tlvf/CmduMessageTx.h>
 
 #include "../db.h"
 
@@ -365,6 +368,170 @@ protected:
         EXPECT_CALL(*m_ambiorix, get_instance_index(_, g_client_mac)).WillRepeatedly(Return(1));
     }
 };
+
+class DbBeaconObservation : public DbTestRadio1Sta1 {
+protected:
+    using Response        = wfa_map::tlvBeaconMetricsResponse;
+    using Report          = wfa_map::cMeasurementReportElement;
+    const sMacAddr sender = tlvf::mac_from_string(g_bridge_mac);
+    std::shared_ptr<Station> sta;
+    std::shared_ptr<Agent::sRadio::sBss> target;
+    uint8_t bytes[256] = {};
+    std::shared_ptr<Response> response;
+
+    void SetUp() override
+    {
+        DbTestRadio1Sta1::SetUp();
+        sta = m_db->get_station(tlvf::mac_from_string(g_client_mac));
+        ASSERT_TRUE(sta && sta->get_bss());
+        sta->state = beerocks::STATE_CONNECTED;
+        sta->get_bss()->radio.wifi_channel =
+            beerocks::WifiChannel(44, beerocks::FREQ_5G, beerocks::BANDWIDTH_80);
+
+        auto remote         = m_db->m_agents.add(tlvf::mac_from_string(g_agent_mac));
+        auto radio          = remote->radios.add(tlvf::mac_from_string(g_radio_mac_2));
+        radio->wifi_channel = beerocks::WifiChannel(5, beerocks::FREQ_6G, beerocks::BANDWIDTH_80);
+        target              = radio->bsses.add(tlvf::mac_from_string("46:55:66:77:00:04"), *radio);
+        target->ssid        = g_ssid_1;
+        target->enabled     = true;
+        target->fronthaul   = true;
+
+        receive(255);
+    }
+
+    void receive(uint64_t tsf)
+    {
+        // The AP manager copies the 802.11 field into sBeaconResponse11k, then
+        // swaps that structure before queueing it for the response TLV.
+        beerocks_message::sBeaconResponse11k params{};
+        params.start_time = htole64(tsf);
+        params.struct_swap();
+
+        // Exercise the same fixed-size elements and zero MID emitted by the agent.
+        response.reset();
+        ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+        ASSERT_TRUE(tx.create(0, ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE));
+        auto tlv = tx.addClass<Response>();
+        ASSERT_TRUE(tlv);
+        tlv->associated_sta_mac() = sta->mac;
+        auto element              = tlv->create_measurement_report_list();
+        ASSERT_TRUE(element);
+        element->length()     = Report::get_initial_size() - 2;
+        element->op_class()   = 133;
+        element->channel()    = 7;
+        element->bssid()      = target->bssid;
+        element->rcpi()       = 127;
+        element->rsni()       = 48;
+        element->start_time() = params.start_time;
+        ASSERT_TRUE(tlv->add_measurement_report_list(element));
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        response = rx.getClass<Response>();
+        ASSERT_TRUE(response);
+        ASSERT_EQ(1, response->measurement_report_list_length());
+    }
+
+    Report &report() { return std::get<1>(response->measurement_report_list(0)); }
+    const Station::sBeaconObservation *observe()
+    {
+        m_db->record_6ghz_beacon_metrics(sender, *response);
+        return sta->get_6ghz_beacon_since({});
+    }
+};
+
+TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlapping_channels)
+{
+    const auto since = std::chrono::steady_clock::now();
+    const auto *seen = observe();
+    ASSERT_TRUE(seen);
+    EXPECT_EQ(target->bssid, seen->bssid);
+    EXPECT_EQ(133, seen->op_class);
+    EXPECT_EQ(7, seen->channel);
+    EXPECT_EQ(127, seen->rcpi);
+    EXPECT_EQ(48, seen->rsni);
+    EXPECT_EQ(255U, seen->start_tsf);
+    EXPECT_EQ(seen, sta->get_6ghz_beacon_since(since));
+    EXPECT_EQ(nullptr, sta->get_6ghz_beacon_since(seen->received + std::chrono::seconds(1)));
+
+    ASSERT_NO_FATAL_FAILURE(receive(256));
+    report().channel() = 5;
+    EXPECT_EQ(7, observe()->channel); // class 133 needs the center
+    report().op_class() = 81;
+    EXPECT_EQ(133, observe()->op_class); // 2.4 GHz channel 5
+    report().op_class() = 131;
+    EXPECT_EQ(131, observe()->op_class);
+    EXPECT_EQ(5, seen->channel);
+    EXPECT_EQ(256U, seen->start_tsf);
+}
+
+TEST_F(DbBeaconObservation, rejects_unknown_or_unrelated_reports)
+{
+    m_db->record_6ghz_beacon_metrics(tlvf::mac_from_string(g_agent_mac), *response);
+    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+    target->enabled = false;
+    EXPECT_FALSE(observe());
+    target->enabled = true;
+    target->ssid    = "other";
+    EXPECT_FALSE(observe());
+    target->ssid     = g_ssid_1;
+    report().bssid() = tlvf::mac_from_string(g_zero_mac);
+    EXPECT_FALSE(observe());
+    report().bssid()               = target->bssid;
+    response->associated_sta_mac() = tlvf::mac_from_string(g_zero_mac);
+    EXPECT_FALSE(observe());
+}
+
+TEST_F(DbBeaconObservation, rejects_unsuccessful_or_incomplete_measurements)
+{
+    response->reserved() = Report::BEACON_REPORT_RESP_NO_REPORT;
+    EXPECT_FALSE(observe());
+    response->reserved()            = Report::BEACON_REPORT_RESP_SUCCESS;
+    report().measurement_req_mode() = 4;
+    EXPECT_FALSE(observe());
+    report().measurement_req_mode() = 0;
+    report().rcpi()                 = beerocks::RCPI_INVALID;
+    EXPECT_FALSE(observe());
+    report().rcpi() = 120;
+    --report().length();
+    EXPECT_FALSE(observe());
+    ++report().length();
+    response->measurement_report_list_length() = 0;
+    EXPECT_FALSE(observe());
+}
+
+TEST_F(DbBeaconObservation, same_bss_refresh_preserves_tsf_until_a_new_association)
+{
+    ASSERT_TRUE(observe());
+    m_db->set_station_bss(sta, sta->get_bss());
+    ASSERT_TRUE(sta->get_6ghz_beacon_since({}));
+    ASSERT_NO_FATAL_FAILURE(receive(1));
+    EXPECT_EQ(255U, observe()->start_tsf);
+
+    // A join notification resets measurements even if the previous disconnect was missed.
+    sta->clear_cross_rssi();
+    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+    ASSERT_TRUE(observe());
+    EXPECT_EQ(1U, sta->get_6ghz_beacon_since({})->start_tsf);
+}
+
+TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_observation)
+{
+    auto seen = observe();
+    ASSERT_TRUE(seen);
+    auto received   = seen->received;
+    report().rcpi() = 180;
+    EXPECT_EQ(received, observe()->received);
+    ASSERT_NO_FATAL_FAILURE(receive(1));
+    EXPECT_EQ(received, observe()->received);
+    EXPECT_EQ(127, seen->rcpi);
+    ASSERT_TRUE(m_db->set_sta_state(g_client_mac, beerocks::STATE_DISCONNECTED));
+    EXPECT_FALSE(observe());
+    ASSERT_TRUE(m_db->set_sta_state(g_client_mac, beerocks::STATE_CONNECTED));
+    ASSERT_TRUE(observe());
+    sta->set_bss(nullptr);
+    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+}
 
 class DbTestRadio1StaMld : public ::DbTestRadio1Sta1 {
 
