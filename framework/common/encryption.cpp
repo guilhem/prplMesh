@@ -71,6 +71,9 @@
 #include <mapf/common/encryption.h>
 #include <mapf/common/err.h>
 #include <mapf/common/logger.h>
+#include <openssl/core_names.h>
+#include <openssl/param_build.h>
+#include <openssl/rand.h>
 
 #include "hmac_wrapper.h"
 
@@ -104,81 +107,6 @@ const uint8_t diffie_hellman::dh1536_p[] = {
 
 const uint8_t diffie_hellman::dh1536_g[] = {0x02};
 
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
-diffie_hellman::diffie_hellman() : m_dh(nullptr), m_pubkey(nullptr)
-{
-    MAPF_DBG("Generating DH keypair");
-
-    m_dh = DH_new();
-    if (!m_dh) {
-        MAPF_ERR("Failed to allocate DH");
-        return;
-    }
-
-    if (!generate_random_bytestream(m_nonce, sizeof(m_nonce))) {
-        MAPF_ERR("Failed to generate nonce");
-        return;
-    }
-
-    // Convert binary to BIGNUM format
-    if (0 == DH_set0_pqg(m_dh, BN_bin2bn(dh1536_p, sizeof(dh1536_p), nullptr), NULL,
-                         BN_bin2bn(dh1536_g, sizeof(dh1536_g), nullptr))) {
-        MAPF_ERR("Failed to set DH pqg");
-        return;
-    }
-
-    // Obtain key pair
-    if (0 == DH_generate_key(m_dh)) {
-        MAPF_ERR("Failed to generate DH key");
-        return;
-    }
-
-    const BIGNUM *pub_key;
-    DH_get0_key(m_dh, &pub_key, nullptr);
-
-    m_pubkey_length = BN_num_bytes(pub_key);
-    m_pubkey        = new uint8_t[m_pubkey_length];
-    BN_bn2bin(pub_key, m_pubkey);
-}
-
-diffie_hellman::~diffie_hellman()
-{
-    delete[] m_pubkey;
-    DH_free(m_dh);
-}
-
-bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t *remote_pubkey,
-                                 size_t remote_pubkey_length) const
-{
-    if (!m_pubkey) {
-        return false;
-    }
-
-    MAPF_DBG("Computing DH shared key");
-
-    BIGNUM *pub_key = BN_bin2bn(remote_pubkey, remote_pubkey_length, NULL);
-    if (!pub_key) {
-        MAPF_ERR("Failed to set DH remote_pub_key");
-        return 0;
-    }
-
-    // Compute the shared secret and save it in the output buffer
-    if ((int)key_length < DH_size(m_dh)) {
-        MAPF_ERR("Output buffer for DH shared key to small: ")
-            << key_length << " < " << DH_size(m_dh);
-        BN_clear_free(pub_key);
-        return false;
-    }
-    int ret = DH_compute_key(key, pub_key, m_dh);
-    BN_clear_free(pub_key);
-    if (ret < 0) {
-        MAPF_ERR("Failed to compute DH shared key");
-        return false;
-    }
-    key_length = (size_t)ret;
-    return true;
-}
-#else
 diffie_hellman::diffie_hellman() : m_evp(nullptr), m_pubkey(nullptr)
 {
     MAPF_DBG("Generating EVP keypair");
@@ -232,9 +160,10 @@ diffie_hellman::diffie_hellman() : m_evp(nullptr), m_pubkey(nullptr)
         return;
     }
 
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> domain(domainParamKey, &EVP_PKEY_free);
     // Create keypair
     std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> keyGenerationCtx(
-        EVP_PKEY_CTX_new_from_pkey(nullptr, domainParamKey, nullptr), &EVP_PKEY_CTX_free);
+        EVP_PKEY_CTX_new_from_pkey(nullptr, domain.get(), nullptr), &EVP_PKEY_CTX_free);
     if (!keyGenerationCtx.get()) {
         MAPF_ERR("Failed to create keyGeneration context");
         return;
@@ -254,13 +183,13 @@ diffie_hellman::diffie_hellman() : m_evp(nullptr), m_pubkey(nullptr)
         return;
     }
 
-    m_pubkey_length = BN_num_bytes(pub_key);
+    std::unique_ptr<BIGNUM, decltype(&BN_free)> publicKey(pub_key, &BN_free);
+    m_pubkey_length = BN_num_bytes(publicKey.get());
     m_pubkey        = new uint8_t[m_pubkey_length];
-    if (0 == BN_bn2bin(pub_key, m_pubkey)) {
+    if (0 == BN_bn2bin(publicKey.get(), m_pubkey)) {
         MAPF_ERR("Failed to convert public key");
         return;
     }
-    BN_free(pub_key);
 
     if (RAND_bytes(m_nonce, sizeof(m_nonce)) != 1) {
         MAPF_ERR("Failed to generate nonce");
@@ -352,8 +281,7 @@ bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t
     MAPF_DBG("Computing DH shared key");
 
     // Create remote EVP key from remote_pubkey
-    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> remoteEVPKey(EVP_PKEY_new(),
-                                                                     &EVP_PKEY_free);
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> remoteEVPKey(nullptr, &EVP_PKEY_free);
     if (!create_peer_EVPKey(remote_pubkey, remote_pubkey_length, &remoteEVPKey)) {
         MAPF_ERR("Failed to create public EVP key");
         return false;
@@ -387,7 +315,6 @@ bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t
 
     return true;
 }
-#endif
 
 bool create_iv(uint8_t *iv, unsigned iv_length)
 {

@@ -106,7 +106,6 @@ class cRadioVendorInfo : public BaseClass
         bool set_chipset_vendor(const char buffer[], size_t size);
         bool alloc_chipset_vendor(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

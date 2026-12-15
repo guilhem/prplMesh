@@ -80,7 +80,6 @@ class cCapInfoDmgSta : public BaseClass
         sInfoSubField& cap_info();
         uint16_t& listen_interval();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

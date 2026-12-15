@@ -82,7 +82,6 @@ bool cACTION_APMANAGER_UP_NOTIFICATION::alloc_iface_name(size_t count) {
     m_iface_name_idx__ += count;
     *m_iface_name_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -91,33 +90,6 @@ bool cACTION_APMANAGER_UP_NOTIFICATION::alloc_iface_name(size_t count) {
 void cACTION_APMANAGER_UP_NOTIFICATION::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_UP_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_UP_NOTIFICATION::get_initial_size()
@@ -136,14 +108,12 @@ bool cACTION_APMANAGER_UP_NOTIFICATION::init()
     m_iface_name_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_iface_name_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_iface_name = reinterpret_cast<char*>(m_buff_ptr__);
     uint8_t iface_name_length = *m_iface_name_length;
     m_iface_name_idx__ = iface_name_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (iface_name_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (iface_name_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -239,7 +209,6 @@ bool cACTION_APMANAGER_CONFIGURE::alloc_hostapd_ctrl_path(size_t count) {
     m_hostapd_ctrl_path_idx__ += count;
     *m_hostapd_ctrl_path_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -278,7 +247,6 @@ bool cACTION_APMANAGER_CONFIGURE::alloc_monitored_vap_ifaces(size_t count) {
     m_monitored_vap_ifaces_idx__ += count;
     *m_monitored_vap_ifaces_size += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if (!m_parse__) { 
@@ -295,33 +263,6 @@ void cACTION_APMANAGER_CONFIGURE::class_swap()
     for (size_t i = 0; i < m_monitored_vap_ifaces_idx__; i++){
         m_monitored_vap_ifaces[i].struct_swap();
     }
-}
-
-bool cACTION_APMANAGER_CONFIGURE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_CONFIGURE::get_initial_size()
@@ -345,34 +286,28 @@ bool cACTION_APMANAGER_CONFIGURE::init()
     }
     m_channel = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_certification_mode = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_multi_ap_profile = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_clients_measurement_mode = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bridge_iface = reinterpret_cast<sFronthaulIface*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFronthaulIface))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFronthaulIface) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bridge_iface->struct_init(); }
     m_hostapd_ctrl_path_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_hostapd_ctrl_path_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_hostapd_ctrl_path = reinterpret_cast<char*>(m_buff_ptr__);
@@ -380,20 +315,17 @@ bool cACTION_APMANAGER_CONFIGURE::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&hostapd_ctrl_path_length)); }
     m_hostapd_ctrl_path_idx__ = hostapd_ctrl_path_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (hostapd_ctrl_path_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (hostapd_ctrl_path_length) << ") Failed!";
         return false;
     }
     m_monitored_vap_ifaces_size = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_monitored_vap_ifaces_size = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_monitored_vap_ifaces = reinterpret_cast<sFronthaulIface*>(m_buff_ptr__);
     uint8_t monitored_vap_ifaces_size = *m_monitored_vap_ifaces_size;
     m_monitored_vap_ifaces_idx__ = monitored_vap_ifaces_size;
     if (!buffPtrIncrementSafe(sizeof(sFronthaulIface) * (monitored_vap_ifaces_size))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFronthaulIface) * (monitored_vap_ifaces_size) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -487,7 +419,6 @@ bool cACTION_APMANAGER_JOINED_NOTIFICATION::add_channel_list(std::shared_ptr<cCh
     m_radio_scs_support = (uint8_t *)((uint8_t *)(m_radio_scs_support) + len - ptr->get_initial_size());
     m_channel_list_ptr = ptr;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -533,33 +464,6 @@ void cACTION_APMANAGER_JOINED_NOTIFICATION::class_swap()
     m_vap_mld_unit_list->struct_swap();
 }
 
-bool cACTION_APMANAGER_JOINED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_JOINED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -583,13 +487,11 @@ bool cACTION_APMANAGER_JOINED_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sNodeHostap*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNodeHostap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNodeHostap) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -609,40 +511,33 @@ bool cACTION_APMANAGER_JOINED_NOTIFICATION::init()
     }
     m_vap_list = reinterpret_cast<sVapsList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapsList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapsList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_list->struct_init(); }
     m_vap_type_list = reinterpret_cast<sVapTypesList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapTypesList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapTypesList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_type_list->struct_init(); }
     m_vap_mld_unit_list = reinterpret_cast<sVapMldUnitsList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapMldUnitsList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapMldUnitsList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_mld_unit_list->struct_init(); }
     m_radio_max_bss = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_radio_rsn_override_support = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_radio_mscs_support = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_radio_scs_support = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -677,33 +572,6 @@ void cACTION_APMANAGER_ENABLE_APS_REQUEST::class_swap()
     tlvf_swap(8*sizeof(beerocks::eWiFiBandwidth), reinterpret_cast<uint8_t*>(m_bandwidth));
 }
 
-bool cACTION_APMANAGER_ENABLE_APS_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_ENABLE_APS_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -721,17 +589,14 @@ bool cACTION_APMANAGER_ENABLE_APS_REQUEST::init()
     }
     m_channel = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bandwidth = reinterpret_cast<beerocks::eWiFiBandwidth*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(beerocks::eWiFiBandwidth))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(beerocks::eWiFiBandwidth) << ") Failed!";
         return false;
     }
     m_center_channel = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -757,33 +622,6 @@ void cACTION_APMANAGER_ENABLE_APS_RESPONSE::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_ENABLE_APS_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_ENABLE_APS_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -799,7 +637,6 @@ bool cACTION_APMANAGER_ENABLE_APS_RESPONSE::init()
     }
     m_success = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -826,33 +663,6 @@ void cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST::class_swa
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -868,7 +678,6 @@ bool cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST::init()
     }
     m_params = reinterpret_cast<sApSetRestrictedFailsafe*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApSetRestrictedFailsafe))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApSetRestrictedFailsafe) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -895,33 +704,6 @@ void cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE::class_sw
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -937,7 +719,6 @@ bool cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE::init()
     }
     m_success = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -963,33 +744,6 @@ void cACTION_APMANAGER_HOSTAP_AP_DISABLED_NOTIFICATION::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_HOSTAP_AP_DISABLED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_AP_DISABLED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1005,7 +759,6 @@ bool cACTION_APMANAGER_HOSTAP_AP_DISABLED_NOTIFICATION::init()
     }
     m_vap_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -1072,33 +825,6 @@ void cACTION_APMANAGER_HOSTAP_AP_ENABLED_NOTIFICATION::class_swap()
     m_vap_info->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_AP_ENABLED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_AP_ENABLED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1117,23 +843,19 @@ bool cACTION_APMANAGER_HOSTAP_AP_ENABLED_NOTIFICATION::init()
     }
     m_vap_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_vap_info = reinterpret_cast<sVapInfo*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapInfo))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapInfo) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_info->struct_init(); }
     m_mld_unit = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_configured_ssid = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (beerocks::message::WIFI_SSID_MAX_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (beerocks::message::WIFI_SSID_MAX_LENGTH) << ") Failed!";
         return false;
     }
     m_configured_ssid_idx__  = beerocks::message::WIFI_SSID_MAX_LENGTH;
@@ -1154,33 +876,6 @@ cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST::~cACTION_APMANAGER_HOSTAP_VAP
 void cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST::get_initial_size()
@@ -1212,33 +907,6 @@ cACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST::~cAC
 void cACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST::get_initial_size()
@@ -1287,33 +955,6 @@ void cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION::class_swap()
     m_vap_mld_unit_list->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1331,19 +972,16 @@ bool cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sVapsList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapsList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapsList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
     m_vap_type_list = reinterpret_cast<sVapTypesList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapTypesList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapTypesList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_type_list->struct_init(); }
     m_vap_mld_unit_list = reinterpret_cast<sVapMldUnitsList*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVapMldUnitsList))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVapMldUnitsList) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_vap_mld_unit_list->struct_init(); }
@@ -1401,33 +1039,6 @@ void cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START::class_swap()
     m_eo_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START::get_initial_size()
 {
     size_t class_size = 0;
@@ -1450,45 +1061,37 @@ bool cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START::init()
     }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
     m_sr_params = reinterpret_cast<sSpatialReuseParams*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSpatialReuseParams))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSpatialReuseParams) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_sr_params->struct_init(); }
     m_eo_params = reinterpret_cast<sEhtOperationParams*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sEhtOperationParams))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sEhtOperationParams) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_eo_params->struct_init(); }
     m_tx_limit = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_cs_params_valid = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_tx_limit_valid = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_spatial_reuse_valid = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_eht_operation_valid = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -1560,7 +1163,6 @@ bool cACTION_APMANAGER_PLATFORM_ACS::add_acs_params(std::shared_ptr<airties::cAC
     size_t len = ptr->getLen();
     m_acs_params_ptr = ptr;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -1571,33 +1173,6 @@ void cACTION_APMANAGER_PLATFORM_ACS::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
     if (m_acs_params_ptr) { m_acs_params_ptr->class_swap(); }
-}
-
-bool cACTION_APMANAGER_PLATFORM_ACS::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_PLATFORM_ACS::get_initial_size()
@@ -1650,33 +1225,6 @@ void cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST::class_swap()
     m_cs_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -1692,7 +1240,6 @@ bool cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST::init()
     }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -1719,33 +1266,6 @@ void cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -1761,7 +1281,6 @@ bool cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE::init()
     }
     m_success = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -1788,33 +1307,6 @@ void cACTION_APMANAGER_HOSTAP_CSA_ERROR_NOTIFICATION::class_swap()
     m_cs_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_CSA_ERROR_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_CSA_ERROR_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1830,7 +1322,6 @@ bool cACTION_APMANAGER_HOSTAP_CSA_ERROR_NOTIFICATION::init()
     }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -1858,33 +1349,6 @@ void cACTION_APMANAGER_HOSTAP_CSA_NOTIFICATION::class_swap()
     m_cs_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_CSA_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_CSA_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1900,7 +1364,6 @@ bool cACTION_APMANAGER_HOSTAP_CSA_NOTIFICATION::init()
     }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -1928,33 +1391,6 @@ void cACTION_APMANAGER_HOSTAP_ACS_NOTIFICATION::class_swap()
     m_cs_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_ACS_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_ACS_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -1970,7 +1406,6 @@ bool cACTION_APMANAGER_HOSTAP_ACS_NOTIFICATION::init()
     }
     m_cs_params = reinterpret_cast<sApChannelSwitch*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sApChannelSwitch))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sApChannelSwitch) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -1998,33 +1433,6 @@ void cACTION_APMANAGER_HOSTAP_DFS_CAC_STARTED_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_DFS_CAC_STARTED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_DFS_CAC_STARTED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -2040,7 +1448,6 @@ bool cACTION_APMANAGER_HOSTAP_DFS_CAC_STARTED_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sCacStartedNotificationParams*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sCacStartedNotificationParams))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sCacStartedNotificationParams) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -2068,33 +1475,6 @@ void cACTION_APMANAGER_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -2110,7 +1490,6 @@ bool cACTION_APMANAGER_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sDfsCacCompleted*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sDfsCacCompleted))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sDfsCacCompleted) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -2138,33 +1517,6 @@ void cACTION_APMANAGER_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -2180,7 +1532,6 @@ bool cACTION_APMANAGER_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sDfsChannelAvailable*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sDfsChannelAvailable))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sDfsChannelAvailable) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -2208,33 +1559,6 @@ void cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -2250,7 +1574,6 @@ bool cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST::init()
     }
     m_params = reinterpret_cast<sNeighborSetParams11k*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNeighborSetParams11k))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNeighborSetParams11k) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -2278,33 +1601,6 @@ void cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -2320,7 +1616,6 @@ bool cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST::init()
     }
     m_params = reinterpret_cast<sNeighborRemoveParams11k*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNeighborRemoveParams11k))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNeighborRemoveParams11k) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -2365,33 +1660,6 @@ void cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST::class_swap()
     tlvf_swap(32, reinterpret_cast<uint8_t*>(m_center_frequency));
 }
 
-bool cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -2411,28 +1679,23 @@ bool cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST::init()
     }
     m_ant_switch_on = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_channel = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bandwidth = reinterpret_cast<beerocks::eWiFiBandwidth*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(beerocks::eWiFiBandwidth))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(beerocks::eWiFiBandwidth) << ") Failed!";
         return false;
     }
     m_center_frequency = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     m_csa_count = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_csa_count = 0x5;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -2458,33 +1721,6 @@ void cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -2500,7 +1736,6 @@ bool cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE::init()
     }
     m_success = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -2527,33 +1762,6 @@ void cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_primary_vlan_id));
 }
 
-bool cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -2569,7 +1777,6 @@ bool cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST::init()
     }
     m_primary_vlan_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -2596,33 +1803,6 @@ void cACTION_APMANAGER_HOSTAP_SERVICE_PRIO_CONFIG::class_swap()
     m_cs_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_SERVICE_PRIO_CONFIG::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SERVICE_PRIO_CONFIG::get_initial_size()
 {
     size_t class_size = 0;
@@ -2638,7 +1818,6 @@ bool cACTION_APMANAGER_HOSTAP_SERVICE_PRIO_CONFIG::init()
     }
     m_cs_params = reinterpret_cast<sServicePrioConfig*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sServicePrioConfig))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sServicePrioConfig) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_cs_params->struct_init(); }
@@ -2666,33 +1845,6 @@ void cACTION_APMANAGER_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION::class_swap()
     m_sr_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -2708,7 +1860,6 @@ bool cACTION_APMANAGER_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION::init()
     }
     m_sr_params = reinterpret_cast<sSpatialReuseParams*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSpatialReuseParams))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSpatialReuseParams) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_sr_params->struct_init(); }
@@ -2823,7 +1974,6 @@ bool cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::add_affiliated_sta(std::s
     m_association_frame = (uint8_t *)((uint8_t *)(m_association_frame) + len - ptr->get_initial_size());
     m_affiliated_sta_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -2870,7 +2020,6 @@ bool cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::alloc_association_frame(s
     }
     m_association_frame_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -2885,33 +2034,6 @@ void cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::class_swap()
     for (size_t i = 0; i < m_affiliated_sta_idx__; i++){
         std::get<1>(affiliated_sta(i)).class_swap();
     }
-}
-
-bool cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::get_initial_size()
@@ -2936,46 +2058,38 @@ bool cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::init()
     }
     m_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_mac->struct_init(); }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
     m_capabilities = reinterpret_cast<beerocks::message::sRadioCapabilities*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(beerocks::message::sRadioCapabilities))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(beerocks::message::sRadioCapabilities) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_capabilities->struct_init(); }
     m_vap_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_multi_ap_profile = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_is_mlo = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_mlo_modes = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_num_affiliated_sta = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_num_affiliated_sta = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_affiliated_sta = reinterpret_cast<cAffiliatedSta*>(m_buff_ptr__);
@@ -2999,7 +2113,6 @@ bool cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION::init()
         size_t len = getBuffRemainingBytes();
         m_association_frame_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -3068,33 +2181,6 @@ void cACTION_APMANAGER_WDS_IFACE_NOTIFICATION::class_swap()
     m_bssid->struct_swap();
 }
 
-bool cACTION_APMANAGER_WDS_IFACE_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_WDS_IFACE_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -3113,24 +2199,20 @@ bool cACTION_APMANAGER_WDS_IFACE_NOTIFICATION::init()
     }
     m_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_mac->struct_init(); }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
     m_vap_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_wds_iface_name = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (beerocks::message::IFACE_NAME_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (beerocks::message::IFACE_NAME_LENGTH) << ") Failed!";
         return false;
     }
     m_wds_iface_name_idx__  = beerocks::message::IFACE_NAME_LENGTH;
@@ -3158,33 +2240,6 @@ void cACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -3200,7 +2255,6 @@ bool cACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sClientDisconnectionParams*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sClientDisconnectionParams))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sClientDisconnectionParams) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -3242,33 +2296,6 @@ void cACTION_APMANAGER_AFFILIATED_LINK_CHANGED_NOTIFICATION::class_swap()
     m_bssid->struct_swap();
 }
 
-bool cACTION_APMANAGER_AFFILIATED_LINK_CHANGED_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_AFFILIATED_LINK_CHANGED_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -3287,25 +2314,21 @@ bool cACTION_APMANAGER_AFFILIATED_LINK_CHANGED_NOTIFICATION::init()
     }
     m_sta_mld_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_sta_mld_mac->struct_init(); }
     m_affiliated_sta_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_affiliated_sta_mac->struct_init(); }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
     m_action = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -3351,33 +2374,6 @@ void cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST::class_swap()
     tlvf_swap(8*sizeof(eClientDisconnectSource), reinterpret_cast<uint8_t*>(m_src));
 }
 
-bool cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -3397,28 +2393,23 @@ bool cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST::init()
     }
     m_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_mac->struct_init(); }
     m_vap_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_type = reinterpret_cast<eDisconnectType*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eDisconnectType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eDisconnectType) << ") Failed!";
         return false;
     }
     m_reason = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     m_src = reinterpret_cast<eClientDisconnectSource*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eClientDisconnectSource))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eClientDisconnectSource) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -3445,33 +2436,6 @@ void cACTION_APMANAGER_CLIENT_DISCONNECT_RESPONSE::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_DISCONNECT_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_DISCONNECT_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -3487,7 +2451,6 @@ bool cACTION_APMANAGER_CLIENT_DISCONNECT_RESPONSE::init()
     }
     m_params = reinterpret_cast<sClientDisconnectResponse*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sClientDisconnectResponse))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sClientDisconnectResponse) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -3541,7 +2504,6 @@ bool cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST::alloc_sta(size_t count) {
     m_sta_idx__ += count;
     *m_sta_list_size += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if (!m_parse__) { 
@@ -3573,33 +2535,6 @@ void cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST::class_swap()
     tlvf_swap(8*sizeof(wfa_map::tlvClientAssociationControlRequest::eAssociationControl), reinterpret_cast<uint8_t*>(m_association_control));
 }
 
-bool cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -3619,30 +2554,25 @@ bool cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST::init()
     m_sta_list_size = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_sta_list_size = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_sta = reinterpret_cast<sStaAssociationControl*>(m_buff_ptr__);
     uint8_t sta_list_size = *m_sta_list_size;
     m_sta_idx__ = sta_list_size;
     if (!buffPtrIncrementSafe(sizeof(sStaAssociationControl) * (sta_list_size))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sStaAssociationControl) * (sta_list_size) << ") Failed!";
         return false;
     }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
     m_validity_period_sec = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_association_control = reinterpret_cast<wfa_map::tlvClientAssociationControlRequest::eAssociationControl*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(wfa_map::tlvClientAssociationControlRequest::eAssociationControl))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(wfa_map::tlvClientAssociationControlRequest::eAssociationControl) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -3693,7 +2623,6 @@ bool cACTION_APMANAGER_CLIENT_ALLOW_REQUEST::alloc_mac(size_t count) {
     m_mac_idx__ += count;
     *m_mac_list_size += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if (!m_parse__) { 
@@ -3715,33 +2644,6 @@ void cACTION_APMANAGER_CLIENT_ALLOW_REQUEST::class_swap()
     m_bssid->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_ALLOW_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_ALLOW_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -3759,19 +2661,16 @@ bool cACTION_APMANAGER_CLIENT_ALLOW_REQUEST::init()
     m_mac_list_size = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_mac_list_size = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     uint8_t mac_list_size = *m_mac_list_size;
     m_mac_idx__ = mac_list_size;
     if (!buffPtrIncrementSafe(sizeof(sMacAddr) * (mac_list_size))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) * (mac_list_size) << ") Failed!";
         return false;
     }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
@@ -3799,33 +2698,6 @@ void cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -3841,7 +2713,6 @@ bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST::init()
     }
     m_params = reinterpret_cast<sNodeRssiMeasurementRequest*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNodeRssiMeasurementRequest))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNodeRssiMeasurementRequest) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -3869,33 +2740,6 @@ void cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -3911,7 +2755,6 @@ bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE::init()
     }
     m_params = reinterpret_cast<sNodeRssiMeasurement*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNodeRssiMeasurement))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNodeRssiMeasurement) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -3943,33 +2786,6 @@ void cACTION_APMANAGER_ACK::class_swap()
     m_sta_mac->struct_swap();
 }
 
-bool cACTION_APMANAGER_ACK::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_ACK::get_initial_size()
 {
     size_t class_size = 0;
@@ -3986,12 +2802,10 @@ bool cACTION_APMANAGER_ACK::init()
     }
     m_reason = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_sta_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_sta_mac->struct_init(); }
@@ -4019,33 +2833,6 @@ void cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -4061,7 +2848,6 @@ bool cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST::init()
     }
     m_params = reinterpret_cast<sNodeBssSteerRequest*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNodeBssSteerRequest))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNodeBssSteerRequest) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4089,33 +2875,6 @@ void cACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -4131,7 +2890,6 @@ bool cACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE::init()
     }
     m_params = reinterpret_cast<sNodeBssSteerResponse*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sNodeBssSteerResponse))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sNodeBssSteerResponse) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4159,33 +2917,6 @@ void cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE::class_swap()
     m_mac->struct_swap();
 }
 
-bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -4201,7 +2932,6 @@ bool cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE::init()
     }
     m_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_mac->struct_init(); }
@@ -4229,33 +2959,6 @@ void cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -4271,7 +2974,6 @@ bool cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST::init()
     }
     m_params = reinterpret_cast<sSteeringClientSetRequest*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSteeringClientSetRequest))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSteeringClientSetRequest) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4299,33 +3001,6 @@ void cACTION_APMANAGER_STEERING_CLIENT_SET_RESPONSE::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_STEERING_CLIENT_SET_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_STEERING_CLIENT_SET_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -4341,7 +3016,6 @@ bool cACTION_APMANAGER_STEERING_CLIENT_SET_RESPONSE::init()
     }
     m_params = reinterpret_cast<sSteeringClientSetResponse*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSteeringClientSetResponse))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSteeringClientSetResponse) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4369,33 +3043,6 @@ void cACTION_APMANAGER_STEERING_EVENT_PROBE_REQ_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_STEERING_EVENT_PROBE_REQ_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_STEERING_EVENT_PROBE_REQ_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -4411,7 +3058,6 @@ bool cACTION_APMANAGER_STEERING_EVENT_PROBE_REQ_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sSteeringEvProbeReq*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSteeringEvProbeReq))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSteeringEvProbeReq) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4439,33 +3085,6 @@ void cACTION_APMANAGER_STEERING_EVENT_AUTH_FAIL_NOTIFICATION::class_swap()
     m_params->struct_swap();
 }
 
-bool cACTION_APMANAGER_STEERING_EVENT_AUTH_FAIL_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_STEERING_EVENT_AUTH_FAIL_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -4481,7 +3100,6 @@ bool cACTION_APMANAGER_STEERING_EVENT_AUTH_FAIL_NOTIFICATION::init()
     }
     m_params = reinterpret_cast<sSteeringEvAuthFail*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sSteeringEvAuthFail))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sSteeringEvAuthFail) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_params->struct_init(); }
@@ -4562,7 +3180,6 @@ bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::alloc_bridge_ifname(size
     m_bridge_ifname_idx__ += count;
     *m_bridge_ifname_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -4635,7 +3252,6 @@ bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::add_wifi_credentials(std
     size_t len = ptr->getLen();
     m_wifi_credentials_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -4648,33 +3264,6 @@ void cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::class_swap()
     for (size_t i = 0; i < m_wifi_credentials_idx__; i++){
         std::get<1>(wifi_credentials(i)).class_swap();
     }
-}
-
-bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::get_initial_size()
@@ -4695,26 +3284,22 @@ bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST::init()
     m_report_teardown_completion = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_report_teardown_completion = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bridge_ifname_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_bridge_ifname_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bridge_ifname = reinterpret_cast<char*>(m_buff_ptr__);
     uint8_t bridge_ifname_length = *m_bridge_ifname_length;
     m_bridge_ifname_idx__ = bridge_ifname_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (bridge_ifname_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (bridge_ifname_length) << ") Failed!";
         return false;
     }
     m_wifi_credentials_size = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_wifi_credentials_size = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_wifi_credentials = reinterpret_cast<WSC::cEncryptedSettingsPayload*>(m_buff_ptr__);
@@ -4756,33 +3341,6 @@ void cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_RESPONSE::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -4798,7 +3356,6 @@ bool cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_RESPONSE::init()
     }
     m_number_of_bss_available = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -4824,33 +3381,6 @@ void cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE::get_initial_size()
 {
     size_t class_size = 0;
@@ -4866,7 +3396,6 @@ bool cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE::init()
     }
     m_success = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -4886,33 +3415,6 @@ cACTION_APMANAGER_START_WPS_PBC_REQUEST::~cACTION_APMANAGER_START_WPS_PBC_REQUES
 void cACTION_APMANAGER_START_WPS_PBC_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_START_WPS_PBC_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_START_WPS_PBC_REQUEST::get_initial_size()
@@ -4955,33 +3457,6 @@ void cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST::class_swap()
     m_bssid->struct_swap();
 }
 
-bool cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -4998,12 +3473,10 @@ bool cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST::init()
     }
     m_enable = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
@@ -5024,33 +3497,6 @@ cACTION_APMANAGER_RADIO_DISABLE_REQUEST::~cACTION_APMANAGER_RADIO_DISABLE_REQUES
 void cACTION_APMANAGER_RADIO_DISABLE_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_RADIO_DISABLE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_RADIO_DISABLE_REQUEST::get_initial_size()
@@ -5082,33 +3528,6 @@ cACTION_APMANAGER_RADIO_ENABLE_REQUEST::~cACTION_APMANAGER_RADIO_ENABLE_REQUEST(
 void cACTION_APMANAGER_RADIO_ENABLE_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_RADIO_ENABLE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_RADIO_ENABLE_REQUEST::get_initial_size()
@@ -5147,33 +3566,6 @@ void cACTION_APMANAGER_RADIO_MODE_CONFIG_REQUEST::class_swap()
     m_operating_standards->struct_swap();
 }
 
-bool cACTION_APMANAGER_RADIO_MODE_CONFIG_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_RADIO_MODE_CONFIG_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -5189,7 +3581,6 @@ bool cACTION_APMANAGER_RADIO_MODE_CONFIG_REQUEST::init()
     }
     m_operating_standards = reinterpret_cast<airties::tlvAirtiesRadioCapability::sStandards*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(airties::tlvAirtiesRadioCapability::sStandards))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(airties::tlvAirtiesRadioCapability::sStandards) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_operating_standards->struct_init(); }
@@ -5210,33 +3601,6 @@ cACTION_APMANAGER_HEARTBEAT_NOTIFICATION::~cACTION_APMANAGER_HEARTBEAT_NOTIFICAT
 void cACTION_APMANAGER_HEARTBEAT_NOTIFICATION::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_HEARTBEAT_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_HEARTBEAT_NOTIFICATION::get_initial_size()
@@ -5268,33 +3632,6 @@ cACTION_APMANAGER_CHANNELS_LIST_REQUEST::~cACTION_APMANAGER_CHANNELS_LIST_REQUES
 void cACTION_APMANAGER_CHANNELS_LIST_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_CHANNELS_LIST_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_CHANNELS_LIST_REQUEST::get_initial_size()
@@ -5378,7 +3715,6 @@ bool cACTION_APMANAGER_CHANNELS_LIST_RESPONSE::add_channel_list(std::shared_ptr<
     size_t len = ptr->getLen();
     m_channel_list_ptr = ptr;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_lock_allocation__ = false;
@@ -5389,33 +3725,6 @@ void cACTION_APMANAGER_CHANNELS_LIST_RESPONSE::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
     if (m_channel_list_ptr) { m_channel_list_ptr->class_swap(); }
-}
-
-bool cACTION_APMANAGER_CHANNELS_LIST_RESPONSE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_CHANNELS_LIST_RESPONSE::get_initial_size()
@@ -5468,33 +3777,6 @@ void cACTION_APMANAGER_SET_MAP_CONTROLLER_PROFILE::class_swap()
     tlvf_swap(8*sizeof(wfa_map::tlvProfile2MultiApProfile::eMultiApProfile), reinterpret_cast<uint8_t*>(m_profile));
 }
 
-bool cACTION_APMANAGER_SET_MAP_CONTROLLER_PROFILE::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_SET_MAP_CONTROLLER_PROFILE::get_initial_size()
 {
     size_t class_size = 0;
@@ -5510,7 +3792,6 @@ bool cACTION_APMANAGER_SET_MAP_CONTROLLER_PROFILE::init()
     }
     m_profile = reinterpret_cast<wfa_map::tlvProfile2MultiApProfile::eMultiApProfile*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(wfa_map::tlvProfile2MultiApProfile::eMultiApProfile))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(wfa_map::tlvProfile2MultiApProfile::eMultiApProfile) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -5596,33 +3877,6 @@ void cACTION_APMANAGER_STATE_NOTIFICATION::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_STATE_NOTIFICATION::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_STATE_NOTIFICATION::get_initial_size()
 {
     size_t class_size = 0;
@@ -5639,13 +3893,11 @@ bool cACTION_APMANAGER_STATE_NOTIFICATION::init()
     }
     m_curstate = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (32))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (32) << ") Failed!";
         return false;
     }
     m_curstate_idx__  = 32;
     m_maxstate = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (32))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (32) << ") Failed!";
         return false;
     }
     m_maxstate_idx__  = 32;
@@ -5678,33 +3930,6 @@ void cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_timeout));
 }
 
-bool cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -5721,13 +3946,11 @@ bool cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST::init()
     }
     m_sta_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_sta_mac->struct_init(); }
     m_timeout = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -5793,33 +4016,6 @@ void cACTION_APMANAGER_MLD_UPDATE_REQUEST::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_MLD_UPDATE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_MLD_UPDATE_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -5838,23 +4034,19 @@ bool cACTION_APMANAGER_MLD_UPDATE_REQUEST::init()
     }
     m_ssid = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (32))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (32) << ") Failed!";
         return false;
     }
     m_ssid_idx__  = 32;
     m_mld_unit = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_mld_mode = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_reconfigure = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -5912,33 +4104,6 @@ void cACTION_APMANAGER_MLD_MODE_UPDATE_REQUEST::class_swap()
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
 }
 
-bool cACTION_APMANAGER_MLD_MODE_UPDATE_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_MLD_MODE_UPDATE_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -5955,13 +4120,11 @@ bool cACTION_APMANAGER_MLD_MODE_UPDATE_REQUEST::init()
     }
     m_ssid = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (32))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (32) << ") Failed!";
         return false;
     }
     m_ssid_idx__  = 32;
     m_mld_mode = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -5981,33 +4144,6 @@ cACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST::~cACTION_APMANAGER_QOS_MANA
 void cACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST::get_initial_size()
@@ -6039,33 +4175,6 @@ cACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST::~cACTION_APMANAGER_QOS_MANAGEME
 void cACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST::class_swap()
 {
     tlvf_swap(8*sizeof(eActionOp_APMANAGER), reinterpret_cast<uint8_t*>(m_action_op));
-}
-
-bool cACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST::get_initial_size()
@@ -6112,33 +4221,6 @@ void cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST::class_swap()
     m_bssid->struct_swap();
 }
 
-bool cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST::get_initial_size()
 {
     size_t class_size = 0;
@@ -6156,18 +4238,15 @@ bool cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST::init()
     }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid->struct_init(); }
     m_mscs_enable = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_scs_enable = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

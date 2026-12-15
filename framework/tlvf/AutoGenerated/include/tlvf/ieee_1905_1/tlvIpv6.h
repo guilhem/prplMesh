@@ -84,7 +84,6 @@ class cIpv6InterfaceBlock : public BaseClass
         std::tuple<bool, sIpv6AddressEntry&> ipv6_address_entries(size_t idx);
         bool alloc_ipv6_address_entries(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

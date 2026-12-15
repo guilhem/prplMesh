@@ -106,7 +106,6 @@ bool tlvEncryptedPayload::alloc_aes_siv(size_t count) {
     m_aes_siv_idx__ += count;
     *m_aes_siv_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -123,30 +122,7 @@ void tlvEncryptedPayload::class_swap()
 
 bool tlvEncryptedPayload::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvEncryptedPayload::get_initial_size()
@@ -170,18 +146,15 @@ bool tlvEncryptedPayload::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_ENCRYPTED_PAYLOAD;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_encryption_transmission_counter = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (6))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (6) << ") Failed!";
         return false;
     }
     m_encryption_transmission_counter_idx__  = 6;
@@ -190,14 +163,12 @@ bool tlvEncryptedPayload::init()
     }
     m_source_1905_al_mac_address = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
     if (!m_parse__) { m_source_1905_al_mac_address->struct_init(); }
     m_destination_1905_al_mac_address = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
@@ -205,7 +176,6 @@ bool tlvEncryptedPayload::init()
     m_aes_siv_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_aes_siv_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -214,7 +184,6 @@ bool tlvEncryptedPayload::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&aes_siv_length)); }
     m_aes_siv_idx__ = aes_siv_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (aes_siv_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (aes_siv_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

@@ -40,7 +40,6 @@ class cCurrentApAddress : public BaseClass
 
         sMacAddr& ap_addr();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

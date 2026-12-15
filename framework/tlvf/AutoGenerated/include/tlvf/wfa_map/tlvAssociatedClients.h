@@ -72,7 +72,6 @@ class cBssInfo : public BaseClass
         std::shared_ptr<cClientInfo> create_clients_associated_list();
         bool add_clients_associated_list(std::shared_ptr<cClientInfo> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -96,7 +95,6 @@ class cClientInfo : public BaseClass
         sMacAddr& mac();
         uint16_t& time_since_last_association_sec();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

@@ -78,7 +78,6 @@ class cPortList : public BaseClass
         std::shared_ptr<cStatsItem> create_statsItem();
         bool add_statsItem(std::shared_ptr<cStatsItem> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -101,7 +100,6 @@ class cStatsItem : public BaseClass
         uint8_t* item(size_t idx = 0);
         bool set_item(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

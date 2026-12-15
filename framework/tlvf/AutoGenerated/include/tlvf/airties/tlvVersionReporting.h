@@ -73,7 +73,6 @@ class cLocalInterfaceInfo : public BaseClass
 
         uint32_t& feature_info();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

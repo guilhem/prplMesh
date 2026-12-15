@@ -106,7 +106,6 @@ bool tlvAirtiesDeviceInfo::alloc_client_id(size_t count) {
     m_client_id_idx__ += count;
     *m_client_id_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -172,7 +171,6 @@ bool tlvAirtiesDeviceInfo::alloc_client_secret(size_t count) {
     m_client_secret_idx__ += count;
     *m_client_secret_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -199,30 +197,7 @@ void tlvAirtiesDeviceInfo::class_swap()
 
 bool tlvAirtiesDeviceInfo::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvAirtiesDeviceInfo::get_initial_size()
@@ -249,38 +224,32 @@ bool tlvAirtiesDeviceInfo::init()
     m_type = reinterpret_cast<eAirtiesTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eAirtiesTlvTypeMap::TLV_VENDOR_SPECIFIC;
     if (!buffPtrIncrementSafe(sizeof(eAirtiesTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eAirtiesTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_vendor_oui = reinterpret_cast<sVendorOUI*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sVendorOUI))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sVendorOUI) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sVendorOUI); }
     if (!m_parse__) { m_vendor_oui->struct_init(); }
     m_tlv_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_boot_id = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint32_t); }
     m_client_id_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_client_id_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -288,13 +257,11 @@ bool tlvAirtiesDeviceInfo::init()
     uint8_t client_id_length = *m_client_id_length;
     m_client_id_idx__ = client_id_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (client_id_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (client_id_length) << ") Failed!";
         return false;
     }
     m_client_secret_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_client_secret_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -302,19 +269,16 @@ bool tlvAirtiesDeviceInfo::init()
     uint8_t client_secret_length = *m_client_secret_length;
     m_client_secret_idx__ = client_secret_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (client_secret_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (client_secret_length) << ") Failed!";
         return false;
     }
     m_flags1 = reinterpret_cast<sFlags1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags1) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sFlags1); }
     if (!m_parse__) { m_flags1->struct_init(); }
     m_flags2 = reinterpret_cast<sFlags2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags2) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sFlags2); }

@@ -97,7 +97,6 @@ class cApChannelReports : public BaseClass
         bool set_ap_channel_report_list(const void* buffer, size_t size);
         bool alloc_ap_channel_report_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

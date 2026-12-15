@@ -41,7 +41,6 @@ class cChannelList : public BaseClass
         std::shared_ptr<cChannel> create_channels_list();
         bool add_channels_list(std::shared_ptr<cChannel> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -70,7 +69,6 @@ class cChannel : public BaseClass
         std::tuple<bool, sSupportedBandwidth&> supported_bandwidths(size_t idx);
         bool alloc_supported_bandwidths(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

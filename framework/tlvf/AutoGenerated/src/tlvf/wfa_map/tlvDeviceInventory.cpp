@@ -96,7 +96,6 @@ bool tlvDeviceInventory::alloc_serial_number(size_t count) {
     m_serial_number_idx__ += count;
     *m_serial_number_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -164,7 +163,6 @@ bool tlvDeviceInventory::alloc_software_version(size_t count) {
     m_software_version_idx__ += count;
     *m_software_version_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -230,7 +228,6 @@ bool tlvDeviceInventory::alloc_execution_environment(size_t count) {
     m_execution_environment_idx__ += count;
     *m_execution_environment_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -304,7 +301,6 @@ bool tlvDeviceInventory::add_radios_vendor_info(std::shared_ptr<cRadioVendorInfo
     size_t len = ptr->getLen();
     m_radios_vendor_info_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -322,30 +318,7 @@ void tlvDeviceInventory::class_swap()
 
 bool tlvDeviceInventory::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvDeviceInventory::get_initial_size()
@@ -369,19 +342,16 @@ bool tlvDeviceInventory::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_DEVICE_INVENTORY;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_serial_number_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_serial_number_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -389,13 +359,11 @@ bool tlvDeviceInventory::init()
     uint8_t serial_number_length = *m_serial_number_length;
     m_serial_number_idx__ = serial_number_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (serial_number_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (serial_number_length) << ") Failed!";
         return false;
     }
     m_software_version_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_software_version_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -403,13 +371,11 @@ bool tlvDeviceInventory::init()
     uint8_t software_version_length = *m_software_version_length;
     m_software_version_idx__ = software_version_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (software_version_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (software_version_length) << ") Failed!";
         return false;
     }
     m_execution_environment_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_execution_environment_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -417,13 +383,11 @@ bool tlvDeviceInventory::init()
     uint8_t execution_environment_length = *m_execution_environment_length;
     m_execution_environment_idx__ = execution_environment_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (execution_environment_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (execution_environment_length) << ") Failed!";
         return false;
     }
     m_number_of_radios = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_radios = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -524,7 +488,6 @@ bool cRadioVendorInfo::alloc_chipset_vendor(size_t count) {
     m_chipset_vendor_idx__ += count;
     *m_chipset_vendor_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -533,33 +496,6 @@ bool cRadioVendorInfo::alloc_chipset_vendor(size_t count) {
 void cRadioVendorInfo::class_swap()
 {
     m_ruid->struct_swap();
-}
-
-bool cRadioVendorInfo::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cRadioVendorInfo::get_initial_size()
@@ -578,21 +514,18 @@ bool cRadioVendorInfo::init()
     }
     m_ruid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_ruid->struct_init(); }
     m_chipset_vendor_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_chipset_vendor_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_chipset_vendor = reinterpret_cast<char*>(m_buff_ptr__);
     uint8_t chipset_vendor_length = *m_chipset_vendor_length;
     m_chipset_vendor_idx__ = chipset_vendor_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (chipset_vendor_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (chipset_vendor_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

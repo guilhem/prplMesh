@@ -85,7 +85,6 @@ class cRadioInfo : public BaseClass
         sMacAddr& radio_id();
         uint8_t& radio_temperature();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

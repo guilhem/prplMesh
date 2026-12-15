@@ -32,7 +32,7 @@ public:
     bool isInitialized();
     virtual bool isPostInitSucceeded() { return true; };
     virtual void class_swap() = 0;
-    virtual bool finalize()   = 0;
+    virtual bool finalize();
     bool is_finalized() { return m_finalized__; };
     void addInnerClassList(std::shared_ptr<ClassList> list) { m_inner__ = list; };
     std::shared_ptr<ClassList> getInnerClassList() { return m_inner__; };
@@ -56,6 +56,9 @@ public:
     }
 
 protected:
+    // Only TLV classes carry a length field that must track nested payloads.
+    template <typename Length> bool finalizeWithLength(Length *length);
+
     uint8_t *m_buff__;
     uint8_t *m_buff_ptr__;
     const size_t m_buff_len__;

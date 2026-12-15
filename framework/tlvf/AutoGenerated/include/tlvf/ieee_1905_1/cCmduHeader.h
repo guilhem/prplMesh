@@ -61,7 +61,6 @@ class cCmduHeader : public BaseClass
         uint8_t& fragment_id();
         sFlags& flags();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

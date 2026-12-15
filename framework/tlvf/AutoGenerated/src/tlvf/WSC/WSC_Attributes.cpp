@@ -61,30 +61,7 @@ void cWscAttrKeyWrapAuthenticator::class_swap()
 
 bool cWscAttrKeyWrapAuthenticator::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrKeyWrapAuthenticator::get_initial_size()
@@ -105,18 +82,15 @@ bool cWscAttrKeyWrapAuthenticator::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_KEY_WRAP_AUTH;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_KEY_WRAP_AUTH_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_KEY_WRAP_AUTH_LENGTH) << ") Failed!";
         return false;
     }
     m_data_idx__  = WSC_KEY_WRAP_AUTH_LENGTH;
@@ -197,7 +171,6 @@ bool cWscAttrVendorExtension::alloc_vendor_data(size_t count) {
     }
     m_vendor_data_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -212,30 +185,7 @@ void cWscAttrVendorExtension::class_swap()
 
 bool cWscAttrVendorExtension::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrVendorExtension::get_initial_size()
@@ -258,33 +208,28 @@ bool cWscAttrVendorExtension::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_VENDOR_EXTENSION;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_vendor_id_0 = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_vendor_id_0 = WSC_VENDOR_ID_WFA_1;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
     m_vendor_id_1 = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_vendor_id_1 = WSC_VENDOR_ID_WFA_2;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
     m_vendor_id_2 = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_vendor_id_2 = WSC_VENDOR_ID_WFA_3;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -296,7 +241,6 @@ bool cWscAttrVendorExtension::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_vendor_data_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -397,7 +341,6 @@ bool cEncryptedSettingsPayload::alloc_ssid(size_t count) {
     m_ssid_idx__ += count;
     *m_ssid_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -489,7 +432,6 @@ bool cEncryptedSettingsPayload::alloc_network_key(size_t count) {
     m_network_key_idx__ += count;
     *m_network_key_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -588,7 +530,6 @@ bool cEncryptedSettingsPayload::alloc_vap_label(size_t count) {
     m_vap_label_idx__ += count;
     *m_vap_label_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     return true;
@@ -604,33 +545,6 @@ void cEncryptedSettingsPayload::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_network_key_length));
     m_bssid_attr->struct_swap();
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_vap_label_length));
-}
-
-bool cEncryptedSettingsPayload::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cEncryptedSettingsPayload::get_initial_size()
@@ -662,13 +576,11 @@ bool cEncryptedSettingsPayload::init()
     m_ssid_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_ssid_type = ATTR_SSID;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_ssid_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_ssid_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_ssid = reinterpret_cast<char*>(m_buff_ptr__);
@@ -676,31 +588,26 @@ bool cEncryptedSettingsPayload::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&ssid_length)); }
     m_ssid_idx__ = ssid_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (ssid_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (ssid_length) << ") Failed!";
         return false;
     }
     m_authentication_type_attr = reinterpret_cast<sWscAttrAuthenticationType*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sWscAttrAuthenticationType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sWscAttrAuthenticationType) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_authentication_type_attr->struct_init(); }
     m_encryption_type_attr = reinterpret_cast<sWscAttrEncryptionType*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sWscAttrEncryptionType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sWscAttrEncryptionType) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_encryption_type_attr->struct_init(); }
     m_network_key_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_network_key_type = ATTR_NETWORK_KEY;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_network_key_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_network_key_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_network_key = reinterpret_cast<char*>(m_buff_ptr__);
@@ -708,55 +615,46 @@ bool cEncryptedSettingsPayload::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&network_key_length)); }
     m_network_key_idx__ = network_key_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (network_key_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (network_key_length) << ") Failed!";
         return false;
     }
     m_bssid_attr = reinterpret_cast<sWscAttrBssid*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sWscAttrBssid))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sWscAttrBssid) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_bssid_attr->struct_init(); }
     m_bss_type = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_bss_type = TEARDOWN;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_mld_id = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_mld_id = 0x0;
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_hidden_ssid = reinterpret_cast<eWscVendorExtHiddenSsid*>(m_buff_ptr__);
     if (!m_parse__) *m_hidden_ssid = eWscVendorExtHiddenSsid::UNSET;
     if (!buffPtrIncrementSafe(sizeof(eWscVendorExtHiddenSsid))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscVendorExtHiddenSsid) << ") Failed!";
         return false;
     }
     m_bss_index = reinterpret_cast<int8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_bss_index = 0x0;
     if (!buffPtrIncrementSafe(sizeof(int8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(int8_t) << ") Failed!";
         return false;
     }
     m_additional_auth = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_additional_auth = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_vap_type = reinterpret_cast<eVapType*>(m_buff_ptr__);
     if (!m_parse__) *m_vap_type = eVapType::OTHER;
     if (!buffPtrIncrementSafe(sizeof(eVapType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eVapType) << ") Failed!";
         return false;
     }
     m_vap_label_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_vap_label_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_vap_label = reinterpret_cast<char*>(m_buff_ptr__);
@@ -764,7 +662,6 @@ bool cEncryptedSettingsPayload::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&vap_label_length)); }
     m_vap_label_idx__ = vap_label_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (vap_label_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (vap_label_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }
@@ -873,7 +770,6 @@ bool cWscAttrEncryptedSettings::alloc_encrypted_settings(size_t count) {
     }
     m_encrypted_settings_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -888,30 +784,7 @@ void cWscAttrEncryptedSettings::class_swap()
 
 bool cWscAttrEncryptedSettings::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrEncryptedSettings::get_initial_size()
@@ -932,18 +805,15 @@ bool cWscAttrEncryptedSettings::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eWscAttributes::ATTR_ENCR_SETTINGS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_iv = reinterpret_cast<char*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(char) * (WSC_ENCRYPTED_SETTINGS_IV_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (WSC_ENCRYPTED_SETTINGS_IV_LENGTH) << ") Failed!";
         return false;
     }
     m_iv_idx__  = WSC_ENCRYPTED_SETTINGS_IV_LENGTH;
@@ -958,7 +828,6 @@ bool cWscAttrEncryptedSettings::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_encrypted_settings_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1002,30 +871,7 @@ void cWscAttrVersion::class_swap()
 
 bool cWscAttrVersion::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrVersion::get_initial_size()
@@ -1046,19 +892,16 @@ bool cWscAttrVersion::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_VERSION;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<eWscValues8*>(m_buff_ptr__);
     if (!m_parse__) *m_data = WSC_VERSION;
     if (!buffPtrIncrementSafe(sizeof(eWscValues8))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscValues8) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscValues8); }
@@ -1096,30 +939,7 @@ void cWscAttrMessageType::class_swap()
 
 bool cWscAttrMessageType::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrMessageType::get_initial_size()
@@ -1140,19 +960,16 @@ bool cWscAttrMessageType::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_MSG_TYPE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_msg_type = reinterpret_cast<eWscMessageType*>(m_buff_ptr__);
     if (!m_parse__) *m_msg_type = WSC_MSG_TYPE_INVALID;
     if (!buffPtrIncrementSafe(sizeof(eWscMessageType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscMessageType) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscMessageType); }
@@ -1206,30 +1023,7 @@ void cWscAttrEnrolleeNonce::class_swap()
 
 bool cWscAttrEnrolleeNonce::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrEnrolleeNonce::get_initial_size()
@@ -1250,18 +1044,15 @@ bool cWscAttrEnrolleeNonce::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_ENROLLEE_NONCE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_nonce = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_NONCE_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_NONCE_LENGTH) << ") Failed!";
         return false;
     }
     m_nonce_idx__  = WSC_NONCE_LENGTH;
@@ -1334,7 +1125,6 @@ bool cWscAttrPublicKey::alloc_public_key(size_t count) {
     }
     m_public_key_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1349,30 +1139,7 @@ void cWscAttrPublicKey::class_swap()
 
 bool cWscAttrPublicKey::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrPublicKey::get_initial_size()
@@ -1392,13 +1159,11 @@ bool cWscAttrPublicKey::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_PUBLIC_KEY;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_public_key = reinterpret_cast<uint8_t*>(m_buff_ptr__);
@@ -1409,7 +1174,6 @@ bool cWscAttrPublicKey::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_public_key_idx__ = len/sizeof(uint8_t);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -1448,30 +1212,7 @@ void cWscAttrAuthenticationTypeFlags::class_swap()
 
 bool cWscAttrAuthenticationTypeFlags::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrAuthenticationTypeFlags::get_initial_size()
@@ -1492,19 +1233,16 @@ bool cWscAttrAuthenticationTypeFlags::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_AUTH_TYPE_FLAGS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_auth_type_flags = reinterpret_cast<eWscAuth*>(m_buff_ptr__);
     if (!m_parse__) *m_auth_type_flags = eWscAuth(eWscAuth::WSC_AUTH_OPEN | eWscAuth::WSC_AUTH_WPA2PSK);
     if (!buffPtrIncrementSafe(sizeof(eWscAuth))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAuth) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscAuth); }
@@ -1543,30 +1281,7 @@ void cWscAttrEncryptionTypeFlags::class_swap()
 
 bool cWscAttrEncryptionTypeFlags::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrEncryptionTypeFlags::get_initial_size()
@@ -1587,19 +1302,16 @@ bool cWscAttrEncryptionTypeFlags::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_ENCR_TYPE_FLAGS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_encr_type_flags = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_encr_type_flags = uint16_t(eWscEncr::WSC_ENCR_NONE) | uint16_t(eWscEncr::WSC_ENCR_AES);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -1637,30 +1349,7 @@ void cWscAttrConnectionTypeFlags::class_swap()
 
 bool cWscAttrConnectionTypeFlags::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrConnectionTypeFlags::get_initial_size()
@@ -1681,19 +1370,16 @@ bool cWscAttrConnectionTypeFlags::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_CONN_TYPE_FLAGS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_conn_type_flags = reinterpret_cast<eWscConn*>(m_buff_ptr__);
     if (!m_parse__) *m_conn_type_flags = WSC_CONN_ESS;
     if (!buffPtrIncrementSafe(sizeof(eWscConn))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscConn) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscConn); }
@@ -1732,30 +1418,7 @@ void cWscAttrConfigurationMethods::class_swap()
 
 bool cWscAttrConfigurationMethods::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrConfigurationMethods::get_initial_size()
@@ -1776,19 +1439,16 @@ bool cWscAttrConfigurationMethods::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_CONFIG_METHODS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_conf_methods = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_conf_methods = (WSC_CONFIG_PHY_PUSHBUTTON | WSC_CONFIG_VIRT_PUSHBUTTON);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -1866,7 +1526,6 @@ bool cWscAttrManufacturer::alloc_manufacturer(size_t count) {
     }
     m_manufacturer_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -1881,30 +1540,7 @@ void cWscAttrManufacturer::class_swap()
 
 bool cWscAttrManufacturer::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrManufacturer::get_initial_size()
@@ -1924,13 +1560,11 @@ bool cWscAttrManufacturer::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_MANUFACTURER;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_manufacturer = reinterpret_cast<char*>(m_buff_ptr__);
@@ -1941,7 +1575,6 @@ bool cWscAttrManufacturer::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_manufacturer_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -2019,7 +1652,6 @@ bool cWscAttrModelName::alloc_model(size_t count) {
     }
     m_model_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -2034,30 +1666,7 @@ void cWscAttrModelName::class_swap()
 
 bool cWscAttrModelName::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrModelName::get_initial_size()
@@ -2077,13 +1686,11 @@ bool cWscAttrModelName::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_MODEL_NAME;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_model = reinterpret_cast<char*>(m_buff_ptr__);
@@ -2094,7 +1701,6 @@ bool cWscAttrModelName::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_model_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -2172,7 +1778,6 @@ bool cWscAttrModelNumber::alloc_model_number(size_t count) {
     }
     m_model_number_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -2187,30 +1792,7 @@ void cWscAttrModelNumber::class_swap()
 
 bool cWscAttrModelNumber::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrModelNumber::get_initial_size()
@@ -2230,13 +1812,11 @@ bool cWscAttrModelNumber::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_MODEL_NUMBER;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_model_number = reinterpret_cast<char*>(m_buff_ptr__);
@@ -2247,7 +1827,6 @@ bool cWscAttrModelNumber::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_model_number_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -2325,7 +1904,6 @@ bool cWscAttrSerialNumber::alloc_serial_number(size_t count) {
     }
     m_serial_number_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -2340,30 +1918,7 @@ void cWscAttrSerialNumber::class_swap()
 
 bool cWscAttrSerialNumber::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrSerialNumber::get_initial_size()
@@ -2383,13 +1938,11 @@ bool cWscAttrSerialNumber::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_SERIAL_NUMBER;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_serial_number = reinterpret_cast<char*>(m_buff_ptr__);
@@ -2400,7 +1953,6 @@ bool cWscAttrSerialNumber::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_serial_number_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -2449,30 +2001,7 @@ void cWscAttrPrimaryDeviceType::class_swap()
 
 bool cWscAttrPrimaryDeviceType::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrPrimaryDeviceType::get_initial_size()
@@ -2495,32 +2024,27 @@ bool cWscAttrPrimaryDeviceType::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_PRIMARY_DEV_TYPE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_category_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_category_id = WSC_DEV_NETWORK_INFRA;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_oui = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!m_parse__) *m_oui = 0x50f204;
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint32_t); }
     m_sub_category_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -2598,7 +2122,6 @@ bool cWscAttrDeviceName::alloc_device_name(size_t count) {
     }
     m_device_name_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -2613,30 +2136,7 @@ void cWscAttrDeviceName::class_swap()
 
 bool cWscAttrDeviceName::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrDeviceName::get_initial_size()
@@ -2656,13 +2156,11 @@ bool cWscAttrDeviceName::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DEV_NAME;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_device_name = reinterpret_cast<char*>(m_buff_ptr__);
@@ -2673,7 +2171,6 @@ bool cWscAttrDeviceName::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_device_name_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -2711,30 +2208,7 @@ void cWscAttrRfBands::class_swap()
 
 bool cWscAttrRfBands::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrRfBands::get_initial_size()
@@ -2755,18 +2229,15 @@ bool cWscAttrRfBands::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_RF_BANDS;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_bands = reinterpret_cast<eWscRfBands*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eWscRfBands))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscRfBands) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscRfBands); }
@@ -2805,30 +2276,7 @@ void cWscAttrAssociationState::class_swap()
 
 bool cWscAttrAssociationState::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrAssociationState::get_initial_size()
@@ -2849,19 +2297,16 @@ bool cWscAttrAssociationState::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_ASSOC_STATE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_assoc_state = reinterpret_cast<eWscAssoc*>(m_buff_ptr__);
     if (!m_parse__) *m_assoc_state = WSC_ASSOC_NOT_ASSOC;
     if (!buffPtrIncrementSafe(sizeof(eWscAssoc))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAssoc) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscAssoc); }
@@ -2900,30 +2345,7 @@ void cWscAttrDevicePasswordID::class_swap()
 
 bool cWscAttrDevicePasswordID::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrDevicePasswordID::get_initial_size()
@@ -2944,19 +2366,16 @@ bool cWscAttrDevicePasswordID::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_DEV_PASSWORD_ID;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_pw = reinterpret_cast<eWscValues16*>(m_buff_ptr__);
     if (!m_parse__) *m_pw = DEV_PW_PUSHBUTTON;
     if (!buffPtrIncrementSafe(sizeof(eWscValues16))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscValues16) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscValues16); }
@@ -2995,30 +2414,7 @@ void cWscAttrConfigurationError::class_swap()
 
 bool cWscAttrConfigurationError::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrConfigurationError::get_initial_size()
@@ -3039,19 +2435,16 @@ bool cWscAttrConfigurationError::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_CONFIG_ERROR;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_cfg_err = reinterpret_cast<eWscValues16*>(m_buff_ptr__);
     if (!m_parse__) *m_cfg_err = WSC_CFG_NO_ERROR;
     if (!buffPtrIncrementSafe(sizeof(eWscValues16))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscValues16) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscValues16); }
@@ -3090,30 +2483,7 @@ void cWscAttrOsVersion::class_swap()
 
 bool cWscAttrOsVersion::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrOsVersion::get_initial_size()
@@ -3134,19 +2504,16 @@ bool cWscAttrOsVersion::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_OS_VERSION;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_os_version = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if (!m_parse__) *m_os_version = 0x80000001;
     if (!buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint32_t); }
@@ -3185,30 +2552,7 @@ void cWscAttrMac::class_swap()
 
 bool cWscAttrMac::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrMac::get_initial_size()
@@ -3229,18 +2573,15 @@ bool cWscAttrMac::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_MAC_ADDR;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
@@ -3295,30 +2636,7 @@ void cWscAttrUuidE::class_swap()
 
 bool cWscAttrUuidE::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrUuidE::get_initial_size()
@@ -3339,18 +2657,15 @@ bool cWscAttrUuidE::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_UUID_E;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_UUID_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_UUID_LENGTH) << ") Failed!";
         return false;
     }
     m_data_idx__  = WSC_UUID_LENGTH;
@@ -3391,30 +2706,7 @@ void cWscAttrWscState::class_swap()
 
 bool cWscAttrWscState::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrWscState::get_initial_size()
@@ -3435,19 +2727,16 @@ bool cWscAttrWscState::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_WSC_STATE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_state = reinterpret_cast<eWscState*>(m_buff_ptr__);
     if (!m_parse__) *m_state = WSC_STATE_NOT_CONFIGURED;
     if (!buffPtrIncrementSafe(sizeof(eWscState))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscState) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscState); }
@@ -3501,30 +2790,7 @@ void cWscAttrUuidR::class_swap()
 
 bool cWscAttrUuidR::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrUuidR::get_initial_size()
@@ -3545,18 +2811,15 @@ bool cWscAttrUuidR::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_UUID_R;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_UUID_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_UUID_LENGTH) << ") Failed!";
         return false;
     }
     m_data_idx__  = WSC_UUID_LENGTH;
@@ -3613,30 +2876,7 @@ void cWscAttrAuthenticator::class_swap()
 
 bool cWscAttrAuthenticator::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrAuthenticator::get_initial_size()
@@ -3657,18 +2897,15 @@ bool cWscAttrAuthenticator::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_AUTHENTICATOR;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_AUTHENTICATOR_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_AUTHENTICATOR_LENGTH) << ") Failed!";
         return false;
     }
     m_data_idx__  = WSC_AUTHENTICATOR_LENGTH;
@@ -3725,30 +2962,7 @@ void cWscAttrRegistrarNonce::class_swap()
 
 bool cWscAttrRegistrarNonce::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrRegistrarNonce::get_initial_size()
@@ -3769,18 +2983,15 @@ bool cWscAttrRegistrarNonce::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_REGISTRAR_NONCE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_nonce = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (WSC_NONCE_LENGTH))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (WSC_NONCE_LENGTH) << ") Failed!";
         return false;
     }
     m_nonce_idx__  = WSC_NONCE_LENGTH;
@@ -3861,7 +3072,6 @@ bool cWscAttrSsid::alloc_ssid(size_t count) {
     }
     m_ssid_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -3876,30 +3086,7 @@ void cWscAttrSsid::class_swap()
 
 bool cWscAttrSsid::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrSsid::get_initial_size()
@@ -3919,13 +3106,11 @@ bool cWscAttrSsid::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_SSID;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_ssid = reinterpret_cast<char*>(m_buff_ptr__);
@@ -3936,7 +3121,6 @@ bool cWscAttrSsid::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_ssid_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -3975,30 +3159,7 @@ void cWscAttrAuthenticationType::class_swap()
 
 bool cWscAttrAuthenticationType::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrAuthenticationType::get_initial_size()
@@ -4019,19 +3180,16 @@ bool cWscAttrAuthenticationType::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_AUTH_TYPE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<eWscAuth*>(m_buff_ptr__);
     if (!m_parse__) *m_data = eWscAuth::WSC_AUTH_WPA2PSK;
     if (!buffPtrIncrementSafe(sizeof(eWscAuth))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAuth) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscAuth); }
@@ -4070,30 +3228,7 @@ void cWscAttrEncryptionType::class_swap()
 
 bool cWscAttrEncryptionType::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrEncryptionType::get_initial_size()
@@ -4114,19 +3249,16 @@ bool cWscAttrEncryptionType::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_ENCR_TYPE;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_data = reinterpret_cast<eWscEncr*>(m_buff_ptr__);
     if (!m_parse__) *m_data = eWscEncr::WSC_ENCR_AES;
     if (!buffPtrIncrementSafe(sizeof(eWscEncr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscEncr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eWscEncr); }
@@ -4204,7 +3336,6 @@ bool cWscAttrNetworkKey::alloc_key(size_t count) {
     }
     m_key_idx__ += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -4219,30 +3350,7 @@ void cWscAttrNetworkKey::class_swap()
 
 bool cWscAttrNetworkKey::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrNetworkKey::get_initial_size()
@@ -4262,13 +3370,11 @@ bool cWscAttrNetworkKey::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_NETWORK_KEY;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_key = reinterpret_cast<char*>(m_buff_ptr__);
@@ -4279,7 +3385,6 @@ bool cWscAttrNetworkKey::init()
         len -= (m_buff_ptr__ - sizeof(*m_type) - sizeof(*m_length) - m_buff__);
         m_key_idx__ = len/sizeof(char);
         if (!buffPtrIncrementSafe(len)) {
-            LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
             return false;
         }
     }
@@ -4317,30 +3422,7 @@ void cWscAttrBssIndex::class_swap()
 
 bool cWscAttrBssIndex::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t cWscAttrBssIndex::get_initial_size()
@@ -4361,19 +3443,16 @@ bool cWscAttrBssIndex::init()
     m_type = reinterpret_cast<eWscAttributes*>(m_buff_ptr__);
     if (!m_parse__) *m_type = ATTR_BSS_INDEX;
     if (!buffPtrIncrementSafe(sizeof(eWscAttributes))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eWscAttributes) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_index = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_index = 0x0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }

@@ -222,9 +222,6 @@ bool uci_set_section(const std::string &package_name, const std::string &section
     LOG(TRACE) << "uci_set_section() " << package_name << ".(" << section_type << ")"
                << section_name << " with options count:" << options.size();
 
-    LOG_IF(options.size() > 0, DEBUG)
-        << "First option: " << options.begin()->first << " value: " << options.begin()->second;
-
     if (!uci_section_exists(package_name, section_type, section_name)) {
         LOG(ERROR) << "section " << section_name << " of type " << section_type
                    << " was not found!";

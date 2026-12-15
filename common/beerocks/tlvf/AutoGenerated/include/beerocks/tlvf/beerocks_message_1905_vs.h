@@ -50,7 +50,6 @@ class tlvVsClientAssociationEvent : public BaseClass
         //relevant only on disconnect event
         uint8_t& disconnect_type();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -91,7 +90,6 @@ class tlvVsChannelScanRequestExtension : public BaseClass
         std::tuple<bool, sScanRequestExtension&> scan_requests_list(size_t idx);
         bool alloc_scan_requests_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -115,7 +113,6 @@ class tlvVsChannelScanReportDone : public BaseClass
         }
         uint8_t& report_done();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -137,7 +134,6 @@ class tlvVsOnDemandChannelSelection : public BaseClass
         sMacAddr& radio_mac();
         uint8_t& CSA_count();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -161,7 +157,6 @@ class tlvVsBssidIfaceMapping : public BaseClass
         std::tuple<bool, sBssidVapId&> bssid_vap_id_map(size_t idx);
         bool alloc_bssid_vap_id_map(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

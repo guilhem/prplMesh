@@ -37,7 +37,6 @@ class cACTION_BML_PING_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_PING_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -56,7 +55,6 @@ class cACTION_BML_PING_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_PING_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -75,7 +73,6 @@ class cACTION_BML_NW_MAP_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_NW_MAP_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -99,7 +96,6 @@ class cACTION_BML_NW_MAP_RESPONSE : public BaseClass
         bool set_buffer(const void* buffer, size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -128,7 +124,6 @@ class cACTION_BML_NW_MAP_UPDATE : public BaseClass
         bool set_buffer(const void* buffer, size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -157,7 +152,6 @@ class cACTION_BML_STATS_UPDATE : public BaseClass
         bool set_buffer(const void* buffer, size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -185,7 +179,6 @@ class cACTION_BML_EVENTS_UPDATE : public BaseClass
         bool set_buffer(const void* buffer, size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -208,7 +201,6 @@ class cACTION_BML_REGISTER_TO_NW_MAP_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_REGISTER_TO_NW_MAP_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -227,7 +219,6 @@ class cACTION_BML_UNREGISTER_FROM_NW_MAP_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_UNREGISTER_FROM_NW_MAP_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -246,7 +237,6 @@ class cACTION_BML_SET_LEGACY_CLIENT_ROAMING_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_LEGACY_CLIENT_ROAMING_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -265,7 +255,6 @@ class cACTION_BML_GET_LEGACY_CLIENT_ROAMING_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_LEGACY_CLIENT_ROAMING_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -284,7 +273,6 @@ class cACTION_BML_REGISTER_TO_EVENTS_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_REGISTER_TO_EVENTS_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -303,7 +291,6 @@ class cACTION_BML_UNREGISTER_FROM_EVENTS_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_UNREGISTER_FROM_EVENTS_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -322,7 +309,6 @@ class cACTION_BML_REGISTER_TO_STATS_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_REGISTER_TO_STATS_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -341,7 +327,6 @@ class cACTION_BML_UNREGISTER_FROM_STATS_UPDATES_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_UNREGISTER_FROM_STATS_UPDATES_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -361,7 +346,6 @@ class cACTION_BML_SET_LEGACY_CLIENT_ROAMING_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -382,7 +366,6 @@ class cACTION_BML_GET_LEGACY_CLIENT_ROAMING_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -403,7 +386,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -423,7 +405,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_CLIENT_ROAMING_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -442,7 +423,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_CLIENT_ROAMING_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -462,7 +442,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -483,7 +462,6 @@ class cACTION_BML_SET_DFS_REENTRY_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -503,7 +481,6 @@ class cACTION_BML_SET_DFS_REENTRY_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_DFS_REENTRY_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -522,7 +499,6 @@ class cACTION_BML_GET_DFS_REENTRY_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_DFS_REENTRY_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -542,7 +518,6 @@ class cACTION_BML_GET_DFS_REENTRY_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -563,7 +538,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_REQUEST : public Bas
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -583,7 +557,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_RESPONSE : public Ba
             return (eActionOp_BML)(ACTION_BML_SET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -602,7 +575,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_REQUEST : public Bas
             return (eActionOp_BML)(ACTION_BML_GET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -622,7 +594,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_PREFER_SIGNAL_STRENGTH_RESPONSE : public Ba
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -643,7 +614,6 @@ class cACTION_BML_SET_CLIENT_BAND_STEERING_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -663,7 +633,6 @@ class cACTION_BML_SET_CLIENT_BAND_STEERING_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_CLIENT_BAND_STEERING_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -682,7 +651,6 @@ class cACTION_BML_GET_CLIENT_BAND_STEERING_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_CLIENT_BAND_STEERING_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -702,7 +670,6 @@ class cACTION_BML_GET_CLIENT_BAND_STEERING_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -723,7 +690,6 @@ class cACTION_BML_SET_IRE_ROAMING_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -743,7 +709,6 @@ class cACTION_BML_SET_IRE_ROAMING_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_IRE_ROAMING_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -762,7 +727,6 @@ class cACTION_BML_GET_IRE_ROAMING_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_IRE_ROAMING_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -782,7 +746,6 @@ class cACTION_BML_GET_IRE_ROAMING_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -803,7 +766,6 @@ class cACTION_BML_SET_LOAD_BALANCER_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -823,7 +785,6 @@ class cACTION_BML_SET_LOAD_BALANCER_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_LOAD_BALANCER_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -842,7 +803,6 @@ class cACTION_BML_GET_LOAD_BALANCER_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_LOAD_BALANCER_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -862,7 +822,6 @@ class cACTION_BML_GET_LOAD_BALANCER_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -883,7 +842,6 @@ class cACTION_BML_SET_SERVICE_FAIRNESS_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -903,7 +861,6 @@ class cACTION_BML_SET_SERVICE_FAIRNESS_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_SERVICE_FAIRNESS_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -922,7 +879,6 @@ class cACTION_BML_GET_SERVICE_FAIRNESS_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_SERVICE_FAIRNESS_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -942,7 +898,6 @@ class cACTION_BML_GET_SERVICE_FAIRNESS_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -963,7 +918,6 @@ class cACTION_BML_CHANGE_MODULE_LOGGING_LEVEL_REQUEST : public BaseClass
         }
         sLoggingLevelChange& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -983,7 +937,6 @@ class cACTION_BML_CHANGE_MODULE_LOGGING_LEVEL_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_CHANGE_MODULE_LOGGING_LEVEL_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1023,7 +976,6 @@ class cACTION_BML_WIFI_CREDENTIALS_SET_REQUEST : public BaseClass
         bool set_operating_classes(const void* buffer, size_t size);
         bool alloc_operating_classes(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1058,7 +1010,6 @@ class cACTION_BML_WIFI_CREDENTIALS_SET_RESPONSE : public BaseClass
         }
         uint32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1079,7 +1030,6 @@ class cACTION_BML_SET_RESTRICTED_CHANNELS_REQUEST : public BaseClass
         }
         sRestrictedChannels& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1100,7 +1050,6 @@ class cACTION_BML_SET_RESTRICTED_CHANNELS_RESPONSE : public BaseClass
         }
         uint32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1121,7 +1070,6 @@ class cACTION_BML_GET_RESTRICTED_CHANNELS_REQUEST : public BaseClass
         }
         sRestrictedChannels& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1142,7 +1090,6 @@ class cACTION_BML_GET_RESTRICTED_CHANNELS_RESPONSE : public BaseClass
         }
         sRestrictedChannels& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1163,7 +1110,6 @@ class cACTION_BML_SET_CERTIFICATION_MODE_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1183,7 +1129,6 @@ class cACTION_BML_SET_CERTIFICATION_MODE_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_CERTIFICATION_MODE_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1202,7 +1147,6 @@ class cACTION_BML_GET_CERTIFICATION_MODE_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_CERTIFICATION_MODE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1222,7 +1166,6 @@ class cACTION_BML_GET_CERTIFICATION_MODE_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1246,7 +1189,6 @@ class cACTION_BML_SET_VAP_LIST_CREDENTIALS_REQUEST : public BaseClass
         std::tuple<bool, sConfigVapInfo&> vap_list(size_t idx);
         bool alloc_vap_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1271,7 +1213,6 @@ class cACTION_BML_SET_VAP_LIST_CREDENTIALS_RESPONSE : public BaseClass
         }
         uint32_t& result();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1295,7 +1236,6 @@ class cACTION_BML_GET_VAP_LIST_CREDENTIALS_RESPONSE : public BaseClass
         std::tuple<bool, sConfigVapInfo&> vap_list(size_t idx);
         bool alloc_vap_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1320,7 +1260,6 @@ class cACTION_BML_GET_VAP_LIST_CREDENTIALS_REQUEST : public BaseClass
         }
         uint32_t& result();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1344,7 +1283,6 @@ class cACTION_BML_STEERING_SET_GROUP_REQUEST : public BaseClass
         std::tuple<bool, sSteeringApConfig&> ap_cfgs(size_t idx);
         bool alloc_ap_cfgs(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1368,7 +1306,6 @@ class cACTION_BML_STEERING_SET_GROUP_RESPONSE : public BaseClass
         }
         int32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1393,7 +1330,6 @@ class cACTION_BML_STEERING_CLIENT_SET_REQUEST : public BaseClass
         sSteeringClientConfig& config();
         uint8_t& remove();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1418,7 +1354,6 @@ class cACTION_BML_STEERING_CLIENT_SET_RESPONSE : public BaseClass
         }
         int32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1439,7 +1374,6 @@ class cACTION_BML_STEERING_EVENT_REGISTER_UNREGISTER_REQUEST : public BaseClass
         }
         uint8_t& unregister();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1460,7 +1394,6 @@ class cACTION_BML_STEERING_EVENT_REGISTER_UNREGISTER_RESPONSE : public BaseClass
         }
         int32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1485,7 +1418,6 @@ class cACTION_BML_STEERING_CLIENT_DISCONNECT_REQUEST : public BaseClass
         eDisconnectType& type();
         uint32_t& reason();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1510,7 +1442,6 @@ class cACTION_BML_STEERING_CLIENT_DISCONNECT_RESPONSE : public BaseClass
         }
         int32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1533,7 +1464,6 @@ class cACTION_BML_STEERING_CLIENT_MEASURE_REQUEST : public BaseClass
         sMacAddr& bssid();
         sMacAddr& client_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1556,7 +1486,6 @@ class cACTION_BML_STEERING_CLIENT_MEASURE_RESPONSE : public BaseClass
         }
         int32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1580,7 +1509,6 @@ class cACTION_BML_STEERING_EVENTS_UPDATE : public BaseClass
         bool set_buffer(const void* buffer, size_t size);
         bool alloc_buffer(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1604,7 +1532,6 @@ class cACTION_BML_TRIGGER_TOPOLOGY_QUERY : public BaseClass
         }
         sMacAddr& al_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1626,7 +1553,6 @@ class cACTION_BML_TOPOLOGY_RESPONSE : public BaseClass
         sDeviceData& device_data();
         uint32_t& result();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1647,7 +1573,6 @@ class cACTION_BML_REGISTER_TOPOLOGY_QUERY : public BaseClass
             return (eActionOp_BML)(ACTION_BML_REGISTER_TOPOLOGY_QUERY);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1666,7 +1591,6 @@ class cACTION_BML_UNREGISTER_TOPOLOGY_QUERY : public BaseClass
             return (eActionOp_BML)(ACTION_BML_UNREGISTER_TOPOLOGY_QUERY);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1689,7 +1613,6 @@ class cACTION_BML_TRIGGER_CHANNEL_SELECTION_REQUEST : public BaseClass
         beerocks::eWiFiBandwidth& bandwidth();
         uint8_t& csa_count();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1714,7 +1637,6 @@ class cACTION_BML_TRIGGER_CHANNEL_SELECTION_RESPONSE : public BaseClass
         //0 - Success, Otherwise error according to beerocks_defines:eChannelSwitchStatus
         uint8_t& code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1736,7 +1658,6 @@ class cACTION_BML_CHANNEL_SCAN_SET_CONTINUOUS_PARAMS_REQUEST : public BaseClass
         sMacAddr& radio_mac();
         sChannelScanRequestParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1759,7 +1680,6 @@ class cACTION_BML_CHANNEL_SCAN_SET_CONTINUOUS_PARAMS_RESPONSE : public BaseClass
         //0 - Success, Otherwise error according to beerocks_defines:eChannelScanOperationCode
         uint8_t& op_error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1780,7 +1700,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_CONTINUOUS_PARAMS_REQUEST : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1801,7 +1720,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_CONTINUOUS_PARAMS_RESPONSE : public BaseClass
         }
         sChannelScanRequestParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1823,7 +1741,6 @@ class cACTION_BML_CHANNEL_SCAN_SET_CONTINUOUS_ENABLE_REQUEST : public BaseClass
         sMacAddr& radio_mac();
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1846,7 +1763,6 @@ class cACTION_BML_CHANNEL_SCAN_SET_CONTINUOUS_ENABLE_RESPONSE : public BaseClass
         //0 - Success, Otherwise error according to beerocks_defines:eChannelScanOperationCode
         uint8_t& op_error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1867,7 +1783,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_CONTINUOUS_ENABLE_REQUEST : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1888,7 +1803,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_CONTINUOUS_ENABLE_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1909,7 +1823,6 @@ class cACTION_BML_CHANNEL_SCAN_START_SCAN_REQUEST : public BaseClass
         }
         sTriggerChannelScanParams& scan_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1931,7 +1844,6 @@ class cACTION_BML_CHANNEL_SCAN_START_SCAN_RESPONSE : public BaseClass
         //0 - Success, Otherwise error according to beerocks_defines:eChannelScanOperationCode
         uint8_t& op_error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1954,7 +1866,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_RESULTS_REQUEST : public BaseClass
         //0 - results for the continuous scan, 1 - results for the single scan
         uint8_t& scan_mode();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1984,7 +1895,6 @@ class cACTION_BML_CHANNEL_SCAN_GET_RESULTS_RESPONSE : public BaseClass
         std::tuple<bool, sChannelScanResults&> results(size_t idx);
         bool alloc_results(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2010,7 +1920,6 @@ class cACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2030,7 +1939,6 @@ class cACTION_BML_WIFI_CREDENTIALS_UPDATE_RESPONSE : public BaseClass
         }
         uint32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2051,7 +1959,6 @@ class cACTION_BML_WIFI_CREDENTIALS_CLEAR_REQUEST : public BaseClass
         }
         sMacAddr& al_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2072,7 +1979,6 @@ class cACTION_BML_WIFI_CREDENTIALS_CLEAR_RESPONSE : public BaseClass
         }
         uint32_t& error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2092,7 +1998,6 @@ class cACTION_BML_CLIENT_GET_CLIENT_LIST_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_CLIENT_GET_CLIENT_LIST_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2115,7 +2020,6 @@ class cACTION_BML_ADD_UNASSOCIATED_STATION_STATS_REQUEST : public BaseClass
         uint8_t& channel();
         uint8_t& operating_class();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2140,7 +2044,6 @@ class cACTION_BML_REMOVE_UNASSOCIATED_STATION_STATS_REQUEST : public BaseClass
         sMacAddr& mac_address();
         sMacAddr& agent_mac_address();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2161,7 +2064,6 @@ class cACTION_BML_GET_UNASSOCIATED_STATIONS_STATS_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_UNASSOCIATED_STATIONS_STATS_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2196,7 +2098,6 @@ class cACTION_BML_GET_UNASSOCIATED_STATIONS_STATS_RESPONSE : public BaseClass
         std::tuple<bool, sStaMetrics&> sta_list(size_t idx);
         bool alloc_sta_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2223,7 +2124,6 @@ class cACTION_BML_CLIENT_GET_CLIENT_LIST_RESPONSE : public BaseClass
         std::tuple<bool, sMacAddr&> client_list(size_t idx);
         bool alloc_client_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2249,7 +2149,6 @@ class cACTION_BML_CLIENT_SET_CLIENT_REQUEST : public BaseClass
         sMacAddr& sta_mac();
         sClientConfig& client_config();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2271,7 +2170,6 @@ class cACTION_BML_CLIENT_SET_CLIENT_RESPONSE : public BaseClass
         }
         uint8_t& result();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2292,7 +2190,6 @@ class cACTION_BML_CLIENT_GET_CLIENT_REQUEST : public BaseClass
         }
         sMacAddr& sta_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2314,7 +2211,6 @@ class cACTION_BML_CLIENT_GET_CLIENT_RESPONSE : public BaseClass
         uint8_t& result();
         sClient& client();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2336,7 +2232,6 @@ class cACTION_BML_CLIENT_CLEAR_CLIENT_REQUEST : public BaseClass
         }
         sMacAddr& sta_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2357,7 +2252,6 @@ class cACTION_BML_CLIENT_CLEAR_CLIENT_RESPONSE : public BaseClass
         }
         uint8_t& result();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2378,7 +2272,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_11K_SUPPORT_REQUEST : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2398,7 +2291,6 @@ class cACTION_BML_SET_CLIENT_ROAMING_11K_SUPPORT_RESPONSE : public BaseClass
             return (eActionOp_BML)(ACTION_BML_SET_CLIENT_ROAMING_11K_SUPPORT_RESPONSE);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2417,7 +2309,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_11K_SUPPORT_REQUEST : public BaseClass
             return (eActionOp_BML)(ACTION_BML_GET_CLIENT_ROAMING_11K_SUPPORT_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2437,7 +2328,6 @@ class cACTION_BML_GET_CLIENT_ROAMING_11K_SUPPORT_RESPONSE : public BaseClass
         }
         uint8_t& isEnable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2461,7 +2351,6 @@ class cACTION_BML_SET_SELECTION_CHANNEL_POOL_REQUEST : public BaseClass
         uint8_t* channel_pool(size_t idx = 0);
         bool set_channel_pool(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2486,7 +2375,6 @@ class cACTION_BML_SET_SELECTION_CHANNEL_POOL_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2507,7 +2395,6 @@ class cACTION_BML_GET_SELECTION_CHANNEL_POOL_REQUEST : public BaseClass
         }
         sMacAddr& radio_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2531,7 +2418,6 @@ class cACTION_BML_GET_SELECTION_CHANNEL_POOL_RESPONSE : public BaseClass
         uint8_t* channel_pool(size_t idx = 0);
         bool set_channel_pool(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2558,7 +2444,6 @@ class cACTION_BML_UNASSOC_STA_RCPI_QUERY_REQUEST : public BaseClass
         uint16_t& opclass();
         uint8_t& channel();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2582,7 +2467,6 @@ class cACTION_BML_UNASSOC_STA_RCPI_QUERY_RESPONSE : public BaseClass
         //0 - Success, Otherwise error
         uint8_t& op_error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2603,7 +2487,6 @@ class cACTION_BML_GET_UNASSOC_STA_QUERY_RESULT_REQUEST : public BaseClass
         }
         sMacAddr& sta_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -2630,7 +2513,6 @@ class cACTION_BML_GET_UNASSOC_STA_QUERY_RESULT_RESPONSE : public BaseClass
         //0 - Success, Otherwise error
         uint8_t& op_error_code();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

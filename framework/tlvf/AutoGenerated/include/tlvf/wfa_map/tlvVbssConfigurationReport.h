@@ -75,7 +75,6 @@ class cVbssRadioInfo : public BaseClass
         std::shared_ptr<cVbssBssInfo> create_bss_list();
         bool add_bss_list(std::shared_ptr<cVbssBssInfo> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -104,7 +103,6 @@ class cVbssBssInfo : public BaseClass
         bool set_ssid(const char buffer[], size_t size);
         bool alloc_ssid(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

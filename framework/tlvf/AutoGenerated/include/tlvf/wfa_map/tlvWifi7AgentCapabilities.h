@@ -145,7 +145,6 @@ class cRadioWifi7Capabilities : public BaseClass
         bool add_bsta_wifi7_capabilities(std::shared_ptr<cWifi7Capabilities> ptr);
         std::shared_ptr<cWifi7Capabilities> bsta_wifi7_capabilities() { return m_bsta_wifi7_capabilities_ptr; }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -189,7 +188,6 @@ class cWifi7Capabilities : public BaseClass
         std::shared_ptr<cRadioConfig> create_emlmr_config();
         bool add_emlmr_config(std::shared_ptr<cRadioConfig> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -240,7 +238,6 @@ class cRadioConfig : public BaseClass
         sMacAddr& ruid();
         sFrequencySeparation& frequency_separation();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

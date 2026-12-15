@@ -73,7 +73,6 @@ class cBssAdvancedConfigurationRadio : public BaseClass
         std::shared_ptr<cBssAdvancedConfigurationBss> create_bsss();
         bool add_bsss(std::shared_ptr<cBssAdvancedConfigurationBss> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -116,7 +115,6 @@ class cBssAdvancedConfigurationBss : public BaseClass
         uint8_t* reserved(size_t idx = 0);
         bool set_reserved(const void* buffer, size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

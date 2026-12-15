@@ -44,7 +44,6 @@ class cACTION_HEADER : public BaseClass
         uint16_t& id();
         uint16_t& length();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

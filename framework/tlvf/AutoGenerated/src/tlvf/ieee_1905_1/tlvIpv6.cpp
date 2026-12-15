@@ -100,7 +100,6 @@ bool tlvIpv6::add_ipv6_interfaces_list(std::shared_ptr<cIpv6InterfaceBlock> ptr)
     size_t len = ptr->getLen();
     m_ipv6_interfaces_list_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -118,30 +117,7 @@ void tlvIpv6::class_swap()
 
 bool tlvIpv6::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvIpv6::get_initial_size()
@@ -162,19 +138,16 @@ bool tlvIpv6::init()
     m_type = reinterpret_cast<eTlvType*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvType::TLV_IPV6;
     if (!buffPtrIncrementSafe(sizeof(eTlvType))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvType) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_number_of_entries = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_entries = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -271,7 +244,6 @@ bool cIpv6InterfaceBlock::alloc_ipv6_address_entries(size_t count) {
     m_ipv6_address_entries_idx__ += count;
     *m_number_of_ipv6_addresses += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if (!m_parse__) { 
@@ -286,33 +258,6 @@ void cIpv6InterfaceBlock::class_swap()
     for (size_t i = 0; i < m_ipv6_address_entries_idx__; i++){
         m_ipv6_address_entries[i].struct_swap();
     }
-}
-
-bool cIpv6InterfaceBlock::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
 }
 
 size_t cIpv6InterfaceBlock::get_initial_size()
@@ -332,27 +277,23 @@ bool cIpv6InterfaceBlock::init()
     }
     m_mac_address = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_mac_address->struct_init(); }
     m_ipv6_link_local_address = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (16))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (16) << ") Failed!";
         return false;
     }
     m_ipv6_link_local_address_idx__  = 16;
     m_number_of_ipv6_addresses = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_ipv6_addresses = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_ipv6_address_entries = reinterpret_cast<sIpv6AddressEntry*>(m_buff_ptr__);
     uint8_t number_of_ipv6_addresses = *m_number_of_ipv6_addresses;
     m_ipv6_address_entries_idx__ = number_of_ipv6_addresses;
     if (!buffPtrIncrementSafe(sizeof(sIpv6AddressEntry) * (number_of_ipv6_addresses))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sIpv6AddressEntry) * (number_of_ipv6_addresses) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

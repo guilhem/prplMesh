@@ -4,6 +4,13 @@ set(ELPP_DIR ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_library(${PROJECT_NAME} ${CMAKE_CURRENT_SOURCE_DIR}/easylogging++.cc)
 
+option(PRPLMESH_COMPACT_LOGS "Keep INFO and higher with short function names" OFF)
+if(PRPLMESH_COMPACT_LOGS)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC
+        ELPP_DISABLE_DEBUG_LOGS ELPP_DISABLE_TRACE_LOGS ELPP_DISABLE_VERBOSE_LOGS
+        ELPP_FUNC=__func__)
+endif()
+
 target_compile_definitions(${PROJECT_NAME}
     PUBLIC
         ELPP_THREAD_SAFE

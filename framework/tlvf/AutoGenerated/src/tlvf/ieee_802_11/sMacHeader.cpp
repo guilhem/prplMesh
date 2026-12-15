@@ -64,33 +64,6 @@ void sMacHeader::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_seq_ctrl));
 }
 
-bool sMacHeader::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t sMacHeader::get_initial_size()
 {
     size_t class_size = 0;
@@ -112,42 +85,35 @@ bool sMacHeader::init()
     }
     m_frame_control_b1 = reinterpret_cast<sFrameControlB1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFrameControlB1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFrameControlB1) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_frame_control_b1->struct_init(); }
     m_frame_control_b2 = reinterpret_cast<sFrameControlB2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFrameControlB2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFrameControlB2) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_frame_control_b2->struct_init(); }
     m_duration_id = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_addr1 = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_addr1->struct_init(); }
     m_addr2 = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_addr2->struct_init(); }
     m_addr3 = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_addr3->struct_init(); }
     m_seq_ctrl = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

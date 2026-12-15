@@ -70,7 +70,6 @@ bool tlvProfile2CacStatusReport::alloc_available_channels(size_t count) {
     m_available_channels_idx__ += count;
     *m_number_of_available_channels += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -115,7 +114,6 @@ bool tlvProfile2CacStatusReport::alloc_detected_pairs(size_t count) {
     m_detected_pairs_idx__ += count;
     *m_number_of_detected_pairs += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -158,7 +156,6 @@ bool tlvProfile2CacStatusReport::alloc_active_cac_pairs(size_t count) {
     m_active_cac_pairs_idx__ += count;
     *m_number_of_active_cac_pairs += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -184,30 +181,7 @@ void tlvProfile2CacStatusReport::class_swap()
 
 bool tlvProfile2CacStatusReport::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvProfile2CacStatusReport::get_initial_size()
@@ -230,19 +204,16 @@ bool tlvProfile2CacStatusReport::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_PROFILE2_CAC_STATUS_REPORT;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_number_of_available_channels = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_available_channels = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -250,13 +221,11 @@ bool tlvProfile2CacStatusReport::init()
     uint8_t number_of_available_channels = *m_number_of_available_channels;
     m_available_channels_idx__ = number_of_available_channels;
     if (!buffPtrIncrementSafe(sizeof(sAvailableChannels) * (number_of_available_channels))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sAvailableChannels) * (number_of_available_channels) << ") Failed!";
         return false;
     }
     m_number_of_detected_pairs = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_detected_pairs = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -264,13 +233,11 @@ bool tlvProfile2CacStatusReport::init()
     uint8_t number_of_detected_pairs = *m_number_of_detected_pairs;
     m_detected_pairs_idx__ = number_of_detected_pairs;
     if (!buffPtrIncrementSafe(sizeof(sDetectedPairs) * (number_of_detected_pairs))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sDetectedPairs) * (number_of_detected_pairs) << ") Failed!";
         return false;
     }
     m_number_of_active_cac_pairs = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_active_cac_pairs = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -278,7 +245,6 @@ bool tlvProfile2CacStatusReport::init()
     uint8_t number_of_active_cac_pairs = *m_number_of_active_cac_pairs;
     m_active_cac_pairs_idx__ = number_of_active_cac_pairs;
     if (!buffPtrIncrementSafe(sizeof(sActiveCacPairs) * (number_of_active_cac_pairs))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sActiveCacPairs) * (number_of_active_cac_pairs) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

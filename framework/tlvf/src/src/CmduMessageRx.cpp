@@ -35,8 +35,6 @@
 #include <tlvf/ieee_1905_1/tlvVendorSpecific.h>
 #include <tlvf/ieee_1905_1/tlvWsc.h>
 #include <tlvf/swap.h>
-#include <tlvf/vendor_example/eVendorExampleTlvTypeMap.h>
-#include <tlvf/vendor_example/tlvVendorExample.h>
 #include <tlvf/wfa_map/eTlvTypeMap.h>
 #include <tlvf/wfa_map/eVirtualBssSubtype.h>
 #include <tlvf/wfa_map/tlv1905EncapDpp.h>

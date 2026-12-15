@@ -53,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=6
+revision=7
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -80,9 +80,10 @@ build() (
     cp "$work/prplMesh-fork.tar.gz" dl/
     # Use host PyYAML for the TLVF generator to avoid building a second Python.
     sed -i -e "s/^PKG_RELEASE:=1$/PKG_RELEASE:=$revision/" \
+        -e '/^PKG_NAME:=prplmesh$/a PKG_BUILD_FLAGS:=gc-sections' \
         -e '/^PKG_BUILD_DEPENDS:=python3\/host python-yaml\/host$/d' \
         -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
-        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DBUILD_AGENT=ON/' \
+        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DPRPLMESH_COMPACT_LOGS=ON -DBUILD_AGENT=ON/' \
         -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
     echo "src-link base $work/base/package" >feeds.conf
     ./scripts/feeds update base
@@ -185,15 +186,18 @@ if [[ -z $source_feed ]]; then
     if [[ -n $compile_only ]]; then
         mkdir "$out"
         # Link against the SDK install tree before OpenWrt strips section headers.
-        # The probe travels alongside the unsigned build and never enters a feed.
+        # The probes travel alongside the unsigned build and never enter a feed.
         sdk=$work/$compile_only
         stage=("$sdk"/staging_dir/target-*)
         prefix=("$sdk"/build_dir/target-*/prplMesh-*/ipkg-install/usr/libexec/prplmesh)
         cxx=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-g++)
-        STAGING_DIR="${stage[0]}" "${cxx[0]}" \
-            -std=c++17 -Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib" \
-            -Wl,-rpath-link,"${prefix[0]}/lib:${stage[0]}/usr/lib" \
+        cc=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-gcc)
+        flags=(-Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib"
+               "-Wl,-rpath-link,${prefix[0]}/lib:${stage[0]}/usr/lib")
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" -std=c++17 "${flags[@]}" \
             "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
+        STAGING_DIR="${stage[0]}" "${cc[0]}" -std=gnu11 "${flags[@]}" \
+            "$here/bml-probe.c" -lbml -o "$out/bml-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

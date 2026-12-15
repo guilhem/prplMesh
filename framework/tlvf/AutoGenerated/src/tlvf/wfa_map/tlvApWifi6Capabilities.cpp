@@ -104,7 +104,6 @@ bool tlvApWifi6Capabilities::add_role(std::shared_ptr<cRole> ptr) {
     size_t len = ptr->getLen();
     m_role_vector.push_back(ptr);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(!m_parse__ && m_length){ (*m_length) += len; }
@@ -123,30 +122,7 @@ void tlvApWifi6Capabilities::class_swap()
 
 bool tlvApWifi6Capabilities::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t tlvApWifi6Capabilities::get_initial_size()
@@ -168,18 +144,15 @@ bool tlvApWifi6Capabilities::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_AP_WIFI_6_CAPABILITIES;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_radio_uid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
@@ -187,7 +160,6 @@ bool tlvApWifi6Capabilities::init()
     m_number_of_roles = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_number_of_roles = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
@@ -274,7 +246,6 @@ bool cRole::alloc_mcs_nss_160() {
     m_max_ul_ofdma_rx = (uint8_t *)((uint8_t *)(m_max_ul_ofdma_rx) + len);
     m_flags4 = (sFlags4 *)((uint8_t *)(m_flags4) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_mcs_nss_160_allocated = true;
@@ -320,7 +291,6 @@ bool cRole::alloc_mcs_nss_80_80() {
     m_max_ul_ofdma_rx = (uint8_t *)((uint8_t *)(m_max_ul_ofdma_rx) + len);
     m_flags4 = (sFlags4 *)((uint8_t *)(m_flags4) + len);
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     m_mcs_nss_80_80_allocated = true;
@@ -378,33 +348,6 @@ void cRole::class_swap()
     m_flags4->struct_swap();
 }
 
-bool cRole::finalize()
-{
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
-}
-
 size_t cRole::get_initial_size()
 {
     size_t class_size = 0;
@@ -426,53 +369,44 @@ bool cRole::init()
     }
     m_flags1 = reinterpret_cast<sFlags1*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags1))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags1) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_flags1->struct_init(); }
     m_mcs_nss_80 = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (4))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (4) << ") Failed!";
         return false;
     }
     m_mcs_nss_80_idx__  = 4;
     m_mcs_nss_160 = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if ((m_flags1->he_support_160mhz) && !buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     m_mcs_nss_80_80 = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if ((m_flags1->he_support_80_80mhz) && !buffPtrIncrementSafe(sizeof(uint32_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint32_t) << ") Failed!";
         return false;
     }
     m_flags2 = reinterpret_cast<sFlags2*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags2))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags2) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_flags2->struct_init(); }
     m_flags3 = reinterpret_cast<sFlags3*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags3))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags3) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_flags3->struct_init(); }
     m_max_dl_ofdma_tx = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_max_dl_ofdma_tx = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_max_ul_ofdma_rx = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_max_ul_ofdma_rx = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     m_flags4 = reinterpret_cast<sFlags4*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sFlags4))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sFlags4) << ") Failed!";
         return false;
     }
     if (!m_parse__) { m_flags4->struct_init(); }

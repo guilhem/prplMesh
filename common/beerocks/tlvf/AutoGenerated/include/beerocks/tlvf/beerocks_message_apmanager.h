@@ -59,7 +59,6 @@ class cACTION_APMANAGER_UP_NOTIFICATION : public BaseClass
         bool set_iface_name(const char buffer[], size_t size);
         bool alloc_iface_name(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -96,7 +95,6 @@ class cACTION_APMANAGER_CONFIGURE : public BaseClass
         std::tuple<bool, sFronthaulIface&> monitored_vap_ifaces(size_t idx);
         bool alloc_monitored_vap_ifaces(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -140,7 +138,6 @@ class cACTION_APMANAGER_JOINED_NOTIFICATION : public BaseClass
         uint8_t& radio_mscs_support();
         uint8_t& radio_scs_support();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -176,7 +173,6 @@ class cACTION_APMANAGER_ENABLE_APS_REQUEST : public BaseClass
         beerocks::eWiFiBandwidth& bandwidth();
         uint8_t& center_channel();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -199,7 +195,6 @@ class cACTION_APMANAGER_ENABLE_APS_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -220,7 +215,6 @@ class cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST : public 
         }
         sApSetRestrictedFailsafe& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -241,7 +235,6 @@ class cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE : public
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -262,7 +255,6 @@ class cACTION_APMANAGER_HOSTAP_AP_DISABLED_NOTIFICATION : public BaseClass
         }
         int8_t& vap_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -289,7 +281,6 @@ class cACTION_APMANAGER_HOSTAP_AP_ENABLED_NOTIFICATION : public BaseClass
         bool set_configured_ssid(const std::string& str);
         bool set_configured_ssid(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -314,7 +305,6 @@ class cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -333,7 +323,6 @@ class cACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -355,7 +344,6 @@ class cACTION_APMANAGER_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION : public BaseClass
         sVapTypesList& vap_type_list();
         sVapMldUnitsList& vap_mld_unit_list();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -385,7 +373,6 @@ class cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START : public BaseClass
         uint8_t& spatial_reuse_valid();
         uint8_t& eht_operation_valid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -416,7 +403,6 @@ class cACTION_APMANAGER_PLATFORM_ACS : public BaseClass
         bool add_acs_params(std::shared_ptr<airties::cACSChannelList> ptr);
         std::shared_ptr<airties::cACSChannelList> acs_params() { return m_acs_params_ptr; }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -441,7 +427,6 @@ class cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -462,7 +447,6 @@ class cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -483,7 +467,6 @@ class cACTION_APMANAGER_HOSTAP_CSA_ERROR_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -504,7 +487,6 @@ class cACTION_APMANAGER_HOSTAP_CSA_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -525,7 +507,6 @@ class cACTION_APMANAGER_HOSTAP_ACS_NOTIFICATION : public BaseClass
         }
         sApChannelSwitch& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -546,7 +527,6 @@ class cACTION_APMANAGER_HOSTAP_DFS_CAC_STARTED_NOTIFICATION : public BaseClass
         }
         sCacStartedNotificationParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -567,7 +547,6 @@ class cACTION_APMANAGER_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION : public BaseClass
         }
         sDfsCacCompleted& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -588,7 +567,6 @@ class cACTION_APMANAGER_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION : public BaseC
         }
         sDfsChannelAvailable& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -609,7 +587,6 @@ class cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST : public BaseClass
         }
         sNeighborSetParams11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -630,7 +607,6 @@ class cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST : public BaseClass
         }
         sNeighborRemoveParams11k& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -655,7 +631,6 @@ class cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST : public BaseCla
         uint32_t& center_frequency();
         uint8_t& csa_count();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -680,7 +655,6 @@ class cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE : public BaseCl
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -701,7 +675,6 @@ class cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST : public BaseClass
         }
         uint16_t& primary_vlan_id();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -722,7 +695,6 @@ class cACTION_APMANAGER_HOSTAP_SERVICE_PRIO_CONFIG : public BaseClass
         }
         sServicePrioConfig& cs_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -743,7 +715,6 @@ class cACTION_APMANAGER_HOSTAP_SPATIAL_REUSE_REPORT_NOTIFICATION : public BaseCl
         }
         sSpatialReuseParams& sr_params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -789,7 +760,6 @@ class cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION : public BaseClass
         bool set_association_frame(const void* buffer, size_t size);
         bool alloc_association_frame(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -830,7 +800,6 @@ class cACTION_APMANAGER_WDS_IFACE_NOTIFICATION : public BaseClass
         bool set_wds_iface_name(const std::string& str);
         bool set_wds_iface_name(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -856,7 +825,6 @@ class cACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION : public BaseClass
         }
         sClientDisconnectionParams& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -882,7 +850,6 @@ class cACTION_APMANAGER_AFFILIATED_LINK_CHANGED_NOTIFICATION : public BaseClass
         //1 - REMOVE (link removed, Active: 1 → 0 or instance deleted)
         uint8_t& action();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -910,7 +877,6 @@ class cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST : public BaseClass
         uint32_t& reason();
         eClientDisconnectSource& src();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -935,7 +901,6 @@ class cACTION_APMANAGER_CLIENT_DISCONNECT_RESPONSE : public BaseClass
         }
         sClientDisconnectResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -961,7 +926,6 @@ class cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST : public BaseClass
         uint16_t& validity_period_sec();
         wfa_map::tlvClientAssociationControlRequest::eAssociationControl& association_control();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -991,7 +955,6 @@ class cACTION_APMANAGER_CLIENT_ALLOW_REQUEST : public BaseClass
         bool alloc_mac(size_t count = 1);
         sMacAddr& bssid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1016,7 +979,6 @@ class cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST : public BaseClass
         }
         sNodeRssiMeasurementRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1037,7 +999,6 @@ class cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE : public BaseClass
         }
         sNodeRssiMeasurement& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1059,7 +1020,6 @@ class cACTION_APMANAGER_ACK : public BaseClass
         uint8_t& reason();
         sMacAddr& sta_mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1081,7 +1041,6 @@ class cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST : public BaseClass
         }
         sNodeBssSteerRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1102,7 +1061,6 @@ class cACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE : public BaseClass
         }
         sNodeBssSteerResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1123,7 +1081,6 @@ class cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE : public BaseCla
         }
         sMacAddr& mac();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1144,7 +1101,6 @@ class cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST : public BaseClass
         }
         sSteeringClientSetRequest& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1165,7 +1121,6 @@ class cACTION_APMANAGER_STEERING_CLIENT_SET_RESPONSE : public BaseClass
         }
         sSteeringClientSetResponse& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1186,7 +1141,6 @@ class cACTION_APMANAGER_STEERING_EVENT_PROBE_REQ_NOTIFICATION : public BaseClass
         }
         sSteeringEvProbeReq& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1207,7 +1161,6 @@ class cACTION_APMANAGER_STEERING_EVENT_AUTH_FAIL_NOTIFICATION : public BaseClass
         }
         sSteeringEvAuthFail& params();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1238,7 +1191,6 @@ class cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST : public BaseClass
         std::shared_ptr<WSC::cEncryptedSettingsPayload> create_wifi_credentials();
         bool add_wifi_credentials(std::shared_ptr<WSC::cEncryptedSettingsPayload> ptr);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1268,7 +1220,6 @@ class cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_RESPONSE : public BaseClass
         }
         uint8_t& number_of_bss_available();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1289,7 +1240,6 @@ class cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE : public BaseClass
         }
         uint8_t& success();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1309,7 +1259,6 @@ class cACTION_APMANAGER_START_WPS_PBC_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_START_WPS_PBC_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1330,7 +1279,6 @@ class cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST : public BaseClass
         uint8_t& enable();
         sMacAddr& bssid();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1351,7 +1299,6 @@ class cACTION_APMANAGER_RADIO_DISABLE_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_RADIO_DISABLE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1370,7 +1317,6 @@ class cACTION_APMANAGER_RADIO_ENABLE_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_RADIO_ENABLE_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1390,7 +1336,6 @@ class cACTION_APMANAGER_RADIO_MODE_CONFIG_REQUEST : public BaseClass
         }
         airties::tlvAirtiesRadioCapability::sStandards& operating_standards();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1410,7 +1355,6 @@ class cACTION_APMANAGER_HEARTBEAT_NOTIFICATION : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_HEARTBEAT_NOTIFICATION);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1429,7 +1373,6 @@ class cACTION_APMANAGER_CHANNELS_LIST_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_CHANNELS_LIST_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1452,7 +1395,6 @@ class cACTION_APMANAGER_CHANNELS_LIST_RESPONSE : public BaseClass
         bool add_channel_list(std::shared_ptr<cChannelList> ptr);
         std::shared_ptr<cChannelList> channel_list() { return m_channel_list_ptr; }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1477,7 +1419,6 @@ class cACTION_APMANAGER_SET_MAP_CONTROLLER_PROFILE : public BaseClass
         }
         wfa_map::tlvProfile2MultiApProfile::eMultiApProfile& profile();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1505,7 +1446,6 @@ class cACTION_APMANAGER_STATE_NOTIFICATION : public BaseClass
         bool set_maxstate(const std::string& str);
         bool set_maxstate(const char buffer[], size_t size);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1531,7 +1471,6 @@ class cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST : public BaseClass
         sMacAddr& sta_mac();
         uint16_t& timeout();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1559,7 +1498,6 @@ class cACTION_APMANAGER_MLD_UPDATE_REQUEST : public BaseClass
         uint8_t& mld_mode();
         uint8_t& reconfigure();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1589,7 +1527,6 @@ class cACTION_APMANAGER_MLD_MODE_UPDATE_REQUEST : public BaseClass
         bool set_ssid(const char buffer[], size_t size);
         uint8_t& mld_mode();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1612,7 +1549,6 @@ class cACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_QOS_MANAGEMENT_DESCRIPTOR_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1631,7 +1567,6 @@ class cACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST : public BaseClass
             return (eActionOp_APMANAGER)(ACTION_APMANAGER_QOS_MANAGEMENT_POLICY_REQUEST);
         }
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:
@@ -1653,7 +1588,6 @@ class cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST : public BaseClass
         uint8_t& mscs_enable();
         uint8_t& scs_enable();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

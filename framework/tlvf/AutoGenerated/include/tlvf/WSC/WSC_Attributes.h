@@ -242,7 +242,6 @@ class cEncryptedSettingsPayload : public BaseClass
         bool set_vap_label(const char buffer[], size_t size);
         bool alloc_vap_label(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

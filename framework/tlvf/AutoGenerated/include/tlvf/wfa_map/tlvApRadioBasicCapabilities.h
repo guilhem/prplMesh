@@ -76,7 +76,6 @@ class cOperatingClassesInfo : public BaseClass
         bool set_statically_non_operable_channels_list(const void* buffer, size_t size);
         bool alloc_statically_non_operable_channels_list(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

@@ -119,7 +119,6 @@ bool VirtualBssCreation::alloc_ssid(size_t count) {
     m_ssid_idx__ += count;
     *m_ssid_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -201,7 +200,6 @@ bool VirtualBssCreation::alloc_pass(size_t count) {
     m_pass_idx__ += count;
     *m_pass_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -299,7 +297,6 @@ bool VirtualBssCreation::alloc_dpp_connector(size_t count) {
     m_dpp_connector_idx__ += count;
     *m_dpp_connector_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -365,7 +362,6 @@ bool VirtualBssCreation::alloc_ptk(size_t count) {
     m_ptk_idx__ += count;
     *m_key_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -421,7 +417,6 @@ bool VirtualBssCreation::alloc_tx_packet_num(size_t count) {
     m_tx_packet_num_idx__ += count;
     *m_tx_pn_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -475,7 +470,6 @@ bool VirtualBssCreation::alloc_gtk(size_t count) {
     m_gtk_idx__ += count;
     *m_group_key_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -527,7 +521,6 @@ bool VirtualBssCreation::alloc_group_tx_packet_num(size_t count) {
     m_group_tx_packet_num_idx__ += count;
     *m_group_tx_pn_length += count;
     if (!buffPtrIncrementSafe(len)) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << len << ") Failed!";
         return false;
     }
     if(m_length){ (*m_length) += len; }
@@ -554,30 +547,7 @@ void VirtualBssCreation::class_swap()
 
 bool VirtualBssCreation::finalize()
 {
-    if (m_parse__) {
-        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
-        return true;
-    }
-    if (m_finalized__) {
-        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
-        return true;
-    }
-    if (!isPostInitSucceeded()) {
-        TLVF_LOG(ERROR) << "post init check failed";
-        return false;
-    }
-    if (m_inner__) {
-        if (!m_inner__->finalize()) {
-            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
-            return false;
-        }
-        auto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
-        m_buff_ptr__ -= tailroom;
-        *m_length -= tailroom;
-    }
-    class_swap();
-    m_finalized__ = true;
-    return true;
+    return finalizeWithLength(m_length);
 }
 
 size_t VirtualBssCreation::get_initial_size()
@@ -612,32 +582,27 @@ bool VirtualBssCreation::init()
     m_type = reinterpret_cast<eTlvTypeMap*>(m_buff_ptr__);
     if (!m_parse__) *m_type = eTlvTypeMap::TLV_VIRTUAL_BSS;
     if (!buffPtrIncrementSafe(sizeof(eTlvTypeMap))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eTlvTypeMap) << ") Failed!";
         return false;
     }
     m_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     m_subtype = reinterpret_cast<eVirtualBssSubtype*>(m_buff_ptr__);
     if (!m_parse__) *m_subtype = eVirtualBssSubtype::VIRTUAL_BSS_CREATION;
     if (!buffPtrIncrementSafe(sizeof(eVirtualBssSubtype))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(eVirtualBssSubtype) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(eVirtualBssSubtype); }
     m_radio_uid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
     if (!m_parse__) { m_radio_uid->struct_init(); }
     m_bssid = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
@@ -645,7 +610,6 @@ bool VirtualBssCreation::init()
     m_ssid_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_ssid_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -654,19 +618,16 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&ssid_length)); }
     m_ssid_idx__ = ssid_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (ssid_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (ssid_length) << ") Failed!";
         return false;
     }
     m_authentication_type = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_pass_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_pass_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -675,12 +636,10 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&pass_length)); }
     m_pass_idx__ = pass_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (pass_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (pass_length) << ") Failed!";
         return false;
     }
     m_encryption_oui = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (3))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (3) << ") Failed!";
         return false;
     }
     m_encryption_oui_idx__  = 3;
@@ -689,14 +648,12 @@ bool VirtualBssCreation::init()
     }
     m_encryption_suite_type = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
     m_dpp_connector_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_dpp_connector_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -705,26 +662,22 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&dpp_connector_length)); }
     m_dpp_connector_idx__ = dpp_connector_length;
     if (!buffPtrIncrementSafe(sizeof(char) * (dpp_connector_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(char) * (dpp_connector_length) << ") Failed!";
         return false;
     }
     m_client_mac = reinterpret_cast<sMacAddr*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(sMacAddr))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(sMacAddr) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
     if (!m_parse__) { m_client_mac->struct_init(); }
     m_client_assoc = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint8_t); }
     m_key_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_key_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -733,13 +686,11 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&key_length)); }
     m_ptk_idx__ = key_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (key_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (key_length) << ") Failed!";
         return false;
     }
     m_tx_pn_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_tx_pn_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -748,13 +699,11 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&tx_pn_length)); }
     m_tx_packet_num_idx__ = tx_pn_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (tx_pn_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (tx_pn_length) << ") Failed!";
         return false;
     }
     m_group_key_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_group_key_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -763,13 +712,11 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&group_key_length)); }
     m_gtk_idx__ = group_key_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (group_key_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (group_key_length) << ") Failed!";
         return false;
     }
     m_group_tx_pn_length = reinterpret_cast<uint16_t*>(m_buff_ptr__);
     if (!m_parse__) *m_group_tx_pn_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint16_t))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint16_t) << ") Failed!";
         return false;
     }
     if(m_length && !m_parse__){ (*m_length) += sizeof(uint16_t); }
@@ -778,7 +725,6 @@ bool VirtualBssCreation::init()
     if (m_parse__) {  tlvf_swap(16, reinterpret_cast<uint8_t*>(&group_tx_pn_length)); }
     m_group_tx_packet_num_idx__ = group_tx_pn_length;
     if (!buffPtrIncrementSafe(sizeof(uint8_t) * (group_tx_pn_length))) {
-        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << sizeof(uint8_t) * (group_tx_pn_length) << ") Failed!";
         return false;
     }
     if (m_parse__) { class_swap(); }

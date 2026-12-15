@@ -71,7 +71,6 @@ class cAnticipatedOperatingClasses : public BaseClass
         bool alloc_channel_list(size_t count = 1);
         uint32_t& reserved();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

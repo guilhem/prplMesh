@@ -176,7 +176,6 @@ class cRole : public BaseClass
         uint8_t& max_ul_ofdma_rx();
         sFlags4& flags4();
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

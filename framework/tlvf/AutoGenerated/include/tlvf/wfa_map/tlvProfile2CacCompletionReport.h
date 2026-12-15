@@ -111,7 +111,6 @@ class cCacCompletionReportRadio : public BaseClass
         std::tuple<bool, sCacDetectedPair&> detected_pairs(size_t idx);
         bool alloc_detected_pairs(size_t count = 1);
         void class_swap() override;
-        bool finalize() override;
         static size_t get_initial_size();
 
     private:

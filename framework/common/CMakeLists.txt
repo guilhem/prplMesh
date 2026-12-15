@@ -9,11 +9,7 @@ file(COPY "${CMAKE_CURRENT_BINARY_DIR}/framework_logging.conf" DESTINATION "${CM
 # mapfcommon sources
 set(sources logger.cpp encryption.cpp utils.cpp hmac_wrapper.cpp amx_mutex.cpp)
 
-# We use OpenSSL >=3.0.0 for data encryption
-find_package(OpenSSL 3.0 QUIET)
-if(NOT OpenSSL_FOUND)
-	find_package(OpenSSL 1.1 REQUIRED)
-endif()
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
 # Create a single common library
 add_library(mapfcommon ${sources})
@@ -23,12 +19,11 @@ target_link_libraries(mapfcommon
 		elpp
 		json-c 
 	PUBLIC
-		${OPENSSL_LIBRARIES}
+		OpenSSL::Crypto
 )
 target_include_directories(mapfcommon
 	PUBLIC 
 		${PLATFORM_INCLUDE_DIR}
-		${OPENSSL_INCLUDE_DIR}
 )
 
 configure_file(
