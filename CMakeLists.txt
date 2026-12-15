@@ -122,8 +122,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 # Default Compiler flags
+set(PRPLMESH_RELEASE_OPTIMIZATION "-O2" CACHE STRING "Release optimization flag (leave empty to use toolchain flags)")
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Werror -pthread -Wno-comment -Wno-unused-parameter -Wno-missing-field-initializers -fno-exceptions")
-set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -g1 -O2 -Wformat -Wformat-security -fPIC -fPIE -fno-exceptions")
+set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -g1 ${PRPLMESH_RELEASE_OPTIMIZATION} -Wformat -Wformat-security -fPIC -fPIE -fno-exceptions")
 
 # Compiler specific flags
 if(CMAKE_CXX_COMPILER_VERSION VERSION_GREATER 9.1)
