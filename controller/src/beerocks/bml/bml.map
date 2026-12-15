@@ -1,0 +1,4 @@
+{
+    global: bml_*;
+    local: *;
+};

@@ -14,6 +14,12 @@ file(GLOB bml_common_sources
 add_library(${PROJECT_NAME} ${bml_common_sources})
 target_link_libraries(${PROJECT_NAME} PRIVATE bcl tlvf elpp btlvf)
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-Wl,-z,defs" VERSION ${prplmesh_VERSION} SOVERSION ${prplmesh_VERSION_MAJOR})
+if(BUILD_SHARED_LIBS AND TARGET_PLATFORM STREQUAL "openwrt" AND TARGET_PLATFORM_TYPE STREQUAL "stock")
+    # Keep the C API public and let the linker discard unused C++ implementation details.
+    set(exports "${CMAKE_CURRENT_SOURCE_DIR}/bml.map")
+    set_property(TARGET bml APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--version-script=${exports}")
+    set_property(TARGET bml APPEND PROPERTY LINK_DEPENDS "${exports}")
+endif()
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${MODULE_PATH}
     $<TARGET_PROPERTY:bcl,INTERFACE_INCLUDE_DIRECTORIES>
