@@ -3100,15 +3100,9 @@ bool db::update_sta_failed_6ghz_steer_attempt(const std::string &mac)
         return false;
     }
 
-    std::shared_ptr<Agent::sRadio> radio = get_radio_by_uid(tlvf::mac_from_string(mac));
-    if (!radio) {
-        LOG(WARNING) << __FUNCTION__ << " - radio " << mac << " does not exist!";
-        return false;
-    }
-
     if (++pSta->steer_attempts->failed_6ghz_steer_attempts >=
         config.roaming_6ghz_failed_attemps_threshold) {
-        radio->supports_6ghz = false;
+        pSta->supports_6ghz = false;
     }
     return true;
 }
@@ -3121,15 +3115,9 @@ bool db::update_sta_failed_5ghz_steer_attempt(const std::string &mac)
         return false;
     }
 
-    std::shared_ptr<Agent::sRadio> radio = get_radio_by_uid(tlvf::mac_from_string(mac));
-    if (!radio) {
-        LOG(WARNING) << __FUNCTION__ << " - radio " << mac << " does not exist!";
-        return false;
-    }
-
     if (++pSta->steer_attempts->failed_5ghz_steer_attempts >=
         config.roaming_5ghz_failed_attemps_threshold) {
-        radio->supports_5ghz = false;
+        pSta->supports_5ghz = false;
     }
     return true;
 }
@@ -3142,15 +3130,9 @@ bool db::update_sta_failed_24ghz_steer_attempt(const std::string &mac)
         return false;
     }
 
-    std::shared_ptr<Agent::sRadio> radio = get_radio_by_uid(tlvf::mac_from_string(mac));
-    if (!radio) {
-        LOG(WARNING) << __FUNCTION__ << " - radio " << mac << " does not exist!";
-        return false;
-    }
-
     if (++pSta->steer_attempts->failed_24ghz_steer_attempts >=
         config.roaming_24ghz_failed_attemps_threshold) {
-        radio->supports_24ghz = false;
+        pSta->supports_24ghz = false;
     }
     return true;
 }
@@ -3182,24 +3164,19 @@ bool db::can_start_client_steering(const std::string &sta_mac, const std::string
         return false;
     }
 
-    //TODO: Refactor BSS object to cover radio band support (PPM-1057)
-    bool hostap_is_5ghz = is_radio_5ghz(target_bss->radio.radio_uid);
-
-    //TODO: Refactor Station object to cover band support (PPM-1057)
-    if ((hostap_is_5ghz && !get_sta_5ghz_support(sta_mac))) {
-        LOG(DEBUG) << "Sta " << sta_mac << " can't steer to hostap " << target_bssid << std::endl
-                   << "  hostap_is_5ghz = " << hostap_is_5ghz << std::endl
-                   << "  sta_is_5ghz = " << is_sta_5ghz(tlvf::mac_from_string(sta_mac))
-                   << std::endl;
-        return false;
+    const auto &channel = target_bss->radio.wifi_channel;
+    // Keep the 2.4 GHz fallback for radios without an identified band.
+    bool supported = station->supports_24ghz;
+    if (channel.get_freq_type() == eFreqType::FREQ_5G) {
+        supported = station->supports_5ghz;
+    } else if (channel.get_freq_type() == eFreqType::FREQ_6G) {
+        supported = station->supports_6ghz;
     }
-    if (!hostap_is_5ghz && !get_sta_24ghz_support(sta_mac)) {
-        LOG(DEBUG) << "Sta " << sta_mac << " can't steer to hostap " << target_bssid << std::endl
-                   << "  node_5ghz_support = " << get_sta_5ghz_support(sta_mac) << std::endl
-                   << "  node_24ghz_support = " << get_sta_24ghz_support(sta_mac) << std::endl;
-        return false;
+    if (!supported) {
+        LOG(DEBUG) << "Sta " << sta_mac << " can't steer to hostap " << target_bssid << " on "
+                   << channel;
     }
-    return true;
+    return supported;
 }
 
 void db::update_node_11v_responsiveness(Station &station, bool success)

@@ -199,6 +199,9 @@ TEST(DbIeee1905NetworkDb, erasing_al_cleans_references_via_ref_handles)
 class DbTest : public ::testing::Test {
 
 protected:
+    // The database holds references to its configuration and logger.
+    son::db::sDbMasterConfig m_master_conf{};
+    beerocks::logging m_logger{"logger", beerocks::config_file::SConfigLog{}};
     std::shared_ptr<StrictMock<beerocks::nbapi::AmbiorixMock>> m_ambiorix;
     std::shared_ptr<son::db> m_db;
 
@@ -206,13 +209,10 @@ protected:
     {
         m_ambiorix = std::make_shared<StrictMock<beerocks::nbapi::AmbiorixMock>>();
 
-        beerocks::config_file::sConfigMaster beerocks_master_conf;
-        son::db::sDbMasterConfig master_conf;
-        beerocks::logging logger("logger", beerocks_master_conf.sLog);
-        logger.set_log_level_state(beerocks::LOG_LEVEL_ERROR, true);
+        m_logger.set_log_level_state(beerocks::LOG_LEVEL_ERROR, true);
 
-        m_db = std::make_shared<son::db>(master_conf, logger, tlvf::mac_from_string(g_bridge_mac),
-                                         m_ambiorix);
+        m_db = std::make_shared<son::db>(m_master_conf, m_logger,
+                                         tlvf::mac_from_string(g_bridge_mac), m_ambiorix);
 
         ASSERT_TRUE(m_db != nullptr);
 
@@ -368,6 +368,97 @@ protected:
         EXPECT_CALL(*m_ambiorix, get_instance_index(_, g_client_mac)).WillRepeatedly(Return(1));
     }
 };
+
+TEST_F(DbTestRadio1Sta1, steering_failures_are_counted_per_station_and_target_band)
+{
+    m_master_conf.roaming_6ghz_failed_attemps_threshold  = 2;
+    m_master_conf.roaming_5ghz_failed_attemps_threshold  = 3;
+    m_master_conf.roaming_24ghz_failed_attemps_threshold = 1;
+    auto sta = m_db->get_station(tlvf::mac_from_string(g_client_mac));
+    ASSERT_TRUE(sta);
+    auto other = m_db->m_stations.add(tlvf::mac_from_string(g_affiliated_sta_mac));
+    ASSERT_TRUE(other);
+
+    EXPECT_TRUE(m_db->update_sta_failed_6ghz_steer_attempt(g_client_mac));
+    EXPECT_TRUE(m_db->update_sta_failed_5ghz_steer_attempt(g_client_mac));
+    EXPECT_TRUE(m_db->update_sta_failed_24ghz_steer_attempt(g_client_mac));
+    EXPECT_TRUE(m_db->get_sta_6ghz_support(g_client_mac));
+    EXPECT_TRUE(m_db->get_sta_5ghz_support(g_client_mac));
+    EXPECT_FALSE(m_db->get_sta_24ghz_support(g_client_mac));
+
+    EXPECT_TRUE(m_db->update_sta_failed_6ghz_steer_attempt(g_client_mac));
+    EXPECT_TRUE(m_db->update_sta_failed_5ghz_steer_attempt(g_client_mac));
+    EXPECT_FALSE(m_db->get_sta_6ghz_support(g_client_mac));
+    EXPECT_TRUE(m_db->get_sta_5ghz_support(g_client_mac));
+    EXPECT_TRUE(m_db->update_sta_failed_5ghz_steer_attempt(g_client_mac));
+    EXPECT_FALSE(m_db->get_sta_5ghz_support(g_client_mac));
+
+    EXPECT_EQ(2, sta->steer_attempts->failed_6ghz_steer_attempts);
+    EXPECT_EQ(3, sta->steer_attempts->failed_5ghz_steer_attempts);
+    EXPECT_EQ(1, sta->steer_attempts->failed_24ghz_steer_attempts);
+    EXPECT_TRUE(other->supports_6ghz);
+    EXPECT_TRUE(other->supports_5ghz);
+    EXPECT_TRUE(other->supports_24ghz);
+}
+
+TEST_F(DbTestRadio1, steering_failures_leave_radio_capabilities_unchanged)
+{
+    m_master_conf.roaming_6ghz_failed_attemps_threshold  = 1;
+    m_master_conf.roaming_5ghz_failed_attemps_threshold  = 1;
+    m_master_conf.roaming_24ghz_failed_attemps_threshold = 1;
+    const auto mac = tlvf::mac_from_string(g_radio_mac_1);
+    auto radio     = m_db->get_radio_by_uid(mac);
+    ASSERT_TRUE(radio);
+
+    EXPECT_FALSE(m_db->update_sta_failed_6ghz_steer_attempt(g_radio_mac_1));
+    EXPECT_FALSE(m_db->update_sta_failed_5ghz_steer_attempt(g_radio_mac_1));
+    EXPECT_FALSE(m_db->update_sta_failed_24ghz_steer_attempt(g_radio_mac_1));
+
+    // Radio UIDs and station addresses live in separate maps.
+    auto sta = m_db->m_stations.add(mac);
+    ASSERT_TRUE(sta);
+    EXPECT_TRUE(m_db->update_sta_failed_6ghz_steer_attempt(g_radio_mac_1));
+    EXPECT_TRUE(m_db->update_sta_failed_5ghz_steer_attempt(g_radio_mac_1));
+    EXPECT_TRUE(m_db->update_sta_failed_24ghz_steer_attempt(g_radio_mac_1));
+    EXPECT_FALSE(sta->supports_6ghz);
+    EXPECT_FALSE(sta->supports_5ghz);
+    EXPECT_FALSE(sta->supports_24ghz);
+    EXPECT_TRUE(radio->supports_6ghz);
+    EXPECT_TRUE(radio->supports_5ghz);
+    EXPECT_TRUE(radio->supports_24ghz);
+}
+
+TEST_F(DbTestRadio1Sta1, steering_checks_the_target_band_even_when_channel_numbers_overlap)
+{
+    auto sta = m_db->get_station(tlvf::mac_from_string(g_client_mac));
+    ASSERT_TRUE(sta);
+    auto remote           = m_db->m_agents.add(tlvf::mac_from_string(g_agent_mac));
+    auto radio            = remote->radios.add(tlvf::mac_from_string(g_radio_mac_2));
+    constexpr auto target = "46:55:66:77:00:04";
+    radio->bsses.add(tlvf::mac_from_string(target), *radio);
+
+    auto can_steer_to = [&](uint8_t channel, beerocks::eFreqType band) {
+        radio->wifi_channel = beerocks::WifiChannel(channel, band, beerocks::BANDWIDTH_20);
+        return m_db->can_start_client_steering(g_client_mac, target);
+    };
+
+    sta->supports_24ghz = false;
+    EXPECT_FALSE(can_steer_to(5, beerocks::FREQ_24G));
+    EXPECT_TRUE(can_steer_to(44, beerocks::FREQ_5G));
+    EXPECT_TRUE(can_steer_to(5, beerocks::FREQ_6G));
+
+    sta->supports_24ghz = true;
+    sta->supports_5ghz  = false;
+    EXPECT_TRUE(can_steer_to(5, beerocks::FREQ_24G));
+    EXPECT_FALSE(can_steer_to(44, beerocks::FREQ_5G));
+    EXPECT_TRUE(can_steer_to(5, beerocks::FREQ_6G));
+
+    sta->supports_5ghz = true;
+    sta->supports_6ghz = false;
+    EXPECT_TRUE(can_steer_to(5, beerocks::FREQ_24G));
+    EXPECT_TRUE(can_steer_to(44, beerocks::FREQ_5G));
+    EXPECT_FALSE(can_steer_to(5, beerocks::FREQ_6G));
+}
 
 class DbBeaconObservation : public DbTestRadio1Sta1 {
 protected:
