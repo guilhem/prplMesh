@@ -140,9 +140,23 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} ${CMAKE_C_FLAGS_RELEASE}
 
 # Probe each stack page when a large frame spans multiple guard pages. This does not increase the
 # available stack, but prevents a large allocation from skipping over the guard region.
-include(CheckCXXCompilerFlag)
-check_cxx_compiler_flag("-fstack-clash-protection" CXX_COMPILER_SUPPORTS_STACK_CLASH_PROTECTION)
-if(CXX_COMPILER_SUPPORTS_STACK_CLASH_PROTECTION)
+# GCC accepts the flag for MIPS16 but fails when emitting a stack probe.
+# Force a real frame so the check also exercises the target backend.
+include(CMakePushCheckState)
+include(CheckCXXSourceCompiles)
+cmake_push_check_state()
+set(CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS} -fstack-clash-protection")
+check_cxx_source_compiles([=[
+    int main(int argc, char **)
+    {
+        volatile char frame[16384];
+        frame[0] = 0;
+        frame[sizeof(frame) - 1] = 1;
+        return frame[argc ? 0 : sizeof(frame) - 1];
+    }
+]=] PRPLMESH_CAN_PROBE_STACK)
+cmake_pop_check_state()
+if(PRPLMESH_CAN_PROBE_STACK)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fstack-clash-protection")
 endif()
 
