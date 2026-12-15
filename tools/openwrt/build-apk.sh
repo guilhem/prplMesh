@@ -53,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=6
+revision=7
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -80,9 +80,10 @@ build() (
     cp "$work/prplMesh-fork.tar.gz" dl/
     # Use host PyYAML for the TLVF generator to avoid building a second Python.
     sed -i -e "s/^PKG_RELEASE:=1$/PKG_RELEASE:=$revision/" \
+        -e '/^PKG_NAME:=prplmesh$/a PKG_BUILD_FLAGS:=gc-sections' \
         -e '/^PKG_BUILD_DEPENDS:=python3\/host python-yaml\/host$/d' \
         -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
-        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DBUILD_AGENT=ON/' \
+        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DPRPLMESH_COMPACT_LOGS=ON -DBUILD_AGENT=ON/' \
         -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
     echo "src-link base $work/base/package" >feeds.conf
     ./scripts/feeds update base

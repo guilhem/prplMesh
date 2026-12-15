@@ -168,7 +168,9 @@ or radio detection.
    temporary key. The `upgrade` job uses QEMU and the target APK clients to
    upgrade a complete installation, an agent alone and all three split roles.
    It verifies local UCI edits, library resolution, version output and channel
-   lookups. Package scripts stay disabled. This job has no release key. Check
+   lookups. Search the upgrade log for `binaries in bytes` to compare installed
+   executables and shared libraries for each layout. Package scripts stay
+   disabled. This job has no release key. Check
    both builds and the emulator results before merging.
 3. Merging a change to `tools/openwrt/` or the workflow starts the release run.
    To retry manually, select **Run workflow** on
@@ -203,6 +205,25 @@ node uses `Multi-AP-Controller-and-Agent` and `master=1`. Set `gateway` accordin
 to the network topology.
 
 ## What saves space
+
+Starting with r7, an agent-only installation omits the local controller and
+CLI message implementations. Their consumers link the required code privately.
+The SDK uses `gc-sections` to discard unused code. Shared TLVF code handles
+message finalization and buffer bounds errors. The test payload, sample vendor
+extension and dummy vendor handlers stay out of the OpenWrt binaries.
+
+Upgrade all installed roles together. The internal C++ ABI has changed.
+Rebuild any external consumers against the new headers and libraries.
+Source builds require OpenSSL 3 and use its Crypto component.
+
+The APK build enables `PRPLMESH_COMPACT_LOGS`. It keeps INFO, WARNING, ERROR
+and FATAL logging, including the 6 GHz decision log, and shortens the function
+name in diagnostics. DEBUG, TRACE and VERBOSE output cannot be enabled at
+runtime in these packages. For a diagnostic build, set
+`-DPRPLMESH_COMPACT_LOGS=OFF` in the [build script](../tools/openwrt/build-apk.sh)
+and rebuild the test feed.
+
+### Earlier measurements
 
 Installed sizes from APK metadata are in MiB before filesystem compression and
 exclude external dependencies. The r2 and r3 measurements use the same split.

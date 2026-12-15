@@ -22,6 +22,20 @@ echo "$work/feed/$release/$arch/packages.adb" > "$work/candidate.repos"
 probe=$input/channel-probe-$arch
 chmod +x "$probe" # Artifact downloads reset executable bits.
 
+# Use the installed package lists so external dependencies, symlinks and
+# configuration files do not distort the size comparison.
+binary_bytes() {
+    local root=$1 path
+    local files=()
+    while IFS= read -r path; do
+        case "$path" in
+            /usr/lib/*.so*|/usr/libexec/prplmesh/bin/*)
+                [[ -L $root$path ]] || files+=("$root$path") ;;
+        esac
+    done < <(cat "$root"/lib/apk/packages/prplmesh*.list)
+    stat -c %s -- "${files[@]}" | awk '{ sum += $1 } END { print sum }'
+}
+
 for layout in full agent split; do
     case "$layout" in
         full) packages=(prplmesh) ;;
@@ -45,11 +59,14 @@ for layout in full agent split; do
         "${apk[@]}" info --installed "$package<$version"
     done
     "${run[@]}" "$probe" > "$work/channels.before"
+    before=$(binary_bytes "$root")
     "${apk[@]}" upgrade --no-scripts "${packages[@]}"
     for package in "${packages[@]}"; do
         "${apk[@]}" info --installed "$package=$version"
     done
     cmp "$config" "$work/config.before"
+    after=$(binary_bytes "$root")
+    printf '%s %s binaries in bytes: %d -> %d (%+d)\n' "$arch" "$layout" "$before" "$after" "$((after - before))"
     "${run[@]}" "$probe" > "$work/channels.after"
     diff -u "$work/channels.before" "$work/channels.after"
     diff -u <(printf '%s\n' '2432 81' '5220 128' '5975 131' '5975 133') "$work/channels.after"

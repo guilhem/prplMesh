@@ -66,11 +66,11 @@ jobs:
           pattern: unsigned-*
           merge-multiple: true
           path: ${{ runner.temp }}/input
-      - name: Check out the signed r5 baseline
+      - name: Check out the signed r6 baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: guilhem/prplMesh
-          ref: c9912a162e9504fdfdd129d278f128af16901285
+          ref: 729935bb5f1fa6f46ee3ed746e971cea954c265e
           path: previous
           persist-credentials: false
       - name: Install packaging and emulation prerequisites
