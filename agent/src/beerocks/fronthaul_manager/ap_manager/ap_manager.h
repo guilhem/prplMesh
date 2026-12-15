@@ -9,6 +9,8 @@
 #ifndef _AP_MANAGER_H
 #define _AP_MANAGER_H
 
+#include "beacon_report.h"
+
 // AP HAL
 #include <bwl/ap_wlan_hal.h>
 
@@ -382,11 +384,6 @@ private:
     std::unique_ptr<beerocks::CmduClient> m_slave_client;
 
     bool radio_disabled_by_service = false;
-
-    struct sBeaconReport {
-        uint8_t length;
-        beerocks_message::sBeaconResponse11k params;
-    };
 
     struct sBeaconMetricsResponse {
         sMacAddr sta_mac;

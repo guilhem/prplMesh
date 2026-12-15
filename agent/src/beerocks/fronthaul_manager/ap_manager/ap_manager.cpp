@@ -3343,94 +3343,10 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
                 return true;
             }
 
-            std::vector<sBeaconReport> reports;
-
-            size_t idx = 0;
-
-            /* to extract data from management frame */
-            auto extract_data = [&mgmt_frame, &idx](auto &&target) {
-                using T = std::decay_t<decltype(target)>;
-                target  = *reinterpret_cast<T *>(&mgmt_frame->data[idx]);
-                idx += sizeof(T);
-            };
-
-            /* Skip first 3 bytes(action frame category + action frame code + dialog token) */
-            idx += 3;
-
-            /* Since element_id and length are not included in the element's length, 2 bytes are subtracted */
-            size_t min_measurement_length =
-                wfa_map::cMeasurementReportElement::get_initial_size() - 2;
-
-            /* Return true in case of an invalid management frame, no reason to terminate the AP Manager */
-            while (idx < mgmt_frame->data.size()) {
-                sBeaconReport beacon_report = {};
-
-                auto &params = beacon_report.params;
-
-                params.sta_mac = mgmt_frame->mac;
-
-                uint8_t element_id = 0;
-                extract_data(element_id);
-
-                if (element_id != wfa_map::cMeasurementReportElement::ID_MEASUREMENT_REPORT) {
-                    LOG(ERROR) << "Incorrect element ID: " << element_id;
-                    return true;
-                }
-
-                uint8_t element_length = 0;
-                extract_data(element_length);
-
-                if (element_length < min_measurement_length) {
-                    LOG(ERROR) << "Invalid measurement element length: " << element_length;
-                    return true;
-                }
-
-                /* 802.11-2020 9.4.2.21.7 Beacon report->Optional_Subelements are ignored */
-                beacon_report.length = min_measurement_length;
-
-                extract_data(params.measurement_token);
-                extract_data(params.rep_mode);
-
-                uint8_t measurement_type = 0;
-                extract_data(measurement_type);
-
-                if (measurement_type != wfa_map::cMeasurementReportElement::TYPE_BEACON) {
-                    LOG(ERROR) << "Incorrect measurement type: " << measurement_type;
-                    return true;
-                }
-
-                /* use tmp values to avoid packet field bind errors */
-                uint64_t start_time = 0;
-                uint16_t duration   = 0;
-                uint32_t parent_tsf = 0;
-
-                extract_data(params.op_class);
-                extract_data(params.channel);
-                extract_data(start_time);
-                extract_data(duration);
-                extract_data(params.phy_type);
-                extract_data(params.rcpi);
-                extract_data(params.rsni);
-                extract_data(params.bssid);
-                extract_data(params.ant_id);
-                extract_data(parent_tsf);
-
-                params.start_time = start_time;
-                params.duration   = duration;
-                params.parent_tsf = parent_tsf;
-
-                params.struct_swap();
-
-                reports.push_back(beacon_report);
-
-                /* Jump to the next beacon */
-                idx = idx + element_length - min_measurement_length;
-
-                LOG(DEBUG) << "Added beacon report for " << params.sta_mac
-                           << ", bssid: " << params.bssid << ", channel: " << params.channel;
-            }
-
+            auto reports = parse_beacon_reports(mgmt_frame->data, mgmt_frame->mac);
             if (!reports.empty()) {
+                LOG(DEBUG) << "Received " << reports.size() << " beacon reports for "
+                           << mgmt_frame->mac;
                 it->beacon_report_frames.push_back(std::move(reports));
             }
             return true;
