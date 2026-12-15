@@ -18,7 +18,7 @@ apk add luci-i18n-prplmesh-fr  # Optional French translation
 ```
 
 Open LuCI again to load the new menu. The same packages work on both
-architectures. The screenshots below show simulated radio data in an
+architectures. The screenshots below show simulated radio data and decisions in an
 OpenWrt VM using the French translation.
 
 [Overview](images/luci/overview.png) · [Clients](images/luci/clients.png) ·
@@ -53,14 +53,24 @@ processes and reconfigure live Wi-Fi. Starting prplMesh can replace existing
 BSS profiles. Review the profiles and keep a wired recovery path before
 starting it separately. The app does not set `enabled` or change autostart.
 
-For a 5 to 6 GHz trial, follow the [radio and security prerequisites](openwrt-apk.md#observe-one-possible-5-to-6-ghz-move).
-In **Band steering**, select **Observe** and set the same client MAC and
-source and target BSSIDs on both agents and the controller. Each page saves
-only to its own node. **Suggest** requires explicit opt-in on the source
-and controller. The client can decline. Select **Off** to stop the trial
-while retaining the addresses. The controller view shows up to 25 matching
-events from the latest 250 local log entries, refreshed every 15 seconds.
-An empty history can mean the messages have rotated out.
+## Prefer 6 GHz
+
+Use native packages **6.2.0-r8** or newer on all nodes with LuCI
+**1.0.0-r2** or newer. Check the [network requirements](openwrt-apk.md#prefer-6-ghz)
+before enabling the option. Each page saves changes to the local node only.
+
+1. On the controller, enable **Include client traffic statistics** under **Settings**.
+2. On each access point serving 5 GHz clients, open **Band steering** and
+   enable **Prefer 6 GHz**. An access point used only as a destination can
+   leave this option off.
+3. Enable **Prefer 6 GHz** on the controller. It selects clients and access
+   points automatically. Clients can decline a move.
+
+Check **Recent controller decisions** for **Traffic resumed on 6 GHz**.
+The controller displays up to 25 matching events from the latest 250 local
+log entries and refreshes the list every 15 seconds. An empty history can
+mean the messages have rotated out. Clear **Prefer 6 GHz** on the controller
+to stop new requests across the mesh.
 
 ## Permissions
 

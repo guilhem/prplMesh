@@ -15,7 +15,7 @@ function view(name, overrides = {}) {
         _: s => s,
         E: (tag, attrs, children) => ({ tag, attrs, children }),
         L: { hasViewPermission: () => false },
-        mesh: { roles: { 'Multi-AP-Agent': 'Agent', 'Multi-AP-Controller': 'Controller' }, modes: {}, notice() {} },
+        mesh: { roles: { 'Multi-AP-Agent': 'Agent', 'Multi-AP-Controller': 'Controller' }, notice() {} },
         ...overrides
     };
     const source = read('htdocs/luci-static/resources/view/prplmesh/' + name + '.js');
@@ -34,7 +34,7 @@ test('all views load and read access cannot retrieve UCI profiles or execute com
         const page = view(name);
         if (name === 'settings' || name === 'steering') {
             assert.deepEqual(depends.acl, ['luci-app-prplmesh']);
-            await page.render({ mode: 'off', controller: false });
+            await page.render({ prefer_6ghz: false, controller: false });
         }
         assert.equal(page.handleSave, null);
         assert.equal(page.handleSaveApply, null);
@@ -42,14 +42,15 @@ test('all views load and read access cannot retrieve UCI profiles or execute com
     }
 });
 
-async function formOptions(page, values, controller = true, profiles = [], rows = []) {
+async function formOptions(page, values, controller = true, profiles = [], rows = [], state = {}) {
     const options = {};
     const form = {
+        Flag: Symbol.for('Flag'),
         Map: class {
             section() { return this; }
             cfgsections() { return ['radio0', 'radio1']; }
             option(type, name) {
-                return options[name] = {
+                return options[name] = { type,
                     value(key) { this.choices.push(key); }, choices: [],
                     depends() {},
                     formvalue: sid => values[sid + '.' + name],
@@ -68,22 +69,39 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
         }
     };
     const ui = { Table: class { update(data) { rows.push(...data); } render() {} } };
-    const v = view(page, { form, uci, ui, L: { hasViewPermission: () => true } });
-    const state = { controller, role: 'Multi-AP-Agent' };
-    await v.render(state);
+    const v = view(page, { form, uci, ui, poll: { add() {} }, L: { hasViewPermission: () => true } });
+    await v.render({ controller, role: 'Multi-AP-Agent', ...state });
     return options;
 }
 
-test('trial rejects multicast, zero and case-insensitive duplicate addresses', async () => {
-    const options = await formOptions('steering', {
-        'config.six_ghz_sta': '02:00:00:00:00:AB',
-        'config.six_ghz_source': '02:00:00:00:00:02'
-    }, false);
-    const target = options.six_ghz_target;
-    assert.equal(target.retain, true);
-    for (const invalid of ['01:00:00:00:00:01', '00:00:00:00:00:00', '02:00:00:00:00:ab', '02:00:00:00:00:02'])
-        assert.notEqual(target.validate('config', invalid), true);
-    assert.equal(target.validate('config', '02:00:00:00:00:03'), true);
+test('steering has one local flag and requires traffic statistics on controllers', async () => {
+    const agent = await formOptions('steering', {}, true);
+    assert.deepEqual(Object.keys(agent), ['prefer_6ghz']);
+    assert.equal(agent.prefer_6ghz.type, Symbol.for('Flag'));
+    assert.equal(agent.prefer_6ghz.default, '0');
+    assert.equal(agent.prefer_6ghz.rmempty, false);
+    assert.equal(agent.prefer_6ghz.validate('config', '1'), true);
+    for (const role of ['Multi-AP-Controller', 'Multi-AP-Controller-and-Agent']) {
+        for (const traffic_stats of [false, true]) {
+            const options = await formOptions('steering', {}, true, [], [], { role, traffic_stats });
+            assert.equal(options.prefer_6ghz.validate('config', '0'), true);
+            assert.equal(options.prefer_6ghz.validate('config', '1') === true, traffic_stats);
+        }
+    }
+});
+
+test('read-only steering displays the local setting and only polls on a controller', async () => {
+    for (const role of ['Multi-AP-Agent', 'Multi-AP-Controller', 'Multi-AP-Controller-and-Agent']) {
+        let polls = 0;
+        const page = view('steering', {
+            ui: { Table: class { render() {} } },
+            poll: { add() { polls++; } }
+        });
+        const result = await page.render({ controller: true, role, prefer_6ghz: true, traffic_stats: true });
+        assert.match(JSON.stringify(result), /Prefer 6 GHz.*Yes/);
+        assert.equal(page.handleSaveApply, null);
+        assert.equal(polls, role === 'Multi-AP-Agent' ? 0 : 1);
+    }
 });
 
 test('roles and radio renames keep related prplMesh options consistent', async () => {

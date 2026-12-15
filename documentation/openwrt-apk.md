@@ -55,44 +55,42 @@ For the optional [LuCI interface](luci.md), run `apk add luci-app-prplmesh`.
 Install `luci-i18n-prplmesh-fr` for French. Both packages work with either
 the split or the complete installation and leave service activation unchanged.
 
-## Observe one possible 5 to 6 GHz move
+## Prefer 6 GHz
 
-This experimental policy is **off by default**. It is for two separate mesh
-agents with a working controller. The controller may run on either node.
-Use the same release on all roles. Start with a test SSID and one non-MLO
-client that supports 6 GHz, active 802.11k measurements and 802.11v.
+Starting with **6.2.0-r8**, the controller can suggest a less loaded
+6 GHz access point to clients on 5 GHz. This feature is **off by default**.
+Use the same release on all nodes. The controller may run separately or
+share a node with an agent. The two access points must be on different
+agents.
 
-* Verify the published BSSIDs, SSID, passphrase and fronthaul settings on
-  both radios. Give the controller explicit matching BSS profiles. Use AES
-  and SAE on 6 GHz. A mixed WPA2/SAE source is acceptable if the client
-  negotiated SAE. A WPA2-only session cannot receive a suggestion.
-* Keep radio statistics, client measurements and the controller's
-  `assoc_sta_traffic_stats_inclusion_policy` enabled. The source needs full
-  hostapd or wpad with RRM, BSS transition support, management frame
-  notifications and the `STA` control interface. The live station entry must
-  expose authorization, `AKMSuiteSelector` and `ext_capab`.
-* Both modes reserve one client for this policy and suppress competing
-  legacy steering and vendor beacon requests. Other stations retain their
-  usual policy. Observation sends measurement requests and can cause short
-  off-channel scans.
+* Configure matching fronthaul profiles on the controller and access points.
+  Both bands need the same SSID and passphrase, with AES and SAE. A mixed
+  WPA2/SAE source is supported for clients that negotiated SAE.
+* Use a non-MLO client with active 802.11k measurements and 802.11v.
+  The source needs full hostapd or wpad with RRM, BSS transition support,
+  management frame notifications and the `STA` control interface. The live
+  station entry must expose authorization, `AKMSuiteSelector` and `ext_capab`.
+* Keep radio statistics and client measurements enabled. On the controller,
+  keep `assoc_sta_traffic_stats_inclusion_policy` enabled. Without client
+  traffic statistics the controller cannot confirm a move and disables the policy.
 
-On **both agents and the controller**, replace the example addresses below
-with the same client, source BSSID and target BSSID. Restarting prplMesh
-interrupts mesh management. Schedule this step on an isolated network.
+Use [Band steering in LuCI](luci.md#prefer-6-ghz) or run these commands
+on **each source agent**, then on the **controller**. A destination-only
+agent reports load without enabling this option. Restarting prplMesh can
+interrupt mesh management and reconfigure Wi-Fi. Review profiles first
+and keep a wired recovery path.
 
 ```sh
-uci set prplmesh.config.six_ghz_sta='02:00:00:00:00:01'
-uci set prplmesh.config.six_ghz_source='02:00:00:00:00:02'
-uci set prplmesh.config.six_ghz_target='02:00:00:00:00:03'
-uci set prplmesh.config.six_ghz_mode='observe'
+uci set prplmesh.config.prefer_6ghz='1'
 uci commit prplmesh
 /etc/init.d/prplmesh restart
-logread -f | grep 'voluntary 6 GHz'
 ```
 
-Check the decision log on the controller. Every ten seconds it requests
-both AP loads and a 6 GHz beacon measurement. A candidate needs three
-consecutive favorable rounds. These initial thresholds need field validation.
+The controller evaluates one client and destination at a time, rotating
+through eligible pairs. It requests both radio loads and a directed beacon
+measurement every ten seconds during an evaluation. Scans can briefly
+take the client off channel. Three consecutive rounds must meet all of
+these requirements.
 
 | Evidence | Requirement |
 | --- | --- |
@@ -100,26 +98,20 @@ consecutive favorable rounds. These initial thresholds need field validation.
 | Airtime | 5 GHz utilization at least 128/255 and at least 51/255 higher than 6 GHz |
 | Missing statistics | A zero load on either radio invalidates the round, including an idle radio reporting zero |
 
-Only after checking `candidate=1` on a test network, change the mode to
-`suggest` on the source agent and controller. Use the same commit and restart
-commands. The target agent can remain in `observe` for radio statistics.
-A suggestion uses a Steering Opportunity. The source checks the actual
-station on the current VAP immediately before transmitting. Unsupported
-agents can ignore it. Missing traffic policy keeps the controller in
-observation mode.
-
+The source agent checks the target against a recent local beacon report
+and verifies the live client before sending a BSS transition request.
 The request has no disassociation timer, imminent flag or temporary block.
-The client decides whether to roam. Check for `associated and traffic resumed`
-on the controller. An accept alone does not count. The client must join
-the chosen BSSID and its packet counters must advance within 30 seconds.
-Refusal, an unconfirmed outcome or a return to the source starts a five-minute
-cooldown. Policy state is in memory. Restarting the process clears that state.
+The client decides whether to roam.
 
-Set `six_ghz_mode` to `off`, commit and restart on every participating node
-to end the trial. Before a wider rollout, capture a request and response,
-confirm BTM flags, and compare packet loss and audio gaps at equal offered
-load. For primary channel 5 at 80 MHz, expect measurement class 131/channel 5
-and candidate class 133/center 7. A 2.4 GHz class 81/channel 5 must never qualify.
+On the controller, follow the decisions with `logread -f | grep 'voluntary 6 GHz'`.
+A move counts as successful only when the client joins the selected BSSID
+and its packet counters advance within 30 seconds. Look for
+`associated and traffic resumed`. Each client has an independent five-minute
+cooldown after an offer. Restarting the process clears its in-memory state.
+
+To stop new requests, set `prplmesh.config.prefer_6ghz` to `0` on the
+controller, commit and restart. Turning the option off on a source agent
+also prevents that agent from acting on new requests.
 
 ## Build and verify a test feed
 

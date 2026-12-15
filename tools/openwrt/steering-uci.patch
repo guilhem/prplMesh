@@ -1,13 +1,10 @@
 --- a/files/prplmesh.init
 +++ b/files/prplmesh.init
-@@ -20 +20,9 @@
+@@ -20 +20,6 @@
 -	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	case "$name" in
 +	agent|controller)
-+		procd_append_param env "PRPLMESH_6GHZ_MODE=$(uci -q get prplmesh.config.six_ghz_mode)" \
-+			"PRPLMESH_6GHZ_STA=$(uci -q get prplmesh.config.six_ghz_sta)" \
-+			"PRPLMESH_6GHZ_SOURCE=$(uci -q get prplmesh.config.six_ghz_source)" \
-+			"PRPLMESH_6GHZ_TARGET=$(uci -q get prplmesh.config.six_ghz_target)"
++		procd_append_param env "PRPLMESH_PREFER_6GHZ=$(uci -q get prplmesh.config.prefer_6ghz)"
 +		;;
 +	esac

@@ -43,59 +43,39 @@ function history() {
 	]);
 }
 
-function trial(m) {
-	const s = m.section(form.NamedSection, 'config', 'prplmesh', _('5 to 6 GHz trial'),
-		_('Configure the same client and BSSIDs on both agents and the controller. Start with Observe on a test network. Even observation can trigger brief off-channel scans.'));
-	const mode = s.option(form.ListValue, 'six_ghz_mode', _('Local mode'),
-		_('Suggest lets the client decide whether to move. Enable it on the controller and source agent only after checking the measurements.'));
-	for (const [ value, label ] of Object.entries(mesh.modes))
-		mode.value(value, label);
-	mode.default = 'off';
-	mode.rmempty = false;
-
-	const fields = [];
-	for (const [ key, title ] of [
-		[ 'six_ghz_sta', _('Client MAC address') ],
-		[ 'six_ghz_source', _('5 GHz source BSSID') ],
-		[ 'six_ghz_target', _('6 GHz target BSSID') ]
-	]) {
-		const o = s.option(form.Value, key, title);
-		fields.push(o);
-		o.depends('six_ghz_mode', 'observe');
-		o.depends('six_ghz_mode', 'suggest');
-		o.retain = true;
-		o.rmempty = false;
-		o.datatype = 'macaddr';
-		o.validate = function(sid, value) {
-			if (!value || value === '00:00:00:00:00:00' || (parseInt(value.slice(0, 2), 16) & 1))
-				return _('Enter a nonzero unicast MAC address.');
-			if (fields.some(f => f !== this && f.formvalue(sid)?.toLowerCase() === value.toLowerCase()))
-				return _('The client and both BSSIDs must be different.');
-			return true;
-		};
-	}
-}
-
 return view.extend({
 	load: mesh.status,
 
 	async render(state) {
+		const controller = state.controller &&
+			[ 'Multi-AP-Controller', 'Multi-AP-Controller-and-Agent' ].includes(state.role);
 		const nodes = [
 			E('h2', {}, [ _('Band steering') ]),
 			E('p', { 'class': 'cbi-map-descr' }, [
-				_('A candidate needs three favorable rounds, RCPI of at least 90, 5 GHz load of at least 128/255 and a load advantage of at least 51/255 for 6 GHz. Both loads must be nonzero.')
+				_('When 5 GHz is busy, the controller can suggest a less loaded 6 GHz access point on the same network. Each client decides whether to move.')
 			])
 		];
+		if (controller && !state.traffic_stats)
+			nodes.push(E('p', { 'class': 'alert-message warning' }, [
+				_('To enable steering, turn on client traffic statistics in Settings. The controller needs them to confirm a move.')
+			]));
+
 		if (L.hasViewPermission()) {
 			const m = new form.Map('prplmesh');
-			trial(m);
+			const s = m.section(form.NamedSection, 'config', 'prplmesh', _('Local device'));
+			const prefer = s.option(form.Flag, 'prefer_6ghz', _('Prefer 6 GHz'),
+				_('Enable this on the controller and each source access point. The destination only needs to report its radio load.'));
+			prefer.default = '0';
+			prefer.rmempty = false;
+			prefer.validate = (sid, value) => value !== '1' || !controller || state.traffic_stats ||
+				_('Enable client traffic statistics in Settings first.');
 			nodes.push(mesh.notice(state), await m.render());
 		}
 		else {
 			this.handleSave = this.handleSaveApply = this.handleReset = null;
-			nodes.push(E('p', {}, [ _('Local mode'), ' · ', mesh.modes[state.mode] || '–' ]));
+			nodes.push(E('p', {}, [ _('Prefer 6 GHz'), ' · ', state.prefer_6ghz ? _('Yes') : _('No') ]));
 		}
-		if (state.controller)
+		if (controller)
 			nodes.push(history());
 		else
 			nodes.push(E('p', {}, [ _('Open the controller to see recent decisions.') ]));

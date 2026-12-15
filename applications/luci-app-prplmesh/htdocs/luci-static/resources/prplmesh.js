@@ -14,12 +14,6 @@ return baseclass.extend({
 		'Multi-AP-Controller': _('Controller')
 	},
 
-	modes: {
-		off: _('Off'),
-		observe: _('Observe'),
-		suggest: _('Suggest')
-	},
-
 	notice(state) {
 		const active = state.enabled || Object.values(state.processes || {}).some(p => p !== 'stopped');
 		return E('div', { 'class': active ? 'alert-message warning' : 'alert-message notice' }, [
