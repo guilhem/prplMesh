@@ -1,0 +1,33 @@
+{
+	"admin/network/prplmesh": {
+		"title": "prplMesh",
+		"order": 81,
+		"action": { "type": "firstchild" },
+		"depends": {
+			"acl": [ "luci-app-prplmesh" ],
+			"fs": { "/etc/config/prplmesh": "file" }
+		}
+	},
+	"admin/network/prplmesh/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": { "type": "view", "path": "prplmesh/overview" }
+	},
+	"admin/network/prplmesh/clients": {
+		"title": "Clients",
+		"order": 20,
+		"action": { "type": "view", "path": "prplmesh/clients" }
+	},
+	"admin/network/prplmesh/steering": {
+		"title": "Band steering",
+		"order": 30,
+		"action": { "type": "view", "path": "prplmesh/steering" },
+		"depends": { "acl": [ "luci-app-prplmesh" ] }
+	},
+	"admin/network/prplmesh/settings": {
+		"title": "Settings",
+		"order": 40,
+		"action": { "type": "view", "path": "prplmesh/settings" },
+		"depends": { "acl": [ "luci-app-prplmesh" ] }
+	}
+}
