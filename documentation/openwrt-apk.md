@@ -167,8 +167,9 @@ or radio detection.
    builds both architectures in parallel and tests the combined feed with a
    temporary key. The `upgrade` job uses QEMU and the target APK clients to
    upgrade a complete installation, an agent alone and all three split roles.
-   It verifies local UCI edits, library resolution, version output and channel
-   lookups. Search the upgrade log for `binaries in bytes` to compare installed
+   It verifies local UCI edits, library resolution, version output, the BML C
+   interface and channel lookups. Search the upgrade log for `binaries in bytes`
+   to compare installed
    executables and shared libraries for each layout. Package scripts stay
    disabled. This job has no release key. Check
    both builds and the emulator results before merging.
@@ -213,7 +214,8 @@ message finalization and buffer bounds errors. The test payload, sample vendor
 extension and dummy vendor handlers stay out of the OpenWrt binaries.
 
 Upgrade all installed roles together. The internal C++ ABI has changed.
-Rebuild any external consumers against the new headers and libraries.
+The stock OpenWrt build of `libbml` exports the `bml_*` C interface.
+Rebuild external C++ consumers and use the public API for management.
 Source builds require OpenSSL 3 and use its Crypto component.
 
 The APK build enables `PRPLMESH_COMPACT_LOGS`. It keeps INFO, WARNING, ERROR

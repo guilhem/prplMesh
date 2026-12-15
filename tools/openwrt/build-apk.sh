@@ -186,15 +186,18 @@ if [[ -z $source_feed ]]; then
     if [[ -n $compile_only ]]; then
         mkdir "$out"
         # Link against the SDK install tree before OpenWrt strips section headers.
-        # The probe travels alongside the unsigned build and never enters a feed.
+        # The probes travel alongside the unsigned build and never enter a feed.
         sdk=$work/$compile_only
         stage=("$sdk"/staging_dir/target-*)
         prefix=("$sdk"/build_dir/target-*/prplMesh-*/ipkg-install/usr/libexec/prplmesh)
         cxx=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-g++)
-        STAGING_DIR="${stage[0]}" "${cxx[0]}" \
-            -std=c++17 -Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib" \
-            -Wl,-rpath-link,"${prefix[0]}/lib:${stage[0]}/usr/lib" \
+        cc=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-gcc)
+        flags=(-Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib"
+               "-Wl,-rpath-link,${prefix[0]}/lib:${stage[0]}/usr/lib")
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" -std=c++17 "${flags[@]}" \
             "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
+        STAGING_DIR="${stage[0]}" "${cc[0]}" -std=gnu11 "${flags[@]}" \
+            "$here/bml-probe.c" -lbml -o "$out/bml-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

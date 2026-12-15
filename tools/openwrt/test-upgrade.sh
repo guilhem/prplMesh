@@ -20,7 +20,8 @@ echo "8d354637e8d96685d190fb80130c22f4f0c7241856b504e4e5d93f73ba5d6565  $keys/pr
 } > "$work/baseline.repos"
 echo "$work/feed/$release/$arch/packages.adb" > "$work/candidate.repos"
 probe=$input/channel-probe-$arch
-chmod +x "$probe" # Artifact downloads reset executable bits.
+bml_probe=$input/bml-probe-$arch
+chmod +x "$probe" "$bml_probe" # Artifact downloads reset executable bits.
 
 # Use the installed package lists so external dependencies, symlinks and
 # configuration files do not distort the size comparison.
@@ -77,7 +78,9 @@ for layout in full agent split; do
     if [[ $layout == agent ]]; then
         test ! -e "$bin/beerocks_controller"
         test ! -e "$bin/beerocks_cli"
+        test ! -e "$root/usr/lib/libbml.so.6"
     else
+        "${run[@]}" "$bml_probe" | grep -Fx "${version%-*}"
         binaries+=(beerocks_controller beerocks_cli)
         versions+=(beerocks_controller)
     fi
