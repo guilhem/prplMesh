@@ -1,10 +1,17 @@
 --- a/files/prplmesh.init
 +++ b/files/prplmesh.init
-@@ -20 +20,6 @@
+@@ -20 +20,13 @@
 -	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	case "$name" in
 +	agent|controller)
-+		procd_append_param env "PRPLMESH_PREFER_6GHZ=$(uci -q get prplmesh.config.prefer_6ghz)"
++		procd_append_param env "PRPLMESH_STEERING=$(uci -q get prplmesh.config.steering_enabled)"
 +		;;
 +	esac
++	if [ "$name" = controller ]; then
++		local key value
++		for key in weight_capacity weight_airtime weight_signal weight_band weight_backhaul weight_history preference_2g preference_5g preference_6g min_gain; do
++			value=$(uci -q get "prplmesh.config.steering_$key") || continue
++			procd_append_param env "PRPLMESH_STEERING_$key=$value"
++		done
++	fi

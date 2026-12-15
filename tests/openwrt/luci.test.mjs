@@ -34,7 +34,7 @@ test('all views load and read access cannot retrieve UCI profiles or execute com
         const page = view(name);
         if (name === 'settings' || name === 'steering') {
             assert.deepEqual(depends.acl, ['luci-app-prplmesh']);
-            await page.render({ prefer_6ghz: false, controller: false });
+            await page.render({ steering_enabled: false, controller: false });
         }
         assert.equal(page.handleSave, null);
         assert.equal(page.handleSaveApply, null);
@@ -48,6 +48,8 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
         Flag: Symbol.for('Flag'),
         Map: class {
             section() { return this; }
+            tab() {}
+            taboption(tab, ...args) { return this.option(...args); }
             cfgsections() { return ['radio0', 'radio1']; }
             option(type, name) {
                 return options[name] = { type,
@@ -74,23 +76,54 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
     return options;
 }
 
-test('steering has one local flag and requires traffic statistics on controllers', async () => {
-    const agent = await formOptions('steering', { 'config.prefer_6ghz': '1' }, true);
-    assert.deepEqual(Object.keys(agent), ['prefer_6ghz']);
-    assert.equal(agent.prefer_6ghz.type, Symbol.for('Flag'));
-    assert.equal(agent.prefer_6ghz.default, '0');
-    assert.equal(agent.prefer_6ghz.rmempty, false);
-    assert.equal(agent.prefer_6ghz.validate('config', '1'), true);
+test('steering keeps scoring on controllers and requires both metrics policies', async () => {
+    const agent = await formOptions('steering', { 'config.steering_enabled': '1' }, true);
+    assert.deepEqual(Object.keys(agent), ['steering_enabled']);
+    assert.equal(agent.steering_enabled.type, Symbol.for('Flag'));
+    assert.equal(agent.steering_enabled.default, '0');
+    assert.equal(agent.steering_enabled.rmempty, false);
+    assert.equal(agent.steering_enabled.validate('config', '1'), true);
     for (const role of ['Multi-AP-Controller', 'Multi-AP-Controller-and-Agent']) {
-        for (const traffic_stats of [false, true]) {
+        for (const [link_metrics, traffic_stats] of [[false, false], [true, false], [false, true], [true, true]]) {
             // LuCI passes the checkbox's HTML value even when the box is unchecked.
-            const values = { 'config.prefer_6ghz': '0' };
-            const options = await formOptions('steering', values, true, [], [], { role, traffic_stats });
-            assert.equal(options.prefer_6ghz.validate('config', '1'), true);
-            values['config.prefer_6ghz'] = '1';
-            assert.equal(options.prefer_6ghz.validate('config', '1') === true, traffic_stats);
+            const values = { 'config.steering_enabled': '0' };
+            const state = { role, traffic_stats, link_metrics };
+            const options = await formOptions('steering', values, true, [], [], state);
+            assert.equal(options.steering_enabled.validate('config', '1'), true);
+            values['config.steering_enabled'] = '1';
+            assert.equal(options.steering_enabled.validate('config', '1') === true, traffic_stats && link_metrics);
+            const settings = await formOptions('settings', values, true, [], [], state);
+            assert.equal(settings.assoc_sta_link_metrics_inclusion_policy.default, '1');
+            assert.equal(settings.assoc_sta_traffic_stats_inclusion_policy.default, '1');
         }
     }
+});
+
+test('scoring defaults, bounds and relative weights match the controller', async () => {
+    const values = {};
+    const options = await formOptions('steering', values, true, [], [], { role: 'Multi-AP-Controller' });
+    const defaults = {
+        steering_min_gain: 5,
+        steering_preference_2g: 20, steering_preference_5g: 60, steering_preference_6g: 100,
+        steering_weight_capacity: 30, steering_weight_airtime: 25, steering_weight_signal: 15,
+        steering_weight_band: 15, steering_weight_backhaul: 10, steering_weight_history: 5
+    };
+    for (const [key, value] of Object.entries(defaults)) {
+        const field = options[key];
+        assert.equal(field.default, String(value));
+        assert.equal(field.rmempty, false);
+        assert.equal(field.validate('config', '100'), true);
+        for (const invalid of ['-1', '101', '1.1', '', '1e1', '10px'])
+            assert.notEqual(field.validate('config', invalid), true);
+    }
+    assert.notEqual(options.steering_min_gain.validate('config', '0'), true);
+    assert.equal(options.steering_preference_6g.validate('config', '0'), true);
+    const weights = Object.keys(defaults).filter(key => key.includes('_weight_'));
+    for (const key of weights) values['config.' + key] = '0';
+    assert.notEqual(options.steering_weight_band.validate('config', '0'), true);
+    values['config.steering_weight_band'] = '7';
+    assert.equal(options.steering_weight_history.validate('config', '0'), true);
+    assert.equal(options.steering_weight_history.validate('config', '100'), true);
 });
 
 test('read-only steering displays the local setting and only polls on a controller', async () => {
@@ -100,11 +133,38 @@ test('read-only steering displays the local setting and only polls on a controll
             ui: { Table: class { render() {} } },
             poll: { add() { polls++; } }
         });
-        const result = await page.render({ controller: true, role, prefer_6ghz: true, traffic_stats: true });
-        assert.match(JSON.stringify(result), /Prefer 6 GHz.*Yes/);
+        const result = await page.render({ controller: true, role, steering_enabled: true, traffic_stats: true, link_metrics: true });
+        assert.match(JSON.stringify(result), /Band steering.*Yes/);
         assert.equal(page.handleSaveApply, null);
         assert.equal(polls, role === 'Multi-AP-Agent' ? 0 : 1);
     }
+});
+
+test('decision history shows score components and hides unavailable measurements', async () => {
+    let refresh, rows;
+    const event = {
+        time: 12345, sta: '02:00:00:00:00:01', target: '02:00:00:00:00:02', from: '2.4', to: '5',
+        current: 60, score: 67, capacity: 75, airtime: 80, signal: 70, band: 60, backhaul: 0,
+        history: 100, hits: 2, result: 'better'
+    };
+    const events = [{ ...event, result: 'missing' }, { ...event, current: 70, result: 'stay' }, event];
+    const page = view('steering', {
+        poll: { add(fn) { refresh = fn; } },
+        rpc: { declare: () => async () => ({ events }) },
+        L: { hasViewPermission: () => false, resolveDefault: p => p },
+        ui: { Table: class { update(data) { rows = data; } render() {} } }
+    });
+    await page.render({ controller: true, role: 'Multi-AP-Controller' });
+    await refresh();
+    assert.equal(rows[0][2], '2.4 → 5 GHz');
+    assert.equal(rows[0][3].children[0], event.target);
+    assert.equal(rows[0][5].tag, 'details');
+    assert.equal(rows[0][5].children.length, 7);
+    assert.match(JSON.stringify(rows[0][5]), /Available airtime.*80/);
+    assert.deepEqual(rows[0].slice(6), ['+7', '2 / 3', 'Gain confirmed this round']);
+    assert.equal(rows[1][6], '-3');
+    assert.deepEqual(rows[2].slice(4, 7), ['–', '–', '–']);
+    assert.equal(rows[2][8], 'Incomplete measurements');
 });
 
 test('roles and radio renames keep related prplMesh options consistent', async () => {

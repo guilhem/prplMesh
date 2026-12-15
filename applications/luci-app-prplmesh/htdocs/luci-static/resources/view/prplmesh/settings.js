@@ -37,6 +37,10 @@ function general(m, state) {
 	measurements.default = '1';
 	measurements.rmempty = false;
 	if (state.controller) {
+		const links = s.option(form.Flag, 'assoc_sta_link_metrics_inclusion_policy',
+			_('Include client link metrics'), _('Required to measure the current connection for band steering.'));
+		links.default = '1';
+		links.rmempty = false;
 		const traffic = s.option(form.Flag, 'assoc_sta_traffic_stats_inclusion_policy',
 			_('Include client traffic statistics'), _('Required to confirm traffic after a voluntary transition.'));
 		traffic.default = '1';

@@ -61,7 +61,7 @@ return view.extend({
 
 	render(data) {
 		const summary = new ui.Table([
-			_('Local role'), _('Wired backhaul bridge'), _('Service enabled'), _('Start at boot'), _('Prefer 6 GHz')
+			_('Local role'), _('Wired backhaul bridge'), _('Service enabled'), _('Start at boot'), _('Band steering')
 		], { id: 'prplmesh-summary' });
 		const services = new ui.Table([
 			_('Transport'), _('Agent'), _('Controller')
@@ -83,7 +83,7 @@ return view.extend({
 			const p = s.processes;
 			summary.update([ [
 				text(mesh.roles[s.role] || s.role), text(s.bridge), s.enabled ? _('Yes') : _('No'),
-				s.boot ? _('Yes') : _('No'), s.prefer_6ghz ? _('Yes') : _('No')
+				s.boot ? _('Yes') : _('No'), s.steering_enabled ? _('Yes') : _('No')
 			] ]);
 			services.update([ [
 				processState(p?.transport), processState(p?.agent),
