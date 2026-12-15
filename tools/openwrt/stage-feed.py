@@ -69,6 +69,14 @@ def stage(feed, repo, source):
     if not text.startswith(title + "\n") or count != 1:
         sys.exit("Check the version and build source in NOTICES.txt")
 
+    snapshot = Path(__file__).with_name("source.commit").read_text().strip()
+    if not re.fullmatch("[0-9a-f]{40}", snapshot):
+        sys.exit("Expected a pinned prplMesh source commit")
+    start = text.index("Sources and build")
+    end = text.index("OpenWrt package recipe", start)
+    text = (text[:start] + "Sources and build\n-----------------\n\n"
+            f"prplMesh fork snapshot\n{url}{snapshot}\n\n" + text[end:])
+
     for path in paths:
         if path.suffix == ".apk":
             with (repo / path).open("xb") as package:

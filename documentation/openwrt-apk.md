@@ -2,7 +2,7 @@
 
 For an access point managed by a separate controller, install only `prplmesh-agent`.
 The [signed APK repository](https://github.com/guilhem/prplMesh/tree/apk)
-provides prplMesh 6.2.0 for stock OpenWrt 25.12.6 on both targets below.
+provides builds of the prplMesh fork for stock OpenWrt 25.12.6 on both targets below.
 
 | Device | Target | Package architecture |
 | --- | --- | --- |
@@ -92,10 +92,10 @@ or radio detection.
 
 ## Publish a feed update
 
-1. Update the source pins or recipe in [build-apk.sh](../tools/openwrt/build-apk.sh)
-   and increment `revision` for each release. Check the license notices if
-   the sources change. Changes elsewhere in the source tree only enter the
-   packages when included in the pinned backport.
+1. Write the full Git SHA of the reviewed source commit to
+   [source.commit](../tools/openwrt/source.commit) and increment `revision` in
+   [build-apk.sh](../tools/openwrt/build-apk.sh). Check the license notices and
+   the OpenWrt patch series against that snapshot. Keep the commit reachable.
 2. Open a pull request against `gitlab-master`. The [workflow](../.github/workflows/openwrt-apk.yml)
    builds both architectures in parallel and tests the combined feed with a
    temporary key. Check both builds and the isolated installations before merging.
@@ -149,11 +149,13 @@ updates and temporary files during upgrades.
 
 ## Build and radio behavior
 
-The r5 build applies the OpenWrt package patches and backports the files listed
-in the script from `fbe3ca312..7a7b2e1cc`. Keep both commits reachable. The
-[6.2.0 adapter](../tools/openwrt/181-beacon-reports-6.2.0.patch) connects the
-same beacon report decoder to the older response queue. When updating the
-source pins, check the file list and the adapter against the new base.
+Starting with r6, the package version retains the OpenWrt recipe’s 6.2.0
+number for upgrades. The actual source is the **complete fork commit** linked
+in the published `NOTICES.txt`. The [source helper](../tools/openwrt/prepare-source.sh)
+archives that commit, sets the SDK checksum and removes the platform patch
+hunks already present in the fork. This includes the controller’s validated
+6 GHz beacon observations, per-station failure counters and deterministic TLVF
+file ordering. Local edits outside the pinned commit do not enter the archive.
 
 * The OpenWrt recipe passes `-DPRPLMESH_RELEASE_OPTIMIZATION:STRING=` so the
   SDK's `-Os` takes effect for C and C++. Other Release builds retain the
