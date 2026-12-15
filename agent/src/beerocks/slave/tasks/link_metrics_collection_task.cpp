@@ -472,8 +472,10 @@ bool LinkMetricsCollectionTask::schedule_beacon_metrics_query(
     params.mandatory_duration = 0;
     params.use_optional_ssid  = 0;
 
-    string_utils::copy_string(params.ssid, beacon_metrics_query.ssid_str().c_str(),
-                              beerocks::message::WIFI_SSID_MAX_LENGTH);
+    if (beacon_metrics_query.ssid_length()) {
+        string_utils::copy_string(params.ssid, beacon_metrics_query.ssid_str().c_str(),
+                                  beerocks::message::WIFI_SSID_MAX_LENGTH);
+    }
 
     auto ap_channel_reports_list_length = beacon_metrics_query.ap_channel_reports_list_length();
 

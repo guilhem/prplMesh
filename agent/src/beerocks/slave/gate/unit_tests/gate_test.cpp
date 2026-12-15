@@ -7,6 +7,7 @@
  */
 
 #include "1905_beacon_query_to_vs.h"
+#include "steering_opportunity.h"
 #include "vs_beacon_response_to_1905.h"
 #include <bcl/network/network_utils.h>
 #include <tlvf/CmduMessageTx.h>
@@ -188,4 +189,66 @@ TEST(gate_beacon_response_test, loading_1905_from_vs_response)
     EXPECT_EQ(check_response->associated_sta_mac(), associated_sta_mac_2);
 }
 
+
+TEST(steering_opportunity, requires_enrolled_pair_and_never_requests_disassociation)
+{
+    const auto trial = son::VoluntarySteeringConfig::parse(
+        "suggest", "02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03");
+    uint8_t bytes[256]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(19, ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE));
+    using Request = wfa_map::tlvSteeringRequest;
+    auto tlv      = tx.addClass<Request>();
+    ASSERT_TRUE(tlv);
+    beerocks_message::sNodeBssSteerRequest out{};
+    auto accepts = [&]() { return beerocks::gate::steering_opportunity(trial, *tlv, out); };
+    tlv->bssid()                          = trial.source;
+    tlv->steering_opportunity_window_sec() = 10;
+    EXPECT_FALSE(accepts());
+    ASSERT_TRUE(tlv->alloc_sta_list(1));
+    ASSERT_TRUE(tlv->alloc_target_bssid_list(1));
+    std::get<1>(tlv->sta_list(0))         = trial.sta;
+    auto &bss                             = std::get<1>(tlv->target_bssid_list(0));
+    bss.target_bssid                      = trial.target;
+    bss.target_bss_operating_class        = 133;
+    bss.target_bss_channel_number         = 7;
+
+    EXPECT_FALSE(beerocks::gate::steering_opportunity({}, *tlv, out));
+    out.disassoc_timer_ms = 100;
+    out.disassoc_imminent = 1;
+    ASSERT_TRUE(accepts());
+    EXPECT_EQ(out.cur_bssid, trial.source);
+    EXPECT_EQ(out.target.bssid, trial.target);
+    EXPECT_EQ(out.target.channel, 7);
+    EXPECT_EQ(out.target.operating_class, 133);
+    EXPECT_EQ(out.target.reason, -1);
+    EXPECT_EQ(out.voluntary, 1);
+    EXPECT_EQ(out.disassoc_timer_ms, 0);
+    EXPECT_EQ(out.disassoc_imminent, 0);
+    EXPECT_EQ(out.abridged, 0);
+
+    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
+    EXPECT_FALSE(accepts());
+    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
+    tlv->btm_disassociation_timer_ms() = 100;
+    EXPECT_FALSE(accepts());
+    tlv->btm_disassociation_timer_ms() = 0;
+    tlv->request_flags().btm_disassociation_imminent_bit = 1;
+    EXPECT_FALSE(accepts());
+    tlv->request_flags().btm_disassociation_imminent_bit = 0;
+    tlv->request_flags().btm_abridged_bit = 1;
+    EXPECT_FALSE(accepts());
+    tlv->request_flags().btm_abridged_bit = 0;
+    bss.target_bss_channel_number = 5;
+    EXPECT_FALSE(accepts());
+    bss.target_bss_operating_class = 81;
+    EXPECT_FALSE(accepts());
+    bss.target_bss_operating_class = 131;
+    EXPECT_TRUE(accepts());
+    bss.target_bssid = trial.source;
+    EXPECT_FALSE(accepts());
+    bss.target_bssid = trial.target;
+    std::get<1>(tlv->sta_list(0)) = trial.source;
+    EXPECT_FALSE(accepts());
+}
 } // namespace

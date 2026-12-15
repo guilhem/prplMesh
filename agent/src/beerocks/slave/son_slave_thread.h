@@ -9,6 +9,7 @@
 #ifndef _SON_SLAVE_THREAD_H
 #define _SON_SLAVE_THREAD_H
 
+#include <tlvf/wfa_map/tlvSteeringRequest.h>
 #include "agent_db.h"
 #include "agent_info_publisher.h"
 #include "helpers/fronthaul_bss_teardown.h"
@@ -608,6 +609,9 @@ private:
                                             ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_client_association_request(ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_1905_higher_layer_data_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
+    // The voluntary policy enrolls exactly one station per agent.
+    std::chrono::steady_clock::time_point m_next_steering_opportunity{};
+    void handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid);
     bool handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);

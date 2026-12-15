@@ -1896,16 +1896,24 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
             //AP does not have the requested vap, probably will be handled on the other AP
             return;
         }
-        //TODO Check for STA errors, if error ACK with ErrorCodeTLV
-        auto response = message_com::create_vs_message<beerocks_message::cACTION_APMANAGER_ACK>(
-            cmdu_tx, beerocks_header->id());
-
-        if (!response) {
-            LOG(ERROR) << "Failed building message!";
-            return;
+        if (request->params().voluntary) {
+            // The agent already ACKed this opportunity. Verify the current
+            // association on the source VAP immediately before transmission.
+            if (request->params().disassoc_imminent || request->params().disassoc_timer_ms ||
+                request->params().abridged ||
+                !ap_wlan_hal->can_suggest_6ghz(it->first, request->params().mac)) {
+                LOG(INFO) << "Declining 6 GHz opportunity for " << request->params().mac;
+                return;
+            }
+        } else {
+            auto response = message_com::create_vs_message<beerocks_message::cACTION_APMANAGER_ACK>(
+                cmdu_tx, beerocks_header->id());
+            if (!response) {
+                LOG(ERROR) << "Failed building message!";
+                return;
+            }
+            send_cmdu(cmdu_tx);
         }
-
-        send_cmdu(cmdu_tx);
 
         bwl::ap_wlan_hal::sBtmRequestParams btm_params;
         btm_params.vap_id     = it->first;

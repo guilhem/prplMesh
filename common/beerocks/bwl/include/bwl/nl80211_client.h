@@ -456,6 +456,10 @@ public:
          * (i.e.: no data available) or time busy is greater than time on.
          */
         bool get_channel_utilization(uint8_t &channel_utilization) const;
+
+        // Sample the interval between two surveys of the same active channel.
+        // Changes of channel and counter resets start a new baseline.
+        uint8_t sample_utilization(sChannelSurveyInfo &previous) const;
     };
 
     /**

@@ -391,6 +391,7 @@ sNodeBssSteerRequest:
   disassoc_imminent: uint8_t
   abridged: uint8_t
   target: sNodeBssSteerTarget
+  voluntary: uint8_t
 
 sNodeBssSteerResponse:
   _type: struct

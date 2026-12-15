@@ -12,7 +12,7 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
-#include "gate/vs_beacon_response_to_1905.h"
+#include "gate/steering_opportunity.h"
 #include "tasks/ap_autoconfiguration_task.h"
 #include "tasks/capability_reporting_task.h"
 #include "tasks/controller_connectivity_task.h"
@@ -1629,7 +1629,12 @@ bool slave_thread::handle_cmdu_control_message(int fd,
 
         auto db = AgentDB::get();
 
-        //LOG(DEBUG) << "ACTION_CONTROL_CLIENT_BEACON_11K_REQUEST";
+        // A vendor request would bypass the standard per-station queue.
+        const auto trial = VoluntarySteeringConfig::from_environment();
+        if (trial.sta != network_utils::ZERO_MAC && trial.sta == request_in->params().sta_mac) {
+            LOG(INFO) << "Ignoring competing vendor measurement for " << trial.sta;
+            return true;
+        }
         // override ssid in case of:
         if (request_in->params().use_optional_ssid &&
             std::string((char *)request_in->params().ssid).empty()) {
@@ -6502,6 +6507,37 @@ bool slave_thread::handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx
     return true;
 }
 
+void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid)
+{
+    const auto now   = std::chrono::steady_clock::now();
+    const auto trial = VoluntarySteeringConfig::from_environment();
+    beerocks_message::sNodeBssSteerRequest params{};
+    if (now < m_next_steering_opportunity || !gate::steering_opportunity(trial, tlv, params)) {
+        return;
+    }
+
+    auto db    = AgentDB::get();
+    auto radio = db->get_radio_by_mac(trial.source, AgentDB::eMacType::BSSID);
+    if (!radio || radio->wifi_channel.get_freq_type() != FREQ_5G ||
+        db->steering_policy.btm_steering_disallowed.count(trial.sta)) {
+        return;
+    }
+    auto sta = radio->associated_clients.find(trial.sta);
+    if (sta == radio->associated_clients.end() || sta->second.bssid != trial.source) {
+        return;
+    }
+    auto request = message_com::create_vs_message<
+        beerocks_message::cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST>(cmdu_tx, mid);
+    if (!request) {
+        return;
+    }
+    request->params() = params;
+    if (send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx)) {
+        // Bound retries even if the controller restarts or loses the ACK.
+        m_next_steering_opportunity = now + std::chrono::minutes(5);
+    }
+}
+
 bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx)
 {
     const auto mid = cmdu_rx.getMessageId();
@@ -6618,6 +6654,7 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
 
         request_out->params().mac       = sta_mac;
         request_out->params().cur_bssid = source_bssid;
+        request_out->params().voluntary = 0;
 
         if (steering_request_tlv_profile2) {
             auto bssid_list = steering_request_tlv_profile2->target_bssid_list(0);
@@ -6652,29 +6689,17 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
         return true;
     } else {
 
-        // Handling of steering opportunity
-
-        // NOTE: the implementation below does not actually take the steering
-        // opportunity and tries to steer. Instead, it just reports ACK
-        // and steering-completed.
-        // Taking no action is a legitimate result of steering opportunity request,
-        // and this is what is done here.
-        // Later in time we may actually implement the opportunity to steer.
-
-        LOG(DEBUG) << "Request Mode bit is not set - Steering Opportunity";
-
-        auto cmdu_tx_header = cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE);
-
-        if (!cmdu_tx_header) {
-            LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
+        // Acknowledge even if the local policy declines the opportunity.
+        if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
+            !send_cmdu_to_controller({}, cmdu_tx)) {
             return false;
         }
-
-        LOG(DEBUG) << "sending ACK message back to controller with mid: " << std::hex << mid;
-        send_cmdu_to_controller({}, cmdu_tx);
+        if (!steering_request_tlv_profile2 && steering_request_tlv) {
+            handle_steering_opportunity(*steering_request_tlv, mid);
+        }
 
         // build and send steering completed message
-        cmdu_tx_header = cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE);
+        auto cmdu_tx_header = cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE);
 
         if (!cmdu_tx_header) {
             LOG(ERROR) << "cmdu creation of type STEERING_COMPLETED_MESSAGE, has failed";
