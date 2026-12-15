@@ -1,0 +1,149 @@
+#!/bin/bash
+# Build the stock OpenWrt prplMesh feed on an x86-64 Linux host.
+set -euo pipefail
+umask 022
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+here=$(dirname "$(realpath "$0")")
+[[ $# == 1 || $# == 3 ]] || { echo "Usage: build-apk.sh NEW_OUTPUT_DIRECTORY [SOURCE_FEED TRUSTED_PUBLIC_KEY]" >&2; exit 1; }
+[[ ! -e $1 && ! -L $1 ]] || { echo "Output already exists: $1" >&2; exit 1; }
+out=$(realpath -m -- "$1")
+python3 -c 'import yaml'
+tmp=$(realpath -e -- "${TMPDIR:?Set TMPDIR to a disk-backed directory}")
+work=$(mktemp -d "$tmp/prpl.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export TMPDIR="$work"
+release=25.12.6
+revision=3
+version=6.2.0-r$revision
+key=${APK_SIGNING_KEY-}
+unset APK_SIGNING_KEY
+if [[ -n $key ]]; then
+    key=$(realpath -e -- "$key")
+    [[ -f $key && -O $key && $(stat -c %a "$key") == 600 ]] ||
+        { echo 'Expected a private signing key owned by you with mode 0600' >&2; exit 1; }
+    openssl pkey -in "$key" -check -noout
+fi
+
+unpack() {
+    local url=$1 sha=$2 dest=$3
+    curl -fsSL --retry 3 "$url" -o "$work/archive"
+    echo "$sha  $work/archive" | sha256sum -c -
+    mkdir "$work/$dest"
+    tar --no-same-owner --strip-components=1 -xf "$work/archive" -C "$work/$dest"
+}
+
+build() (
+    cd "$work/$1"
+    cp -a ../next/net/prplmesh package/
+    cp "$work/180-prplmesh.patch" package/prplmesh/patches/
+    # Use host PyYAML for the TLVF generator to avoid building a second Python.
+    sed -i -e "s/^PKG_RELEASE:=1$/PKG_RELEASE:=$revision/" \
+        -e '/^PKG_BUILD_DEPENDS:=python3\/host python-yaml\/host$/d' \
+        -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
+        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DBUILD_AGENT=ON/' \
+        -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
+    echo "src-link base $work/base/package" >feeds.conf
+    ./scripts/feeds update base
+    ./scripts/feeds install -p base libubox libubus libuci libopenssl libnl-core libnl-genl libnl-route libjson-c getopt
+    printf '%s\n' '# CONFIG_ALL is not set' '# CONFIG_ALL_KMODS is not set' \
+        '# CONFIG_ALL_NONSHARED is not set' '# CONFIG_SIGNED_PACKAGES is not set' \
+        'CONFIG_PACKAGE_prplmesh=m' >.config
+    make defconfig
+    grep -qx 'CONFIG_PACKAGE_prplmesh=m' .config
+    make -j"${JOBS:-3}" package/prplmesh/compile V=s
+)
+
+sign_and_test() (
+    arch=$1 target=$2
+    host=$work/mipsel_24kc/staging_dir/host
+    apk=$host/bin/apk
+    local_opts=(--no-network --logfile=no --keys-dir "$work/public")
+    mkdir -p "$work/feed/$release/$arch"
+    cd "$work/feed/$release/$arch"
+    full=prplmesh-$version.apk
+    if [[ -n $source_feed ]]; then
+        cp "$source_feed/$release/$arch/$full" .
+        "$apk" --keys-dir "$work/source-keys" --no-network --logfile=no verify "$full"
+    else
+        cp "$work/$arch/bin/packages/$arch/base/$full" .
+    fi
+    # adbsign requires --allow-untrusted for locally generated unsigned files.
+    "$apk" "${local_opts[@]}" adbsign --allow-untrusted --reset-signatures --sign-key "$key" "$full"
+    python3 "$here/split-apk.py" "$host" "$work/public" "$full"
+    for file in ./prplmesh-{agent,controller,cli}-"$version".apk; do
+        "$apk" "${local_opts[@]}" adbsign --allow-untrusted --sign-key "$key" "$file"
+        "$apk" "${local_opts[@]}" verify "$file"
+    done
+    "$apk" "${local_opts[@]}" mkndx --sign-key "$key" --output packages.adb ./*.apk
+    "$apk" "${local_opts[@]}" verify packages.adb
+
+    mirror=https://downloads.openwrt.org/releases/$release
+    printf '%s\n' "$PWD/packages.adb" "$mirror/targets/$target/packages/packages.adb" \
+        "$mirror/packages/$arch/base/packages.adb" >"$work/repos"
+    for choice in prplmesh prplmesh-agent; do
+        root=$work/root-$arch-$choice
+        mkdir "$root"
+        install=("$apk" --root "$root" --arch "$arch" --logfile=no --no-cache
+                 --keys-dir "$work/keys" --repositories-file "$work/repos" add --usermode --no-scripts)
+        "${install[@]}" --initdb "$choice=$version"
+        bin=$root/usr/libexec/prplmesh/bin
+        test -x "$bin/beerocks_agent"
+        grep -Eq "^[[:space:]]*option enabled '0'$" "$root/etc/config/prplmesh"
+        if [[ $choice == prplmesh-agent ]]; then
+            grep -q "option management_mode 'Multi-AP-Agent'" "$root/etc/config/prplmesh"
+            test ! -e "$bin/beerocks_controller"
+            test ! -e "$bin/beerocks_cli"
+            test ! -e "$root/usr/lib/libbml.so.6"
+            "${install[@]}" prplmesh-controller prplmesh-cli
+        fi
+        test -x "$bin/beerocks_controller"
+        test -x "$bin/beerocks_cli"
+    done
+)
+
+source_feed=
+if [[ $# == 3 ]]; then
+    source_feed=$(realpath -e -- "$2")
+    mkdir "$work/source-keys"
+    cp -- "$3" "$work/source-keys/prplmesh.pem"
+else
+    # Backport just the fork's Release flags and radio detection changes to 6.2.0.
+    # OpenWrt patch 150 already adds <sstream> to the nl80211 implementation.
+    git -C "$here/../.." diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
+        --no-color --unified=3 -I'^#include <sstream>$' \
+        fbe3ca312d554524ff2cd80c59fc7e5a327da811 c778e882326f3bdd3baa78c41e3c6321e544e9ae \
+        -- CMakeLists.txt common/beerocks/bwl/nl80211/ap_wlan_hal_nl80211.cpp \
+        >"$work/180-prplmesh.patch" || { echo "Use a full Git checkout with the backport commits." >&2; exit 1; }
+fi
+
+unpack https://sources.openwrt.org/openwrt-keyring-2025.12.10~f0670054.tar.zst \
+    a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b keyring
+targets=https://downloads.openwrt.org/releases/$release/targets
+unpack "$targets/ramips/mt7621/openwrt-sdk-$release-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
+    e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0 mipsel_24kc
+if [[ -z $source_feed ]]; then
+    unpack "$targets/rockchip/armv8/openwrt-sdk-$release-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
+        2a45cbfa7e6cce588d006039205afba03bd242e90d2df4dc442920716a642ce0 aarch64_generic
+    unpack https://codeload.github.com/openwrt/openwrt/tar.gz/64900e756efa667774214f9c6b17c113222e01f7 \
+        c80b17d67a75b3a647d82187329bfdbf83b237f895d45b2beae3aad8a73f813a base
+    unpack https://codeload.github.com/openwrt/packages/tar.gz/38964b237e86f50b710b6784c883f0235d6435dd \
+        013e93f67315023276bea3ae505577f81748bf51a2ab08def8d3ea3f42bf6cba next
+    build mipsel_24kc
+    build aarch64_generic
+fi
+
+mkdir "$work/public"
+if [[ -z $key ]]; then
+    echo 'Using an ephemeral signing key for this test build.' >&2
+    key=$work/test.pem
+    openssl ecparam -name prime256v1 -genkey -noout -out "$key"
+fi
+openssl pkey -in "$key" -pubout -out "$work/public/prplmesh.pem"
+mkdir "$work/keys"
+cp "$work/public/prplmesh.pem" "$work/keyring/apk/openwrt-25.12.pem" "$work/keys/"
+sign_and_test mipsel_24kc ramips/mt7621
+sign_and_test aarch64_generic rockchip/armv8
+cp "$work/public/prplmesh.pem" "$work/feed/"
+(cd "$work/feed" && sha256sum prplmesh.pem "$release"/*/* >SHA256SUMS)
+mkdir "$out"
+cp -r "$work/feed/." "$out/"
