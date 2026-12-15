@@ -246,6 +246,102 @@ INSTANTIATE_TEST_SUITE_P(ValidParamsInstance, WirelessUtilsGetOperatingClassByCh
                          testing::ValuesIn(get_operating_class_by_channel_valid_parameters()),
                          operating_class_by_channel_param_to_string);
 
+TEST(get_operating_class_by_channel, message_channel_preserves_first_match)
+{
+    using beerocks::message::sWifiChannel;
+    using son::wireless_utils;
+
+    // Messages carry no band. Classes 83/84 and 124/125 overlap.
+    EXPECT_EQ(
+        wireless_utils::get_operating_class_by_channel(sWifiChannel(6, beerocks::BANDWIDTH_40)),
+        83);
+    EXPECT_EQ(
+        wireless_utils::get_operating_class_by_channel(sWifiChannel(149, beerocks::BANDWIDTH_20)),
+        124);
+    EXPECT_EQ(
+        wireless_utils::get_operating_class_by_channel(sWifiChannel(36, beerocks::BANDWIDTH_80)),
+        128);
+    EXPECT_EQ(
+        wireless_utils::get_operating_class_by_channel(sWifiChannel(36, beerocks::BANDWIDTH_80_80)),
+        130);
+    EXPECT_EQ(
+        wireless_utils::get_operating_class_by_channel(sWifiChannel(233, beerocks::BANDWIDTH_20)),
+        131);
+}
+
+TEST(get_bandwidth_from_channel_and_op_class, distinguishes_320mhz_center_channels)
+{
+    using son::wireless_utils;
+
+    for (uint8_t center : {31, 95, 159}) {
+        EXPECT_EQ(wireless_utils::get_bandwidth_from_channel_and_op_class(center, 137),
+                  beerocks::BANDWIDTH_320_1);
+    }
+    for (uint8_t center : {63, 127, 191}) {
+        EXPECT_EQ(wireless_utils::get_bandwidth_from_channel_and_op_class(center, 137),
+                  beerocks::BANDWIDTH_320_2);
+    }
+    EXPECT_EQ(wireless_utils::get_bandwidth_from_channel_and_op_class(33, 137),
+              beerocks::BANDWIDTH_UNKNOWN);
+    EXPECT_EQ(wireless_utils::get_bandwidth_from_channel_and_op_class(33, 131),
+              beerocks::BANDWIDTH_20);
+}
+
+TEST(channels_table_6g, covers_overlapping_grids_and_partial_upper_band)
+{
+    const auto &table = son::wireless_utils::channels_table_6g;
+    ASSERT_EQ(table.size(), 59);
+    EXPECT_EQ(table.count(2), 0);
+
+    const auto &shared = table.at(33);
+    const auto &lower  = shared.at(beerocks::BANDWIDTH_320_1);
+    const auto &upper  = shared.at(beerocks::BANDWIDTH_320_2);
+    EXPECT_EQ(lower.center_channel, 31);
+    EXPECT_EQ(lower.overlap_beacon_channels_range.first, 1);
+    EXPECT_EQ(lower.overlap_beacon_channels_range.second, 61);
+    EXPECT_EQ(upper.center_channel, 63);
+    EXPECT_EQ(upper.overlap_beacon_channels_range.first, 33);
+    EXPECT_EQ(upper.overlap_beacon_channels_range.second, 93);
+
+    EXPECT_EQ(table.at(221).count(beerocks::BANDWIDTH_320_1), 0);
+    EXPECT_EQ(table.at(221).at(beerocks::BANDWIDTH_320_2).center_channel, 191);
+    for (uint8_t primary : {225, 229}) {
+        const auto &entry = table.at(primary);
+        EXPECT_EQ(entry.size(), 2);
+        EXPECT_EQ(entry.at(beerocks::BANDWIDTH_20).center_channel, primary);
+        EXPECT_EQ(entry.at(beerocks::BANDWIDTH_40).center_channel, 227);
+    }
+    EXPECT_EQ(table.at(233).size(), 1);
+    EXPECT_EQ(table.at(233).at(beerocks::BANDWIDTH_20).center_channel, 233);
+}
+
+TEST(get_subset_20MHz_channels, expands_primary_and_center_channels_into_existing_set)
+{
+    using son::wireless_utils;
+    std::unordered_set<uint8_t> channels = {1, 36};
+    EXPECT_TRUE(
+        wireless_utils::get_subset_20MHz_channels(40, 117, beerocks::BANDWIDTH_40, channels));
+    EXPECT_TRUE(
+        wireless_utils::get_subset_20MHz_channels(171, 128, beerocks::BANDWIDTH_80, channels));
+    EXPECT_TRUE(
+        wireless_utils::get_subset_20MHz_channels(227, 132, beerocks::BANDWIDTH_40, channels));
+    EXPECT_EQ(channels, (std::unordered_set<uint8_t>{1, 36, 40, 165, 169, 173, 177, 225, 229}));
+}
+
+TEST(get_subset_20MHz_channels, rejects_invalid_centers_without_adding_channels)
+{
+    using son::wireless_utils;
+    std::unordered_set<uint8_t> channels = {1};
+    // Channel 46 would start at primary 40, which belongs to center 42.
+    EXPECT_FALSE(
+        wireless_utils::get_subset_20MHz_channels(46, 128, beerocks::BANDWIDTH_80, channels));
+    EXPECT_FALSE(
+        wireless_utils::get_subset_20MHz_channels(1, 134, beerocks::BANDWIDTH_160, channels));
+    EXPECT_FALSE(
+        wireless_utils::get_subset_20MHz_channels(33, 137, beerocks::BANDWIDTH_320, channels));
+    EXPECT_EQ(channels, (std::unordered_set<uint8_t>{1}));
+}
+
 TEST(overlapping_channels, channel_112)
 {
     // channel 112 test
@@ -638,7 +734,7 @@ TEST(get_center_channel, band_6g)
     constexpr const int op20                         = 131;
     constexpr const int op40                         = 132;
     constexpr const int op80                         = 133;
-    constexpr const int op160                        = 135;
+    constexpr const int op160                        = 134;
     constexpr const int op320                        = 137;
     constexpr const beerocks::eWiFiBandwidth bw20    = beerocks::BANDWIDTH_20;
     constexpr const beerocks::eWiFiBandwidth bw40    = beerocks::BANDWIDTH_40;
