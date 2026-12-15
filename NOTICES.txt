@@ -1,4 +1,4 @@
-prplMesh 6.2.0-r6 for OpenWrt 25.12.6
+prplMesh 6.2.0-r7 for OpenWrt 25.12.6
 ======================================
 
 These notices accompany prplmesh, prplmesh-agent, prplmesh-controller
@@ -9,13 +9,13 @@ Sources and build
 -----------------
 
 prplMesh fork snapshot
-https://github.com/guilhem/prplMesh/tree/96c7ac06aa9169fe0021b5f80e3f0c2e0314d8c6
+https://github.com/guilhem/prplMesh/tree/9a6d8e975de2d9155fc2b250c69205808ab4a68f
 
 OpenWrt package recipe, files and patch series
 https://github.com/openwrt/packages/tree/38964b237e86f50b710b6784c883f0235d6435dd/net/prplmesh
 
 Fork changes, SDK selection and APK build scripts
-https://github.com/guilhem/prplMesh/tree/5a0a8704a1d0fa4f628328924da61d722b499589/tools/openwrt
+https://github.com/guilhem/prplMesh/tree/3470454d9f1abf261f01b126c40fe1fb89e4087c/tools/openwrt
 
 Attribution
 -----------
