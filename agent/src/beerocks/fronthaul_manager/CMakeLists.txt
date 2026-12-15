@@ -44,3 +44,13 @@ target_link_libraries(${PROJECT_NAME} bcl btlvf rt dl tlvf elpp bwl mapfcommon $
 install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 add_subdirectory("monitor/unit_tests")
+
+if (BUILD_TESTS)
+    add_executable(beacon_report_test
+        ap_manager/unit_tests/beacon_report_test.cpp
+        ap_manager/beacon_report.cpp
+    )
+    target_link_libraries(beacon_report_test PRIVATE btlvf gtest_main)
+    install(TARGETS beacon_report_test DESTINATION tests)
+    add_test(NAME beacon_report_test COMMAND beacon_report_test)
+endif()
