@@ -31,6 +31,7 @@
 #include <tlvf/wfa_map/tlvAssociatedStaTrafficStats.h>
 #include <tlvf/wfa_map/tlvAssociatedWiFi6StaStatusReport.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsQuery.h>
+#include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
 #include <tlvf/wfa_map/tlvErrorCode.h>
 #include <tlvf/wfa_map/tlvMetricReportingPolicy.h>
 #include <tlvf/wfa_map/tlvProfile2Default802dotQSettings.h>
@@ -40,18 +41,10 @@
 #include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsQuery.h>
 #include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsResponse.h>
 
-#include "../gate/1905_beacon_query_to_vs.h"
-
 #include <unordered_set>
 #include <utility>
 
 using namespace multi_vendor;
-
-/* Minimum delay between consecutive Beacon Metrics Queries (in ms) */
-#define MULTI_CHAN_MIN_BCN_REQ_DELAY 400
-
-/* Minimum timeout to send the Beacon Metrics Response (in ms) */
-#define MULTI_CHAN_MIN_BCN_RESP_TIMEOUT 1000
 
 namespace beerocks {
 
@@ -81,6 +74,10 @@ bool LinkMetricsCollectionTask::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx,
         handle_beacon_metrics_query(cmdu_rx, src_mac);
         break;
     }
+    case ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE: {
+        handle_beacon_response(cmdu_rx, fd);
+        break;
+    }
     case ieee1905_1::eMessageType::ASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE: {
         handle_associated_sta_link_metrics_query(cmdu_rx, src_mac);
         break;
@@ -105,7 +102,37 @@ bool LinkMetricsCollectionTask::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx,
     return true;
 }
 
-void LinkMetricsCollectionTask::work() {}
+void LinkMetricsCollectionTask::work()
+{
+    if (m_beacon_queries.empty()) {
+        return;
+    }
+    const auto now = BeaconQueryQueue::Clock::now();
+    for (auto it = m_beacon_queries.begin(); it != m_beacon_queries.end();) {
+        auto &queue = it->second;
+        if (!current_association(queue)) {
+            stop_beacon_timer(queue);
+            it = m_beacon_queries.erase(it);
+            continue;
+        }
+        if (!queue.expired(now)) {
+            ++it;
+            continue;
+        }
+        stop_beacon_timer(queue);
+        if (!queue.responded) {
+            send_empty_beacon_response(it->first);
+        }
+        if (queue.advance(now)) {
+            if (start_beacon_query(queue)) {
+                ++it;
+                continue;
+            }
+            send_empty_beacon_response(it->first);
+        }
+        it = m_beacon_queries.erase(it);
+    }
+}
 
 void LinkMetricsCollectionTask::handle_link_metric_query(ieee1905_1::CmduMessageRx &cmdu_rx,
                                                          const sMacAddr &src_mac)
@@ -297,94 +324,136 @@ void LinkMetricsCollectionTask::handle_combined_infrastructure_metrics(
     m_btl_ctx.send_cmdu_to_controller({}, m_cmdu_tx);
 }
 
-bool LinkMetricsCollectionTask::beacon_metrics_query_cb(int fd)
+bool LinkMetricsCollectionTask::current_association(const BeaconQueryQueue &queue) const
 {
-    auto it =
-        std::find_if(m_beacon_metrics_query.begin(), m_beacon_metrics_query.end(),
-                     [&fd](const sBeaconMetricsQuery &query) { return query.req_timer == fd; });
+    auto db         = AgentDB::get();
+    const auto &sta = queue.active.params.sta_mac;
+    auto radio      = db->get_radio_by_mac(sta, AgentDB::eMacType::CLIENT);
+    return radio && queue.current(db->controller_info.bridge_mac, radio->front.iface_name,
+                                  radio->associated_clients.at(sta).association_time);
+}
 
-    if (it == m_beacon_metrics_query.end()) {
-        LOG(DEBUG) << "Queued beacon query not found!";
-        m_timer_manager->remove_timer(fd);
-        return false;
+void LinkMetricsCollectionTask::stop_beacon_timer(BeaconQueryQueue &queue)
+{
+    if (queue.req_timer != net::FileDescriptor::invalid_descriptor) {
+        m_timer_manager->remove_timer(queue.req_timer);
+    }
+}
+
+void LinkMetricsCollectionTask::dispatch_beacon_query(const sMacAddr &sta_mac, int fd)
+{
+    auto it = m_beacon_queries.find(sta_mac);
+    if (it == m_beacon_queries.end() || it->second.req_timer != fd) {
+        return;
+    }
+    auto &queue = it->second;
+    if (!current_association(queue) || BeaconQueryQueue::Clock::now() >= queue.deadline) {
+        stop_beacon_timer(queue);
+        return;
     }
 
-    sBeaconMetricsQuery &query = *it;
-
-    const auto &mid = query.mid;
-
-    /* create vs message */
-    auto request_out =
+    auto &query = queue.active;
+    auto request =
         message_com::create_vs_message<beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST>(
-            m_cmdu_tx, mid);
-    if (request_out == nullptr) {
+            m_cmdu_tx, query.mid);
+    if (!request) {
         LOG(ERROR) << "Failed building ACTION_MONITOR_CLIENT_BEACON_11K_REQUEST message!";
-        m_timer_manager->remove_timer(fd);
-        m_beacon_metrics_query.erase(it);
+        stop_beacon_timer(queue);
+        return;
+    }
+
+    auto &params = request->params();
+    params       = query.params;
+    if (!query.channels.empty()) {
+        const auto &channel = query.channels[query.sent];
+        params.channel      = channel.channel;
+        params.op_class     = channel.op_class;
+    }
+    if (!m_btl_ctx.send_cmdu(m_btl_ctx.get_monitor_fd(queue.iface_name), m_cmdu_tx)) {
+        LOG(ERROR) << "Failed sending beacon query for " << sta_mac;
+        stop_beacon_timer(queue);
+        return;
+    }
+    if (++query.sent >= query.channels.size()) {
+        stop_beacon_timer(queue);
+    }
+}
+
+bool LinkMetricsCollectionTask::start_beacon_query(BeaconQueryQueue &queue)
+{
+    const auto sta = queue.active.params.sta_mac;
+    queue.begin(++m_next_beacon_collection, BeaconQueryQueue::Clock::now());
+    auto request = message_com::create_vs_message<
+        beerocks_message::cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST>(m_cmdu_tx,
+                                                                           queue.collection_id);
+    if (!request) {
         return false;
     }
+    request->sta_mac() = sta;
+    request->timeout() = queue.active.timeout();
 
-    auto &params_out = request_out->params();
-
-    params_out = query.params;
-
-    /* single channel: Send query and remove the timer */
-    if (query.chan_report_list.size() == 0) {
-        LOG(DEBUG) << "[single] Sending beacon metrics query - sta_mac: " << params_out.sta_mac
-                   << ", channel: " << params_out.channel;
-
-        /* Forward to the monitor thread */
-        auto monitor_fd = m_btl_ctx.get_monitor_fd(query.iface_name);
-        m_btl_ctx.send_cmdu(monitor_fd, m_cmdu_tx);
-
-        if (query.req_timer != beerocks::net::FileDescriptor::invalid_descriptor) {
-            m_timer_manager->remove_timer(query.req_timer);
-        }
-
-        m_beacon_metrics_query.erase(it);
-        return true;
+    queue.req_timer = m_timer_manager->add_timer(
+        tlvf::mac_to_string(sta) + " - Beacon Metrics Query", std::chrono::milliseconds(100),
+        queue.active.interval(), [this, sta](int fd, beerocks::EventLoop &) {
+            dispatch_beacon_query(sta, fd);
+            return true;
+        });
+    if (queue.req_timer == net::FileDescriptor::invalid_descriptor) {
+        return false;
     }
-
-    /* multi channel: Send queries for the channels one by one,
-     * and remove the timer when no channels are left.
-     */
-    params_out.channel  = query.chan_report_list.at(query.curr_chan_idx).channel;
-    params_out.op_class = query.chan_report_list.at(query.curr_chan_idx).op_class;
-
-    LOG(DEBUG) << "[multi " << query.curr_chan_idx + 1 << "/" << query.chan_report_list.size()
-               << "] Sending beacon metrics query - sta_mac: " << params_out.sta_mac
-               << ", channel: " << params_out.channel;
-
-    /* Forward to the monitor thread */
-    auto monitor_fd = m_btl_ctx.get_monitor_fd(query.iface_name);
-    m_btl_ctx.send_cmdu(monitor_fd, m_cmdu_tx);
-
-    /* If the last query has been sent, remove the timer. */
-    if (int(query.curr_chan_idx + 1) >= int(query.chan_report_list.size())) {
-        if (query.req_timer != beerocks::net::FileDescriptor::invalid_descriptor) {
-            m_timer_manager->remove_timer(query.req_timer);
-        }
-        m_beacon_metrics_query.erase(it);
-        return true;
+    if (!m_btl_ctx.send_cmdu(m_btl_ctx.get_ap_manager_fd(queue.iface_name), m_cmdu_tx)) {
+        stop_beacon_timer(queue);
+        return false;
     }
-
-    query.curr_chan_idx++;
-
     return true;
+}
+
+void LinkMetricsCollectionTask::send_empty_beacon_response(const sMacAddr &sta_mac)
+{
+    if (!m_cmdu_tx.create(0, ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE)) {
+        return;
+    }
+    auto response = m_cmdu_tx.addClass<wfa_map::tlvBeaconMetricsResponse>();
+    if (!response) {
+        return;
+    }
+    response->associated_sta_mac() = sta_mac;
+    response->reserved() = wfa_map::cMeasurementReportElement::BEACON_REPORT_RESP_NO_REPORT;
+    m_btl_ctx.send_cmdu_to_controller({}, m_cmdu_tx);
+}
+
+void LinkMetricsCollectionTask::handle_beacon_response(ieee1905_1::CmduMessageRx &cmdu_rx, int fd)
+{
+    auto response = cmdu_rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
+    if (!response || fd == net::FileDescriptor::invalid_descriptor) {
+        return;
+    }
+    auto it = m_beacon_queries.find(response->associated_sta_mac());
+    if (it == m_beacon_queries.end()) {
+        return;
+    }
+    auto &queue = it->second;
+    if (!current_association(queue) || fd != m_btl_ctx.get_ap_manager_fd(queue.iface_name) ||
+        !queue.accepts(cmdu_rx.getMessageId(), BeaconQueryQueue::Clock::now(), *response)) {
+        return;
+    }
+
+    // Only the local socket uses the collection ID. Each outgoing response
+    // needs a fresh MID from the broker, independent of the query's ACK.
+    cmdu_rx.setMessageId(0);
+    if (m_btl_ctx.forward_cmdu_to_controller(cmdu_rx)) {
+        queue.responded = true;
+    }
 }
 
 bool LinkMetricsCollectionTask::schedule_beacon_metrics_query(
     wfa_map::tlvBeaconMetricsQuery &beacon_metrics_query, uint16_t mid,
-    const std::string &iface_name)
+    const AgentDB::sRadio &radio)
 {
-    sBeaconMetricsQuery beacon_params = {};
-
-    beacon_params.mid           = mid;
-    beacon_params.curr_chan_idx = 0;
-    beacon_params.iface_name    = iface_name;
-
+    BeaconQuery query;
+    query.mid    = mid;
     auto db      = AgentDB::get();
-    auto &params = beacon_params.params;
+    auto &params = query.params;
 
     params.bssid                  = beacon_metrics_query.bssid();
     params.channel                = beacon_metrics_query.channel_number();
@@ -422,69 +491,46 @@ bool LinkMetricsCollectionTask::schedule_beacon_metrics_query(
             return false;
         }
 
-        /* The first index(0) is op_class, and the rest contains the channels */
-        auto op_class       = *std::get<1>(channel_report).ap_channel_report_list(0);
-        auto tmp_chan_count = std::get<1>(channel_report).ap_channel_report_list_length() - 1;
-
-        for (size_t j = 0; j < static_cast<size_t>(tmp_chan_count); j++) {
-            sBeaconMetricsQuery::sChanReport new_report = {};
-
-            new_report.op_class = op_class;
-            new_report.channel  = *std::get<1>(channel_report).ap_channel_report_list(j + 1);
-
-            beacon_params.chan_report_list.push_back(new_report);
+        auto &list = std::get<1>(channel_report);
+        if (list.ap_channel_report_list_length() < 2) {
+            return false;
+        }
+        const auto op_class = *list.ap_channel_report_list(0);
+        for (size_t j = 1; j < list.ap_channel_report_list_length(); ++j) {
+            query.channels.push_back({op_class, *list.ap_channel_report_list(j)});
         }
     }
 
     // USED IN TESTS: Explicitly send the query with the values from dev_send_1905
     if (db->device_conf.certification_mode) {
-        sBeaconMetricsQuery::sChanReport new_report = {};
-        new_report.op_class                         = params.op_class;
-        new_report.channel                          = params.channel;
-        beacon_params.chan_report_list.push_back(new_report);
+        query.channels.push_back({uint8_t(params.op_class), params.channel});
     }
-
-    auto request_out = message_com::create_vs_message<
-        beerocks_message::cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST>(m_cmdu_tx, mid);
-    if (request_out == nullptr) {
-        LOG(ERROR) << "Failed building cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST message!";
+    if (!query.timeout()) {
+        LOG(ERROR) << "Beacon collection timeout exceeds the AP Manager field";
         return false;
     }
 
-    request_out->sta_mac() = beacon_params.params.sta_mac;
-
-    /* Timeout to send the Beacon Metrics Response. */
-    if (ap_channel_reports_list_length != 0) {
-        request_out->timeout() =
-            (beacon_params.chan_report_list.size() *
-                 (MULTI_CHAN_MIN_BCN_REQ_DELAY + beacon_params.params.duration) +
-             MULTI_CHAN_MIN_BCN_RESP_TIMEOUT);
-    } else {
-        request_out->timeout() = MULTI_CHAN_MIN_BCN_RESP_TIMEOUT;
+    const auto sta   = params.sta_mac;
+    const auto since = radio.associated_clients.at(sta).association_time;
+    auto it          = m_beacon_queries.find(sta);
+    if (it != m_beacon_queries.end()) {
+        auto &queue = it->second;
+        if (queue.current(db->controller_info.bridge_mac, radio.front.iface_name, since)) {
+            return queue.enqueue(std::move(query)) != BeaconQueryQueue::Admission::Full;
+        }
+        stop_beacon_timer(queue);
+        m_beacon_queries.erase(it);
     }
 
-    /* Inform the AP Manager to catch the beacon metrics responses */
-    auto ap_manager_fd = m_btl_ctx.get_ap_manager_fd(beacon_params.iface_name);
-    m_btl_ctx.send_cmdu(ap_manager_fd, m_cmdu_tx);
-
-    /* Delay between consecutive beacon metrics queries. */
-    std::chrono::milliseconds timer_interval(MULTI_CHAN_MIN_BCN_REQ_DELAY +
-                                             beacon_params.params.duration);
-
-    /* Create a timer to send consecutive beacon metrics queries. */
-    beacon_params.req_timer = m_timer_manager->add_timer(
-        tlvf::mac_to_string(beacon_params.params.sta_mac) + " - Beacon Metrics Query",
-        std::chrono::milliseconds(100), timer_interval, [&](int fd, beerocks::EventLoop &loop) {
-            beacon_metrics_query_cb(fd);
-            return true;
-        });
-    if (beacon_params.req_timer == beerocks::net::FileDescriptor::invalid_descriptor) {
-        LOG(ERROR) << "Failed to create the beacon metrics query timer";
+    auto &queue            = m_beacon_queries[sta];
+    queue.controller       = db->controller_info.bridge_mac;
+    queue.association_time = since;
+    queue.iface_name       = radio.front.iface_name;
+    queue.active           = std::move(query);
+    if (!start_beacon_query(queue)) {
+        m_beacon_queries.erase(sta);
         return false;
     }
-
-    m_beacon_metrics_query.push_back(beacon_params);
-
     return true;
 }
 
@@ -513,7 +559,11 @@ void LinkMetricsCollectionTask::handle_beacon_metrics_query(ieee1905_1::CmduMess
         return;
     }
 
-    auto db    = AgentDB::get();
+    auto db = AgentDB::get();
+    if (src_mac != db->controller_info.bridge_mac || src_mac == net::network_utils::ZERO_MAC) {
+        LOG(WARNING) << "Ignoring beacon query from non-controller " << src_mac;
+        return;
+    }
     auto radio = db->get_radio_by_mac(requested_sta_mac, AgentDB::eMacType::CLIENT);
     if (!radio) {
         LOG(DEBUG) << "STA with MAC [" << requested_sta_mac
@@ -551,23 +601,15 @@ void LinkMetricsCollectionTask::handle_beacon_metrics_query(ieee1905_1::CmduMess
     LOG(DEBUG) << "Found the radio that has the sation. radio: " << radio->front.iface_mac
                << "; station: " << requested_sta_mac;
 
-    auto it = std::find_if(m_beacon_metrics_query.begin(), m_beacon_metrics_query.end(),
-                           [&requested_sta_mac](const sBeaconMetricsQuery &query) {
-                               return query.params.sta_mac == requested_sta_mac;
-                           });
-    if (it != m_beacon_metrics_query.end()) {
-        LOG(WARNING) << "Ignored, there is already an ongoing beacon metrics query for "
-                     << requested_sta_mac;
-        return;
-    }
-
+    // ACK every valid query, including retries, independently of collection.
     LOG(DEBUG) << "BEACON METRICS QUERY: sending ACK message to the originator mid: " << std::hex
                << mid; // USED IN TESTS
 
     m_btl_ctx.send_cmdu_to_controller({}, m_cmdu_tx);
 
-    if (!schedule_beacon_metrics_query(*tlvBeaconMetricsQuery, mid, radio->front.iface_name)) {
-        LOG(ERROR) << "Failed to schedule Beacon Metrics Query for " << requested_sta_mac;
+    if (!schedule_beacon_metrics_query(*tlvBeaconMetricsQuery, mid, *radio)) {
+        LOG(WARNING) << "Failed to schedule Beacon Metrics Query for " << requested_sta_mac;
+        send_empty_beacon_response(requested_sta_mac);
         return;
     }
 }
@@ -2081,7 +2123,15 @@ void LinkMetricsCollectionTask::handle_metric_reporting_policy_updated_event(voi
 void LinkMetricsCollectionTask::handle_event(uint8_t event_enum_value, const void *event_obj)
 {
     switch (eEvent(event_enum_value)) {
+    case RESET_BEACON_QUERIES:
     case RESET_QUERIES: {
+        for (auto &entry : m_beacon_queries) {
+            stop_beacon_timer(entry.second);
+        }
+        m_beacon_queries.clear();
+        if (event_enum_value == RESET_BEACON_QUERIES) {
+            break;
+        }
         LOG(DEBUG) << "Received RESET_QUERIES event.";
 
         if (m_ap_metrics_reporting_info.report_timer !=

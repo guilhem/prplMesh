@@ -12,7 +12,6 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
-#include "gate/1905_beacon_query_to_vs.h"
 #include "gate/vs_beacon_response_to_1905.h"
 #include "tasks/ap_autoconfiguration_task.h"
 #include "tasks/capability_reporting_task.h"
@@ -72,7 +71,6 @@
 #include <tlvf/wfa_map/tlvTransmitPowerLimit.h>
 #include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsResponse.h>
 
-#include "gate/1905_beacon_query_to_vs.h"
 #include "gate/vs_beacon_response_to_1905.h"
 
 // BPL Error Codes
@@ -439,6 +437,8 @@ void slave_thread::agent_reset()
         return;
     }
 
+    m_task_pool.send_event(eTaskType::LINK_METRICS_COLLECTION,
+                           LinkMetricsCollectionTask::eEvent::RESET_BEACON_QUERIES);
     m_agent_resets_counter++;
     LOG(DEBUG) << "agent_reset() #" << m_agent_resets_counter;
 
@@ -1212,6 +1212,8 @@ bool slave_thread::handle_cmdu_ap_manager_ieee1905_1_message(const std::string &
 {
     auto cmdu_message_type = cmdu_rx.getMessageType();
     switch (cmdu_message_type) {
+    case ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE:
+        return m_task_pool.handle_cmdu(cmdu_rx, 0, {}, {}, fd);
     // Forward unhandled messages to the backhaul manager (probably headed to the controller)
     default:
         const auto mid = cmdu_rx.getMessageId();
@@ -6685,33 +6687,12 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
 
 bool slave_thread::handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    auto mid = cmdu_rx.getMessageId();
-    LOG(DEBUG) << "Received BEACON_METRICS_QUERY_MESSAGE, mid=" << std::hex << int(mid);
-
-    // create vs message
-    auto request_out =
-        message_com::create_vs_message<beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST>(
-            cmdu_tx, mid);
-    if (request_out == nullptr) {
-        LOG(ERROR) << "Failed building ACTION_MONITOR_CLIENT_BEACON_11K_REQUEST message!";
+    // Forwarded local queries share the same per-station queue as broker requests.
+    if (!m_backhaul_manager_client || fd != m_backhaul_manager_client->get_fd()) {
         return false;
     }
-
-    if (!gate::load(request_out, cmdu_rx)) {
-        LOG(ERROR) << "failed translating 1905 message to vs message";
-        return false;
-    }
-
-    auto db    = AgentDB::get();
-    auto radio = db->get_radio_by_mac(request_out->params().sta_mac, AgentDB::eMacType::CLIENT);
-    if (!radio) {
-        LOG(ERROR) << "Radio with connected sta_mac " << request_out->params().sta_mac
-                   << " as requested on beacon metrics query, not found ";
-        return false;
-    }
-
-    send_cmdu(m_radio_managers[radio->front.iface_name].monitor_fd, cmdu_tx);
-    return true;
+    auto db = AgentDB::get();
+    return m_task_pool.handle_cmdu(cmdu_rx, 0, {}, db->controller_info.bridge_mac, fd);
 }
 
 bool slave_thread::handle_unassoc_sta_link_metric_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)

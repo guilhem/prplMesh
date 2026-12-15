@@ -2524,7 +2524,10 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
         std::chrono::milliseconds timer_interval(msg->timeout());
         sBeaconMetricsResponse beacon_metrics_response = {};
 
+        // Replace an orphaned collection after a reset or delayed timeout.
+        cancel_beacon_response(msg->sta_mac());
         beacon_metrics_response.sta_mac = msg->sta_mac();
+        beacon_metrics_response.collection_id = beerocks_header->id();
 
         /* Set a timer to send the stored beacon reports for target STA */
         beacon_metrics_response.resp_timer = m_timer_manager->add_timer(
@@ -2601,6 +2604,18 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
     }
 }
 
+void ApManager::cancel_beacon_response(const sMacAddr &sta_mac)
+{
+    auto it = std::find_if(m_beacon_metrics_response.begin(), m_beacon_metrics_response.end(),
+                           [&](const sBeaconMetricsResponse &response) {
+                               return response.sta_mac == sta_mac;
+                           });
+    if (it != m_beacon_metrics_response.end()) {
+        m_timer_manager->remove_timer(it->resp_timer);
+        m_beacon_metrics_response.erase(it);
+    }
+}
+
 void ApManager::beacon_metrics_response_cb(int fd)
 {
     auto it = std::find_if(
@@ -2624,7 +2639,8 @@ void ApManager::beacon_metrics_response_cb(int fd)
         const auto report_size = wfa_map::cMeasurementReportElement::get_initial_size();
         const auto max_size = tlvf::MAX_TLV_SIZE - ieee1905_1::tlvEndOfMessage::get_initial_size();
         do {
-            if (!cmdu_tx.create(0, ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE)) {
+            if (!cmdu_tx.create(response.collection_id,
+                                ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE)) {
                 LOG(ERROR) << "cmdu creation of type BEACON_METRICS_RESPONSE_MESSAGE failed!";
                 return false;
             }
@@ -2828,6 +2844,7 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
         auto msg = static_cast<bwl::sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION *>(data);
         std::string client_mac = tlvf::mac_to_string(msg->params.mac);
 
+        cancel_beacon_response(msg->params.mac);
         LOG(INFO) << "STA_Connected mac = " << client_mac << " BSSID = " << msg->params.bssid;
 
         auto notification = message_com::create_vs_message<
@@ -2918,6 +2935,7 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
 
         auto msg = static_cast<bwl::sACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION *>(data);
         std::string mac = tlvf::mac_to_string(msg->params.mac);
+        cancel_beacon_response(msg->params.mac);
         LOG(INFO) << "STA_Disconnected client " << mac;
 
         auto it = std::find_if(
