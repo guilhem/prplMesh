@@ -2769,13 +2769,12 @@ bool db::set_radio_supported_channels(const sMacAddr &mac, beerocks::WifiChannel
         LOG(WARNING) << __FUNCTION__ << " - radio " << mac << " does not exist!";
         return false;
     }
-    std::vector<beerocks::WifiChannel> supported_channels_(channels, channels + length);
-    radio->supported_channels = supported_channels_;
-
-    if (radio->supported_channels.size() == 0) {
+    if (!channels || length <= 0) {
+        radio->supported_channels.clear();
         LOG(ERROR) << "No supported channels";
         return false;
     }
+    radio->supported_channels.assign(channels, channels + length);
 
     switch (radio->supported_channels[0].get_freq_type()) {
     case eFreqType::FREQ_24G:
@@ -2906,7 +2905,7 @@ bool db::add_hostap_supported_operating_class(const sMacAddr &radio_mac, uint8_t
     dm_add_ap_operating_classes(tlvf::mac_to_string(radio_mac), tx_power, operating_class,
                                 non_operable_channels);
 
-    set_radio_supported_channels(radio_mac, &supported_channels[0], supported_channels.size());
+    set_radio_supported_channels(radio_mac, supported_channels.data(), supported_channels.size());
     // dump new supported channels state
     // LOG(DEBUG) << "New supported channels for hostap" << radio_mac << " operating class "
     //            << int(operating_class) << std::endl
