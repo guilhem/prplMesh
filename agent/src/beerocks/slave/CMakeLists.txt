@@ -15,7 +15,6 @@ file(GLOB beerocks_agent_sources
     ${MODULE_PATH}/tasks/*.c*
     ${MODULE_PATH}/traffic_separation/*.c*
     ${MODULE_PATH}/gate/*.c*
-    ${MODULE_PATH}/nbapi/*.c*
     ${MODULE_PATH}/*.c*
 )
 
@@ -48,6 +47,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-Wl,-z,defs")
 target_link_libraries(${PROJECT_NAME} rt dl bcl btl tlvf elpp btlvf bwl bpl nbapi multi_vendor ${LIBS})
 
 if (ENABLE_NBAPI)
+    target_sources(${PROJECT_NAME} PRIVATE ${MODULE_PATH}/nbapi/on_action.cpp)
     # Include AMBIORIX in the build
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DENABLE_NBAPI ${UBUS_SOCK}")
     find_package(amxc REQUIRED)
