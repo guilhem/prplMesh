@@ -1169,7 +1169,7 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
     case ieee1905_1::eMessageType::CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE:
         return handle_client_association_request(cmdu_rx);
     case ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE:
-        return handle_client_steering_request(cmdu_rx);
+        return handle_client_steering_request(cmdu_rx, src_mac);
     default: {
         m_task_pool.handle_cmdu(cmdu_rx, iface_index, dst_mac, src_mac,
                                 beerocks::net::FileDescriptor::invalid_descriptor);
@@ -1631,7 +1631,7 @@ bool slave_thread::handle_cmdu_control_message(int fd,
 
         // A vendor request would bypass the standard per-station queue.
         const auto trial = VoluntarySteeringConfig::from_environment();
-        if (trial.sta != network_utils::ZERO_MAC && trial.sta == request_in->params().sta_mac) {
+        if (trial.enrolled(request_in->params().sta_mac)) {
             LOG(INFO) << "Ignoring competing vendor measurement for " << trial.sta;
             return true;
         }
@@ -6538,7 +6538,8 @@ void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv,
     }
 }
 
-bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx)
+bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
+                                                   const sMacAddr &src_mac)
 {
     const auto mid = cmdu_rx.getMessageId();
 
@@ -6689,6 +6690,11 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
         return true;
     } else {
 
+        // A stale controller must not trigger a move or consume the cooldown.
+        if (src_mac == network_utils::ZERO_MAC ||
+            src_mac != AgentDB::get()->controller_info.bridge_mac) {
+            return false;
+        }
         // Acknowledge even if the local policy declines the opportunity.
         if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
             !send_cmdu_to_controller({}, cmdu_tx)) {
