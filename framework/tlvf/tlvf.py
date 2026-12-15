@@ -2442,7 +2442,10 @@ class TlvF:
                         self.abort("Error in include_yaml_path, include line: %s" % path)
                 else:
                     for (dirpath, dirnames, filenames) in os.walk(path):
-                        for fname in filenames:
+                        # Keep explicit include order, but make directory expansion
+                        # stable for consumers that link sources in --print-outputs order.
+                        dirnames.sort()
+                        for fname in sorted(filenames):
                             file_path = os.path.join(dirpath, fname)
                             if file_path.endswith(".yaml") and os.path.isfile(file_path):
                                 self.yaml_file_list.append(os.path.abspath(file_path))
