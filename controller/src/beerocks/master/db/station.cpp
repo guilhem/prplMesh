@@ -143,6 +143,7 @@ void Station::clear_cross_rssi()
 {
     m_cross_rx_rssi.clear();
     m_beacon_measurements.clear();
+    m_latest_6ghz_beacon.reset();
 }
 
 void Station::set_bSta(bool bSta) { m_is_bSta = bSta; }

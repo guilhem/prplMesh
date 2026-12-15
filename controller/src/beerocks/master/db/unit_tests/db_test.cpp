@@ -500,6 +500,21 @@ TEST_F(DbBeaconObservation, rejects_unsuccessful_or_incomplete_measurements)
     EXPECT_FALSE(observe());
 }
 
+TEST_F(DbBeaconObservation, same_bss_refresh_preserves_tsf_until_a_new_association)
+{
+    ASSERT_TRUE(observe());
+    m_db->set_station_bss(sta, sta->get_bss());
+    ASSERT_TRUE(sta->get_6ghz_beacon_since({}));
+    ASSERT_NO_FATAL_FAILURE(receive(1));
+    EXPECT_EQ(255U, observe()->start_tsf);
+
+    // A join notification resets measurements even if the previous disconnect was missed.
+    sta->clear_cross_rssi();
+    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+    ASSERT_TRUE(observe());
+    EXPECT_EQ(1U, sta->get_6ghz_beacon_since({})->start_tsf);
+}
+
 TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_observation)
 {
     auto seen = observe();
