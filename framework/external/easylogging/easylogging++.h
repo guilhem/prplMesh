@@ -281,7 +281,7 @@ ELPP_INTERNAL_DEBUGGING_OUT_INFO << ELPP_INTERNAL_DEBUGGING_MSG(internalInfoStre
 #  define ELPP_THREADING_ENABLED 0
 #endif  // defined(ELPP_THREAD_SAFE) || ELPP_ASYNC_LOGGING
 // Function macro ELPP_FUNC
-#undef ELPP_FUNC
+#ifndef ELPP_FUNC
 #if ELPP_COMPILER_MSVC  // Visual C++
 #  define ELPP_FUNC __FUNCSIG__
 #elif ELPP_COMPILER_GCC  // GCC
@@ -297,6 +297,7 @@ ELPP_INTERNAL_DEBUGGING_OUT_INFO << ELPP_INTERNAL_DEBUGGING_MSG(internalInfoStre
 #    define ELPP_FUNC ""
 #  endif  // defined(__func__)
 #endif  // defined(_MSC_VER)
+#endif  // ELPP_FUNC
 #undef ELPP_VARIADIC_TEMPLATES_SUPPORTED
 // Keep following line commented until features are fixed
 #define ELPP_VARIADIC_TEMPLATES_SUPPORTED \

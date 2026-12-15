@@ -12,11 +12,8 @@ message("${BoldWhite}Preparing ${BoldGreen}${PROJECT_NAME}${BoldWhite} for the $
 # Set the base path for the current module
 set(MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
 
-# New Vendor has to set the path of their cpp file like example.
-# Note: Add the path of utils files first.
-list(APPEND multi_vendor_sources ${MODULE_PATH}/multi_vendor.cpp)
-list(APPEND multi_vendor_sources ${MODULE_PATH}/example/src/tlvf_vendor_example_utils.cpp)
-list(APPEND multi_vendor_sources ${MODULE_PATH}/example/src/multi_vendor_example.cpp)
+# An empty registry is valid. Only register handlers backed by a real platform.
+set(multi_vendor_sources ${MODULE_PATH}/multi_vendor.cpp)
 
 if (USE_PRPLMESH_WHM)
     list(APPEND BWL_LIBS wbapi)
@@ -24,9 +21,6 @@ if (USE_PRPLMESH_WHM)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DUSE_PRPLMESH_WHM")
     list(APPEND multi_vendor_sources ${MODULE_PATH}/airties/src/multi_vendor_airties.cpp)
     list(APPEND multi_vendor_sources ${MODULE_PATH}/airties/src/tlvf_airties_utils.cpp)
-else ()
-    list(APPEND multi_vendor_sources ${MODULE_PATH}/dummy/multi_vendor_airties_dummy.cpp)
-    list(APPEND multi_vendor_sources ${MODULE_PATH}/dummy/tlvf_airties_utils_dummy.cpp)
 endif()
 
 # Build the library
@@ -38,10 +32,8 @@ set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-Wl,-z,defs")
 target_link_libraries(${PROJECT_NAME} PRIVATE ${MULTI_VENDOR_LIBS} bcl bwl bpl btlvf tlvf nbapi mapfcommon)
 
 # Install
-# New Vendor has to add the path of header files like example.
 target_include_directories(${PROJECT_NAME}
     PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/example/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/airties/include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/src/beerocks/slave/>
