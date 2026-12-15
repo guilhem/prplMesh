@@ -44,7 +44,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=4
+revision=5
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -68,12 +68,12 @@ unpack() {
 build() (
     cd "$work/$1"
     cp -a ../next/net/prplmesh package/
-    cp "$work/180-prplmesh.patch" package/prplmesh/patches/
+    cp "$work/180-prplmesh.patch" "$here/181-beacon-reports-6.2.0.patch" package/prplmesh/patches/
     # Use host PyYAML for the TLVF generator to avoid building a second Python.
     sed -i -e "s/^PKG_RELEASE:=1$/PKG_RELEASE:=$revision/" \
         -e '/^PKG_BUILD_DEPENDS:=python3\/host python-yaml\/host$/d' \
         -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
-        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DBUILD_AGENT=ON/' \
+        -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DBUILD_AGENT=ON/' \
         -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
     echo "src-link base $work/base/package" >feeds.conf
     ./scripts/feeds update base
@@ -147,12 +147,19 @@ if [[ -n $source_feed ]]; then
                '*/staging_dir/host/bin/*apk*' '*/staging_dir/host/bin/*fake*'
                '*/staging_dir/host/lib/*.so*')
 else
-    # Backport just the fork's Release flags and radio detection changes to 6.2.0.
+    # Pin only the production files used by the stock 6.2.0 build. Patch 181
+    # connects the same decoder to the older, flat beacon report queue.
     # OpenWrt patch 150 already adds <sstream> to the nl80211 implementation.
     git -C "$here/../.." diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
         --no-color --unified=3 -I'^#include <sstream>$' \
-        fbe3ca312d554524ff2cd80c59fc7e5a327da811 c778e882326f3bdd3baa78c41e3c6321e544e9ae \
-        -- CMakeLists.txt common/beerocks/bwl/nl80211/ap_wlan_hal_nl80211.cpp \
+        fbe3ca312d554524ff2cd80c59fc7e5a327da811 7a7b2e1cc5dd2c256acda5f2908b9c94b414ac1f \
+        -- CMakeLists.txt \
+        common/beerocks/bwl/nl80211/ap_wlan_hal_nl80211.cpp \
+        common/beerocks/bcl/source/son/son_wireless_utils.cpp \
+        agent/src/beerocks/fronthaul_manager/ap_manager/beacon_report.cpp \
+        agent/src/beerocks/fronthaul_manager/ap_manager/beacon_report.h \
+        agent/src/beerocks/slave/tasks/channel_scan_task.cpp \
+        agent/src/beerocks/slave/tasks/channel_scan_task.h \
         >"$work/180-prplmesh.patch" || { echo "Use a full Git checkout with the backport commits." >&2; exit 1; }
 fi
 

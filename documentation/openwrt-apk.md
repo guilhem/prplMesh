@@ -149,16 +149,26 @@ updates and temporary files during upgrades.
 
 ## Build and radio behavior
 
-The script applies the OpenWrt package patches and backports changes to two
-source files from the Git range `fbe3ca312..c778e8823`. Keep both commits
-reachable when integrating the branch. To include subsequent changes, update
-the pinned range in the script and rebuild. Local edits are excluded.
+The r5 build applies the OpenWrt package patches and backports the files listed
+in the script from `fbe3ca312..7a7b2e1cc`. Keep both commits reachable. The
+[6.2.0 adapter](../tools/openwrt/181-beacon-reports-6.2.0.patch) connects the
+same beacon report decoder to the older response queue. When updating the
+source pins, check the file list and the adapter against the new base.
 
 * The OpenWrt recipe passes `-DPRPLMESH_RELEASE_OPTIMIZATION:STRING=` so the
   SDK's `-Os` takes effect for C and C++. Other Release builds retain the
   project's default `-O2`.
+* The stock APK build sets `CMAKE_VISIBILITY_INLINES_HIDDEN=ON` to reduce
+  dynamic symbol tables. This changes which weak C++ symbols the libraries
+  export. Upgrade all installed roles together. Third-party binaries that
+  rely on these internal symbols may need rebuilding.
 * For initial nl80211 detection, an explicit hostapd `band` takes precedence.
   Without it, `hw_mode=a` selects 6 GHz for a recognized 6 GHz operating class
   such as `op_class=133`. Missing or invalid classes fall back to 5 GHz.
   Modes `b` and `g` remain on 2.4 GHz. Automatic client steering from 5 to
   6 GHz requires separate controller support.
+* Channel lookups avoid temporary sets. Scan reports keep a single snapshot
+  of the neighbors and stop cleanly if the radio disappears.
+* The agent checks each 802.11k beacon report before reading it. A truncated
+  frame contributes no measurements. An empty result can share a frame with
+  valid measurements.
