@@ -1874,7 +1874,7 @@ eVapType wireless_utils::string_to_vap_type(const std::string &type)
 
 bool wireless_utils::is_channel_in_operating_class(uint8_t operating_class, uint8_t channel)
 {
-    auto channel_set = operating_class_to_channel_set(operating_class);
+    const auto &channel_set = operating_class_to_channel_set(operating_class);
 
     return (channel_set.find(channel) != channel_set.end());
 }
