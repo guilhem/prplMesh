@@ -4,7 +4,38 @@ set -euo pipefail
 umask 022
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 here=$(dirname "$(realpath "$0")")
-[[ $# == 1 || $# == 3 ]] || { echo "Usage: build-apk.sh NEW_OUTPUT_DIRECTORY [SOURCE_FEED TRUSTED_PUBLIC_KEY]" >&2; exit 1; }
+usage() {
+    echo "Usage: build-apk.sh OUTPUT [SOURCE_FEED TRUSTED_PUBLIC_KEY]
+       build-apk.sh --compile {mipsel_24kc|aarch64_generic} OUTPUT
+       build-apk.sh --from-build INPUT OUTPUT" >&2
+    exit 1
+}
+
+compile_only=
+source_feed=
+trusted_key=
+case ${1-} in
+    --compile)
+        [[ $# == 3 && ($2 == mipsel_24kc || $2 == aarch64_generic) ]] || usage
+        compile_only=$2
+        unset APK_SIGNING_KEY
+        shift 2
+        ;;
+    --from-build)
+        # Unsigned compiler outputs are trusted only within the same CI run.
+        [[ $# == 3 ]] || usage
+        source_feed=$(realpath -e -- "$2")
+        shift 2
+        ;;
+    -*) usage ;;
+    *)
+        [[ $# == 1 || $# == 3 ]] || usage
+        if [[ $# == 3 ]]; then
+            source_feed=$(realpath -e -- "$2")
+            trusted_key=$(realpath -e -- "$3")
+        fi
+        ;;
+esac
 [[ ! -e $1 && ! -L $1 ]] || { echo "Output already exists: $1" >&2; exit 1; }
 out=$(realpath -m -- "$1")
 python3 -c 'import yaml'
@@ -13,7 +44,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=3
+revision=4
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -63,11 +94,9 @@ sign_and_test() (
     mkdir -p "$work/feed/$release/$arch"
     cd "$work/feed/$release/$arch"
     full=prplmesh-$version.apk
-    if [[ -n $source_feed ]]; then
-        cp "$source_feed/$release/$arch/$full" .
+    cp "$source_feed/$release/$arch/$full" .
+    if [[ -n $trusted_key ]]; then
         "$apk" --keys-dir "$work/source-keys" --no-network --logfile=no verify "$full"
-    else
-        cp "$work/$arch/bin/packages/$arch/base/$full" .
     fi
     # adbsign requires --allow-untrusted for locally generated unsigned files.
     "$apk" "${local_opts[@]}" adbsign --allow-untrusted --reset-signatures --sign-key "$key" "$full"
@@ -103,12 +132,16 @@ sign_and_test() (
     done
 )
 
-source_feed=
 sdk_files=()
-if [[ $# == 3 ]]; then
-    source_feed=$(realpath -e -- "$2")
+if [[ -n $trusted_key ]]; then
     mkdir "$work/source-keys"
-    cp -- "$3" "$work/source-keys/prplmesh.pem"
+    cp -- "$trusted_key" "$work/source-keys/prplmesh.pem"
+fi
+if [[ -n $source_feed ]]; then
+    for arch in mipsel_24kc aarch64_generic; do
+        file=$source_feed/$release/$arch/prplmesh-$version.apk
+        [[ -f $file && ! -L $file ]] || { echo "Expected package: $file" >&2; exit 1; }
+    done
     # Repacking only needs apk, fakeroot, their wrappers and host libraries.
     sdk_files=(--wildcards --exclude='libclang*' --exclude='libLLVM*'
                '*/staging_dir/host/bin/*apk*' '*/staging_dir/host/bin/*fake*'
@@ -123,22 +156,36 @@ else
         >"$work/180-prplmesh.patch" || { echo "Use a full Git checkout with the backport commits." >&2; exit 1; }
 fi
 
-unpack https://sources.openwrt.org/openwrt-keyring-2025.12.10~f0670054.tar.zst \
-    a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b keyring
 targets=https://downloads.openwrt.org/releases/$release/targets
-unpack "$targets/ramips/mt7621/openwrt-sdk-$release-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
-    e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0 mipsel_24kc "${sdk_files[@]}"
-if [[ -z $source_feed ]]; then
+if [[ $compile_only != aarch64_generic ]]; then
+    unpack "$targets/ramips/mt7621/openwrt-sdk-$release-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
+        e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0 mipsel_24kc "${sdk_files[@]}"
+fi
+if [[ -z $source_feed && $compile_only != mipsel_24kc ]]; then
     unpack "$targets/rockchip/armv8/openwrt-sdk-$release-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
         2a45cbfa7e6cce588d006039205afba03bd242e90d2df4dc442920716a642ce0 aarch64_generic
+fi
+if [[ -z $source_feed ]]; then
     unpack https://codeload.github.com/openwrt/openwrt/tar.gz/64900e756efa667774214f9c6b17c113222e01f7 \
         c80b17d67a75b3a647d82187329bfdbf83b237f895d45b2beae3aad8a73f813a base
     unpack https://codeload.github.com/openwrt/packages/tar.gz/38964b237e86f50b710b6784c883f0235d6435dd \
         013e93f67315023276bea3ae505577f81748bf51a2ab08def8d3ea3f42bf6cba next
-    build mipsel_24kc
-    build aarch64_generic
+    source_feed=$work/built
+    for arch in mipsel_24kc aarch64_generic; do
+        [[ -z $compile_only || $arch == "$compile_only" ]] || continue
+        build "$arch"
+        mkdir -p "$source_feed/$release/$arch"
+        mv "$work/$arch/bin/packages/$arch/base/prplmesh-$version.apk" "$source_feed/$release/$arch/"
+    done
+    if [[ -n $compile_only ]]; then
+        mkdir "$out"
+        cp -r "$source_feed/." "$out/"
+        exit 0
+    fi
 fi
 
+unpack https://sources.openwrt.org/openwrt-keyring-2025.12.10~f0670054.tar.zst \
+    a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b keyring
 mkdir "$work/public"
 if [[ -z $key ]]; then
     echo 'Using an ephemeral signing key for this test build.' >&2

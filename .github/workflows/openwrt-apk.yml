@@ -1,0 +1,141 @@
+name: OpenWrt APKs
+
+on:
+  pull_request:
+    branches: [gitlab-master]
+    paths:
+      - .github/workflows/openwrt-apk.yml
+      - tools/openwrt/**
+  push:
+    branches: [gitlab-master]
+    paths:
+      - .github/workflows/openwrt-apk.yml
+      - tools/openwrt/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compile:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/gitlab-master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [mipsel_24kc, aarch64_generic]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The OpenWrt backport is generated from two commits in the fork.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential bison flex gawk gettext \
+            libncurses-dev libssl-dev python3-setuptools python3-yaml rsync unzip zlib1g-dev zstd
+      - name: Build ${{ matrix.arch }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: JOBS=$(nproc) ./tools/openwrt/build-apk.sh --compile "${{ matrix.arch }}" "$RUNNER_TEMP/output"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.arch }}
+          path: ${{ runner.temp }}/output
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  assemble:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/input
+      - name: Install packaging prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-yaml zstd
+      - name: Check both feeds with a disposable signing key
+        if: github.event_name == 'pull_request'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./tools/openwrt/build-apk.sh --from-build "$RUNNER_TEMP/input" "$RUNNER_TEMP/feed"
+      - name: Sign and test both feeds
+        if: &release >-
+          github.repository == 'guilhem/prplMesh' &&
+          github.ref == 'refs/heads/gitlab-master' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          TMPDIR: ${{ runner.temp }}
+          APK_SIGNING_KEY_PEM: ${{ secrets.APK_SIGNING_KEY_PEM }}
+        run: |
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "${APK_SIGNING_KEY_PEM:?Missing APK signing key}" > "$key"
+          unset APK_SIGNING_KEY_PEM
+          fingerprint=$(openssl pkey -in "$key" -passin pass: -pubout | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = 8d354637e8d96685d190fb80130c22f4f0c7241856b504e4e5d93f73ba5d6565
+          APK_SIGNING_KEY="$key" ./tools/openwrt/build-apk.sh --from-build "$RUNNER_TEMP/input" "$RUNNER_TEMP/feed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: *release
+        with:
+          name: signed-feed
+          path: ${{ runner.temp }}/feed
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: assemble
+    if: *release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: openwrt-apk-publication
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-feed
+          path: ${{ runner.temp }}/feed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: apk
+          path: published
+      - name: Publish both architectures in one commit
+        run: |
+          git fetch --depth=1 --no-tags origin refs/heads/gitlab-master
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- tools/openwrt .github/workflows/openwrt-apk.yml; then
+            echo "Skipping a superseded build."
+            exit 0
+          fi
+          ./tools/openwrt/stage-feed.py "$RUNNER_TEMP/feed" published "$GITHUB_SHA"
+          cd published
+          git add --all
+          if git diff --cached --quiet; then
+            echo "This revision is already published."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish OpenWrt APKs from $GITHUB_SHA"
+          git push origin HEAD:refs/heads/apk

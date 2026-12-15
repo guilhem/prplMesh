@@ -2,7 +2,7 @@
 
 For an access point managed by a separate controller, install only `prplmesh-agent`.
 The [signed APK repository](https://github.com/guilhem/prplMesh/tree/apk)
-provides prplMesh `6.2.0-r3` for stock OpenWrt 25.12.6 on both targets below.
+provides prplMesh 6.2.0 for stock OpenWrt 25.12.6 on both targets below.
 
 | Device | Target | Package architecture |
 | --- | --- | --- |
@@ -76,9 +76,9 @@ The default test key is temporary. For repeatable signing, set `APK_SIGNING_KEY`
 to the path of a private P-256 PEM key you own with mode `0600`. Keep it outside
 the repository and feed.
 
-To split existing signed `prplmesh-6.2.0-r3.apk` files for both targets, pass the
-source feed root and its independently trusted public key. For example, to reuse
-the test feed you just built locally, run
+To split existing signed packages for both targets, use the exact revision in
+the build script. Pass the feed root and its independently trusted public key.
+For example, to reuse the test feed you just built locally, run
 
 ```sh
 ./tools/openwrt/build-apk.sh "$TMPDIR/repacked" \
@@ -92,13 +92,28 @@ or radio detection.
 
 ## Publish a feed update
 
-Increment `revision` in the build script when changing package contents. Build
-from source with the existing release key and verify the checksums and public
-key fingerprint. Copy the output directory contents to the root of the `apk`
-branch. Retain the license notices and any older APKs referenced by cached
-indexes. Update attributions if the sources change. Commit the new packages,
-indexes and checksums together. Test both architectures from the published
-URLs in isolated roots before upgrading devices.
+1. Update the source pins or recipe in [build-apk.sh](../tools/openwrt/build-apk.sh)
+   and increment `revision` for each release. Check the license notices if
+   the sources change. Changes elsewhere in the source tree only enter the
+   packages when included in the pinned backport.
+2. Open a pull request against `gitlab-master`. The [workflow](../.github/workflows/openwrt-apk.yml)
+   builds both architectures in parallel and tests the combined feed with a
+   temporary key. Check both builds and the isolated installations before merging.
+3. Merging a change to `tools/openwrt/` or the workflow starts the release run.
+   To retry manually, select **Run workflow** on
+   [GitHub Actions](https://github.com/guilhem/prplMesh/actions/workflows/openwrt-apk.yml)
+   and choose `gitlab-master`.
+
+The signing job reads the repository secret `APK_SIGNING_KEY_PEM` as a PEM
+private key and passes a temporary file path to the build script. The public
+key must match the fingerprint above. A separate job publishes both indexes,
+all eight packages and the checksums together on the `apk` branch. Older APKs
+remain available to clients with cached indexes. Running the same revision
+again leaves the published files intact.
+
+After publication, check the [feed commit](https://github.com/guilhem/prplMesh/commits/apk/)
+and run `apk update` and `apk policy prplmesh-agent` on a test system for
+each architecture. Verify the expected revision before upgrading devices.
 
 ## Choose the packages
 
