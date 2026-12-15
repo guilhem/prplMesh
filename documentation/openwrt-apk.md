@@ -1,17 +1,60 @@
-# Build a smaller prplMesh agent for OpenWrt
+# Install a smaller prplMesh agent on OpenWrt
 
 For an access point managed by a separate controller, install only `prplmesh-agent`.
-The [build script](../tools/openwrt/build-apk.sh) produces signed prplMesh
-`6.2.0-r3` feeds for OpenWrt 25.12.6 on both targets below.
+The [signed APK repository](https://github.com/guilhem/prplMesh/tree/apk)
+provides prplMesh `6.2.0-r3` for stock OpenWrt 25.12.6 on both targets below.
 
 | Device | Target | Package architecture |
 | --- | --- | --- |
 | Zyxel WSM20 | `ramips/mt7621` | `mipsel_24kc` |
 | NanoPi R5C | `rockchip/armv8` | `aarch64_generic` |
 
+## Install from GitHub
+
+Run as root on a fresh installation with the stock OpenWrt repositories enabled.
+Adding a key to `/etc/apk/keys` grants it system-wide trust. Confirm the SHA-256
+fingerprint below through an independent trusted channel before running this
+block. A checksum downloaded alongside the key cannot establish trust.
+
+```sh
+(
+    set -e
+    . /etc/openwrt_release
+    case "$DISTRIB_RELEASE/$DISTRIB_ARCH" in
+        25.12.6/mipsel_24kc|25.12.6/aarch64_generic) ;;
+        *) echo "Unsupported OpenWrt release or architecture" >&2; exit 1 ;;
+    esac
+    base=https://raw.githubusercontent.com/guilhem/prplMesh/apk
+    pin=8d354637e8d96685d190fb80130c22f4f0c7241856b504e4e5d93f73ba5d6565
+    key=$(mktemp)
+    trap 'rm -f "$key"' EXIT
+    wget -O "$key" "$base/prplmesh.pem"
+    echo "$pin  $key" | sha256sum -c -
+    mkdir -p /etc/apk/keys /etc/apk/repositories.d
+    cp "$key" /etc/apk/keys/prplmesh.pem
+    echo "$base/$DISTRIB_RELEASE/$DISTRIB_ARCH/packages.adb" >/etc/apk/repositories.d/prplmesh.list
+    apk update
+    apk add --simulate prplmesh-agent
+)
+```
+
+Check the proposed packages and available space. If the preview succeeds, install
+the agent and confirm the last command prints `0` for a disabled service.
+
+```sh
+apk add prplmesh-agent
+uci get prplmesh.config.enabled
+```
+
+For updates, run `apk update` and `apk upgrade --simulate prplmesh-agent`.
+Include any installed `prplmesh-controller` and `prplmesh-cli` packages in the
+same command. Repeat without `--simulate` after reviewing the changes. Existing
+UCI settings may survive upgrades. Check the role before starting the service.
+
 ## Build and verify a test feed
 
-Use a full Git checkout on x86-64 Linux. Run as an ordinary user with the OpenWrt
+Run the [build script](../tools/openwrt/build-apk.sh) from a full Git checkout
+on x86-64 Linux. Run as an ordinary user with the OpenWrt
 SDK build prerequisites, Bash, Git with `git diff -I`, curl, GNU tar, zstd, OpenSSL and PyYAML for
 `/usr/bin/python3`. Both build modes download SDK tools and OpenWrt dependencies.
 Use a disk-backed temporary directory without spaces and a new output directory.
@@ -31,8 +74,7 @@ Set `JOBS` to change the default of three parallel build jobs.
 
 The default test key is temporary. For repeatable signing, set `APK_SIGNING_KEY`
 to the path of a private P-256 PEM key you own with mode `0600`. Keep it outside
-the repository and feed. Authenticate the public key independently before trusting
-it on a device. The checksum list alone cannot establish trust.
+the repository and feed.
 
 To split existing signed `prplmesh-6.2.0-r3.apk` files for both targets, pass the
 source feed root and its independently trusted public key. For example, to reuse
@@ -43,8 +85,20 @@ the test feed you just built locally, run
     "$TMPDIR/test-feed" "$TMPDIR/test-feed/prplmesh.pem"
 ```
 
-This mode verifies and re-signs the full packages. It preserves their compiled code.
-Use a source build to change optimization flags or radio detection.
+This mode downloads the same MIPS SDK archive but extracts only the host tools
+and libraries used for repacking. It verifies and re-signs the full packages,
+preserving their compiled code. Use a source build to change optimization flags
+or radio detection.
+
+## Publish a feed update
+
+Increment `revision` in the build script when changing package contents. Build
+from source with the existing release key and verify the checksums and public
+key fingerprint. Copy the output directory contents to the root of the `apk`
+branch. Retain the license notices and any older APKs referenced by cached
+indexes. Update attributions if the sources change. Commit the new packages,
+indexes and checksums together. Test both architectures from the published
+URLs in isolated roots before upgrading devices.
 
 ## Choose the packages
 
