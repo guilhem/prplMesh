@@ -2,7 +2,7 @@
 
 For an access point managed by a separate controller, install only `prplmesh-agent`.
 The [signed APK repository](https://github.com/guilhem/prplMesh/tree/apk)
-provides prplMesh 6.2.0 for stock OpenWrt 25.12.6 on both targets below.
+provides builds of the prplMesh fork for stock OpenWrt 25.12.6 on both targets below.
 
 | Device | Target | Package architecture |
 | --- | --- | --- |
@@ -51,11 +51,77 @@ Include any installed `prplmesh-controller` and `prplmesh-cli` packages in the
 same command. Repeat without `--simulate` after reviewing the changes. Existing
 UCI settings may survive upgrades. Check the role before starting the service.
 
+## Observe one possible 5 to 6 GHz move
+
+This experimental policy is **off by default**. It is for two separate mesh
+agents with a working controller. The controller may run on either node.
+Use the same release on all roles. Start with a test SSID and one non-MLO
+client that supports 6 GHz, active 802.11k measurements and 802.11v.
+
+* Verify the published BSSIDs, SSID, passphrase and fronthaul settings on
+  both radios. Give the controller explicit matching BSS profiles. Use AES
+  and SAE on 6 GHz. A mixed WPA2/SAE source is acceptable if the client
+  negotiated SAE. A WPA2-only session cannot receive a suggestion.
+* Keep radio statistics, client measurements and the controller's
+  `assoc_sta_traffic_stats_inclusion_policy` enabled. The source needs full
+  hostapd or wpad with RRM, BSS transition support, management frame
+  notifications and the `STA` control interface. The live station entry must
+  expose authorization, `AKMSuiteSelector` and `ext_capab`.
+* Both modes reserve one client for this policy and suppress competing
+  legacy steering and vendor beacon requests. Other stations retain their
+  usual policy. Observation sends measurement requests and can cause short
+  off-channel scans.
+
+On **both agents and the controller**, replace the example addresses below
+with the same client, source BSSID and target BSSID. Restarting prplMesh
+interrupts mesh management. Schedule this step on an isolated network.
+
+```sh
+uci set prplmesh.config.six_ghz_sta='02:00:00:00:00:01'
+uci set prplmesh.config.six_ghz_source='02:00:00:00:00:02'
+uci set prplmesh.config.six_ghz_target='02:00:00:00:00:03'
+uci set prplmesh.config.six_ghz_mode='observe'
+uci commit prplmesh
+/etc/init.d/prplmesh restart
+logread -f | grep 'voluntary 6 GHz'
+```
+
+Check the decision log on the controller. Every ten seconds it requests
+both AP loads and a 6 GHz beacon measurement. A candidate needs three
+consecutive favorable rounds. These initial thresholds need field validation.
+
+| Evidence | Requirement |
+| --- | --- |
+| Beacon | New report for this association and target within the round, at most 15 seconds old, RCPI at least 90 (−65 dBm) |
+| Airtime | 5 GHz utilization at least 128/255 and at least 51/255 higher than 6 GHz |
+| Missing statistics | A zero load on either radio invalidates the round, including an idle radio reporting zero |
+
+Only after checking `candidate=1` on a test network, change the mode to
+`suggest` on the source agent and controller. Use the same commit and restart
+commands. The target agent can remain in `observe` for radio statistics.
+A suggestion uses a Steering Opportunity. The source checks the actual
+station on the current VAP immediately before transmitting. Unsupported
+agents can ignore it. Missing traffic policy keeps the controller in
+observation mode.
+
+The request has no disassociation timer, imminent flag or temporary block.
+The client decides whether to roam. Check for `associated and traffic resumed`
+on the controller. An accept alone does not count. The client must join
+the chosen BSSID and its packet counters must advance within 30 seconds.
+Refusal, an unconfirmed outcome or a return to the source starts a five-minute
+cooldown. Policy state is in memory. Restarting the process clears that state.
+
+Set `six_ghz_mode` to `off`, commit and restart on every participating node
+to end the trial. Before a wider rollout, capture a request and response,
+confirm BTM flags, and compare packet loss and audio gaps at equal offered
+load. For primary channel 5 at 80 MHz, expect measurement class 131/channel 5
+and candidate class 133/center 7. A 2.4 GHz class 81/channel 5 must never qualify.
+
 ## Build and verify a test feed
 
 Run the [build script](../tools/openwrt/build-apk.sh) from a full Git checkout
 on x86-64 Linux. Run as an ordinary user with the OpenWrt
-SDK build prerequisites, Bash, Git with `git diff -I`, curl, GNU tar, zstd, OpenSSL and PyYAML for
+SDK build prerequisites, Bash, Git, curl, GNU tar, gzip, patch, zstd, OpenSSL and PyYAML for
 `/usr/bin/python3`. Both build modes download SDK tools and OpenWrt dependencies.
 Use a disk-backed temporary directory without spaces and a new output directory.
 From the repository root, run
@@ -92,13 +158,18 @@ or radio detection.
 
 ## Publish a feed update
 
-1. Update the source pins or recipe in [build-apk.sh](../tools/openwrt/build-apk.sh)
-   and increment `revision` for each release. Check the license notices if
-   the sources change. Changes elsewhere in the source tree only enter the
-   packages when included in the pinned backport.
+1. Write the full Git SHA of the reviewed source commit to
+   [source.commit](../tools/openwrt/source.commit) and increment `revision` in
+   [build-apk.sh](../tools/openwrt/build-apk.sh). Check the license notices and
+   the OpenWrt patch series against that snapshot. Keep the commit reachable.
+   Pin the previous signed `apk` commit in the workflow's baseline checkout.
 2. Open a pull request against `gitlab-master`. The [workflow](../.github/workflows/openwrt-apk.yml)
    builds both architectures in parallel and tests the combined feed with a
-   temporary key. Check both builds and the isolated installations before merging.
+   temporary key. The `upgrade` job uses QEMU and the target APK clients to
+   upgrade a complete installation, an agent alone and all three split roles.
+   It verifies local UCI edits, library resolution, version output and channel
+   lookups. Package scripts stay disabled. This job has no release key. Check
+   both builds and the emulator results before merging.
 3. Merging a change to `tools/openwrt/` or the workflow starts the release run.
    To retry manually, select **Run workflow** on
    [GitHub Actions](https://github.com/guilhem/prplMesh/actions/workflows/openwrt-apk.yml)
@@ -149,11 +220,13 @@ updates and temporary files during upgrades.
 
 ## Build and radio behavior
 
-The r5 build applies the OpenWrt package patches and backports the files listed
-in the script from `fbe3ca312..7a7b2e1cc`. Keep both commits reachable. The
-[6.2.0 adapter](../tools/openwrt/181-beacon-reports-6.2.0.patch) connects the
-same beacon report decoder to the older response queue. When updating the
-source pins, check the file list and the adapter against the new base.
+Starting with r6, the package version retains the OpenWrt recipe’s 6.2.0
+number for upgrades. The actual source is the **complete fork commit** linked
+in the published `NOTICES.txt`. The [source helper](../tools/openwrt/prepare-source.sh)
+archives that commit, sets the SDK checksum and removes the platform patch
+hunks already present in the fork. This includes the controller’s validated
+6 GHz beacon observations, per-station failure counters and deterministic TLVF
+file ordering. Local edits outside the pinned commit do not enter the archive.
 
 * The OpenWrt recipe passes `-DPRPLMESH_RELEASE_OPTIMIZATION:STRING=` so the
   SDK's `-Os` takes effect for C and C++. Other Release builds retain the
@@ -165,10 +238,15 @@ source pins, check the file list and the adapter against the new base.
 * For initial nl80211 detection, an explicit hostapd `band` takes precedence.
   Without it, `hw_mode=a` selects 6 GHz for a recognized 6 GHz operating class
   such as `op_class=133`. Missing or invalid classes fall back to 5 GHz.
-  Modes `b` and `g` remain on 2.4 GHz. Automatic client steering from 5 to
-  6 GHz requires separate controller support.
+  Modes `b` and `g` remain on 2.4 GHz. The opt-in policy above evaluates 6 GHz
+  from measured evidence separately from the legacy PHY estimates.
 * Channel lookups avoid temporary sets. Scan reports keep a single snapshot
   of the neighbors and stop cleanly if the radio disappears.
 * The agent checks each 802.11k beacon report before reading it. A truncated
   frame contributes no measurements. An empty result can share a frame with
   valid measurements.
+* The agent keeps one collection and one follow-up per station. Retries
+  receive an ACK without restarting the measurement. An association change
+  invalidates the collection. The local ID isolates delayed IPC responses.
+  With an unavailable radio dialog token, a late over-the-air response for
+  the same channel and BSSID in a later window can still be ambiguous.

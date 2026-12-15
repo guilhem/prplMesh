@@ -7,6 +7,7 @@
  */
 
 #include "ap_wlan_hal_nl80211.h"
+#include "steering.h"
 #include <bcl/beerocks_os_utils.h>
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
@@ -818,6 +819,17 @@ bool ap_wlan_hal_nl80211::sta_deauth(int8_t vap_id, const std::string &mac, uint
     return true;
 }
 
+bool ap_wlan_hal_nl80211::can_suggest_6ghz(int8_t vap_id, const sMacAddr &sta)
+{
+    parsed_obj_map_t reply;
+    if (!check_vap_id(vap_id) ||
+        !wpa_ctrl_send_msg("STA " + tlvf::mac_to_string(sta), reply,
+                           m_radio_info.available_vaps[vap_id].bss)) {
+        return false;
+    }
+    return supports_voluntary_btm(reply["flags"], reply["AKMSuiteSelector"], reply["ext_capab"]);
+}
+
 bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
 {
     LOG(TRACE) << __func__ << " vap_id: " << params.vap_id
@@ -838,7 +850,7 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
         "BSS_TM_REQ " +
         tlvf::mac_to_string(params.mac)
         // Transition management parameters
-        + " pref=" + "1" + " abridged=" + "1";
+        + " pref=1" + (params.abridged ? " abridged=1" : "");
 
     // Add only valid (positive) reason codes
     // Upper layers may set the reason value to a (-1) value to mark that the reason is not present

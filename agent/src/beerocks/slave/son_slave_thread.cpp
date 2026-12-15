@@ -12,8 +12,7 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
-#include "gate/1905_beacon_query_to_vs.h"
-#include "gate/vs_beacon_response_to_1905.h"
+#include "gate/steering_opportunity.h"
 #include "tasks/ap_autoconfiguration_task.h"
 #include "tasks/capability_reporting_task.h"
 #include "tasks/controller_connectivity_task.h"
@@ -72,7 +71,6 @@
 #include <tlvf/wfa_map/tlvTransmitPowerLimit.h>
 #include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsResponse.h>
 
-#include "gate/1905_beacon_query_to_vs.h"
 #include "gate/vs_beacon_response_to_1905.h"
 
 // BPL Error Codes
@@ -439,6 +437,8 @@ void slave_thread::agent_reset()
         return;
     }
 
+    m_task_pool.send_event(eTaskType::LINK_METRICS_COLLECTION,
+                           LinkMetricsCollectionTask::eEvent::RESET_BEACON_QUERIES);
     m_agent_resets_counter++;
     LOG(DEBUG) << "agent_reset() #" << m_agent_resets_counter;
 
@@ -1169,7 +1169,7 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
     case ieee1905_1::eMessageType::CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE:
         return handle_client_association_request(cmdu_rx);
     case ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE:
-        return handle_client_steering_request(cmdu_rx);
+        return handle_client_steering_request(cmdu_rx, src_mac);
     default: {
         m_task_pool.handle_cmdu(cmdu_rx, iface_index, dst_mac, src_mac,
                                 beerocks::net::FileDescriptor::invalid_descriptor);
@@ -1212,6 +1212,8 @@ bool slave_thread::handle_cmdu_ap_manager_ieee1905_1_message(const std::string &
 {
     auto cmdu_message_type = cmdu_rx.getMessageType();
     switch (cmdu_message_type) {
+    case ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE:
+        return m_task_pool.handle_cmdu(cmdu_rx, 0, {}, {}, fd);
     // Forward unhandled messages to the backhaul manager (probably headed to the controller)
     default:
         const auto mid = cmdu_rx.getMessageId();
@@ -1627,7 +1629,12 @@ bool slave_thread::handle_cmdu_control_message(int fd,
 
         auto db = AgentDB::get();
 
-        //LOG(DEBUG) << "ACTION_CONTROL_CLIENT_BEACON_11K_REQUEST";
+        // A vendor request would bypass the standard per-station queue.
+        const auto trial = VoluntarySteeringConfig::from_environment();
+        if (trial.enrolled(request_in->params().sta_mac)) {
+            LOG(INFO) << "Ignoring competing vendor measurement for " << trial.sta;
+            return true;
+        }
         // override ssid in case of:
         if (request_in->params().use_optional_ssid &&
             std::string((char *)request_in->params().ssid).empty()) {
@@ -6500,7 +6507,39 @@ bool slave_thread::handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx
     return true;
 }
 
-bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx)
+void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid)
+{
+    const auto now   = std::chrono::steady_clock::now();
+    const auto trial = VoluntarySteeringConfig::from_environment();
+    beerocks_message::sNodeBssSteerRequest params{};
+    if (now < m_next_steering_opportunity || !gate::steering_opportunity(trial, tlv, params)) {
+        return;
+    }
+
+    auto db    = AgentDB::get();
+    auto radio = db->get_radio_by_mac(trial.source, AgentDB::eMacType::BSSID);
+    if (!radio || radio->wifi_channel.get_freq_type() != FREQ_5G ||
+        db->steering_policy.btm_steering_disallowed.count(trial.sta)) {
+        return;
+    }
+    auto sta = radio->associated_clients.find(trial.sta);
+    if (sta == radio->associated_clients.end() || sta->second.bssid != trial.source) {
+        return;
+    }
+    auto request = message_com::create_vs_message<
+        beerocks_message::cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST>(cmdu_tx, mid);
+    if (!request) {
+        return;
+    }
+    request->params() = params;
+    if (send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx)) {
+        // Bound retries even if the controller restarts or loses the ACK.
+        m_next_steering_opportunity = now + std::chrono::minutes(5);
+    }
+}
+
+bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
+                                                   const sMacAddr &src_mac)
 {
     const auto mid = cmdu_rx.getMessageId();
 
@@ -6616,6 +6655,7 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
 
         request_out->params().mac       = sta_mac;
         request_out->params().cur_bssid = source_bssid;
+        request_out->params().voluntary = 0;
 
         if (steering_request_tlv_profile2) {
             auto bssid_list = steering_request_tlv_profile2->target_bssid_list(0);
@@ -6650,29 +6690,22 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
         return true;
     } else {
 
-        // Handling of steering opportunity
-
-        // NOTE: the implementation below does not actually take the steering
-        // opportunity and tries to steer. Instead, it just reports ACK
-        // and steering-completed.
-        // Taking no action is a legitimate result of steering opportunity request,
-        // and this is what is done here.
-        // Later in time we may actually implement the opportunity to steer.
-
-        LOG(DEBUG) << "Request Mode bit is not set - Steering Opportunity";
-
-        auto cmdu_tx_header = cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE);
-
-        if (!cmdu_tx_header) {
-            LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
+        // A stale controller must not trigger a move or consume the cooldown.
+        if (src_mac == network_utils::ZERO_MAC ||
+            src_mac != AgentDB::get()->controller_info.bridge_mac) {
             return false;
         }
-
-        LOG(DEBUG) << "sending ACK message back to controller with mid: " << std::hex << mid;
-        send_cmdu_to_controller({}, cmdu_tx);
+        // Acknowledge even if the local policy declines the opportunity.
+        if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
+            !send_cmdu_to_controller({}, cmdu_tx)) {
+            return false;
+        }
+        if (!steering_request_tlv_profile2 && steering_request_tlv) {
+            handle_steering_opportunity(*steering_request_tlv, mid);
+        }
 
         // build and send steering completed message
-        cmdu_tx_header = cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE);
+        auto cmdu_tx_header = cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE);
 
         if (!cmdu_tx_header) {
             LOG(ERROR) << "cmdu creation of type STEERING_COMPLETED_MESSAGE, has failed";
@@ -6685,33 +6718,12 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
 
 bool slave_thread::handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    auto mid = cmdu_rx.getMessageId();
-    LOG(DEBUG) << "Received BEACON_METRICS_QUERY_MESSAGE, mid=" << std::hex << int(mid);
-
-    // create vs message
-    auto request_out =
-        message_com::create_vs_message<beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST>(
-            cmdu_tx, mid);
-    if (request_out == nullptr) {
-        LOG(ERROR) << "Failed building ACTION_MONITOR_CLIENT_BEACON_11K_REQUEST message!";
+    // Forwarded local queries share the same per-station queue as broker requests.
+    if (!m_backhaul_manager_client || fd != m_backhaul_manager_client->get_fd()) {
         return false;
     }
-
-    if (!gate::load(request_out, cmdu_rx)) {
-        LOG(ERROR) << "failed translating 1905 message to vs message";
-        return false;
-    }
-
-    auto db    = AgentDB::get();
-    auto radio = db->get_radio_by_mac(request_out->params().sta_mac, AgentDB::eMacType::CLIENT);
-    if (!radio) {
-        LOG(ERROR) << "Radio with connected sta_mac " << request_out->params().sta_mac
-                   << " as requested on beacon metrics query, not found ";
-        return false;
-    }
-
-    send_cmdu(m_radio_managers[radio->front.iface_name].monitor_fd, cmdu_tx);
-    return true;
+    auto db = AgentDB::get();
+    return m_task_pool.handle_cmdu(cmdu_rx, 0, {}, db->controller_info.bridge_mac, fd);
 }
 
 bool slave_thread::handle_unassoc_sta_link_metric_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)

@@ -667,7 +667,8 @@ bool db::dm_set_multi_ap_sta_noise_param(Station &station, const uint8_t rcpi, c
 }
 
 void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
-                                    wfa_map::tlvBeaconMetricsResponse &response)
+                                    wfa_map::tlvBeaconMetricsResponse &response,
+                                    std::chrono::steady_clock::time_point received)
 {
     using Report     = wfa_map::cMeasurementReportElement;
     const auto count = response.measurement_report_list_length();
@@ -737,7 +738,7 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
         if (!latest) {
             latest = std::make_unique<Station::sBeaconObservation>();
         }
-        *latest = {std::chrono::steady_clock::now(),
+        *latest = {received,
                    start_tsf,
                    report.bssid(),
                    report.op_class(),
@@ -1188,7 +1189,7 @@ bool db::set_sta_state(const std::string &mac, beerocks::eNodeState state)
         return false;
     }
     if (state != STATE_CONNECTED) {
-        pSta->m_latest_6ghz_beacon.reset();
+        pSta->reset_association_evidence();
     }
     pSta->state = state;
     return true;

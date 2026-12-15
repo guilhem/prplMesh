@@ -10,6 +10,7 @@
 #define _LINK_METRICS_COLLECTION_TASK_H_
 
 #include "agent_db.h"
+#include "beacon_query_queue.h"
 #include "task.h"
 
 #include <beerocks/tlvf/beerocks_message_monitor.h>
@@ -27,6 +28,7 @@
 #include <cstddef>
 #include <cstring>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "../helpers/link_metrics/link_metrics.h"
@@ -58,6 +60,7 @@ public:
     enum eEvent : uint8_t {
         RESET_QUERIES,
         METRIC_REPORTING_POLICY_UPDATED,
+        RESET_BEACON_QUERIES,
     };
 
 private:
@@ -341,26 +344,17 @@ private:
     };
     std::vector<sRadioMetrics> m_radio_ap_metric_response;
 
-    struct sBeaconMetricsQuery {
-        uint16_t mid;
-        std::string iface_name;
-        beerocks_message::sBeaconRequest11k params;
-        struct sChanReport {
-            uint8_t op_class;
-            uint8_t channel;
-        };
-        std::vector<sChanReport> chan_report_list;
-        uint8_t curr_chan_idx;
-        int req_timer = beerocks::net::FileDescriptor::invalid_descriptor;
-    };
+    std::unordered_map<sMacAddr, BeaconQueryQueue> m_beacon_queries;
+    uint16_t m_next_beacon_collection = 0;
 
-    /* To store the Beacon Metrics Queries to be sent */
-    std::vector<sBeaconMetricsQuery> m_beacon_metrics_query;
-
-    /* Timer callback for scheduled Beacon Metrics Queries */
-    bool beacon_metrics_query_cb(int fd);
+    bool current_association(const BeaconQueryQueue &queue) const;
+    void stop_beacon_timer(BeaconQueryQueue &queue);
+    void dispatch_beacon_query(const sMacAddr &sta_mac, int fd);
+    bool start_beacon_query(BeaconQueryQueue &queue);
     bool schedule_beacon_metrics_query(wfa_map::tlvBeaconMetricsQuery &beacon_metrics_query,
-                                       uint16_t mid, const std::string &iface_name);
+                                       uint16_t mid, const AgentDB::sRadio &radio);
+    void handle_beacon_response(ieee1905_1::CmduMessageRx &cmdu_rx, int fd);
+    void send_empty_beacon_response(const sMacAddr &sta_mac);
 };
 
 template <> struct easymesh_task<LinkMetricsCollectionTask> : std::false_type {

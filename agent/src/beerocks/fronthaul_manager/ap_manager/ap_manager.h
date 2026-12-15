@@ -386,6 +386,7 @@ private:
     bool radio_disabled_by_service = false;
 
     struct sBeaconMetricsResponse {
+        uint16_t collection_id;
         sMacAddr sta_mac;
         // Keep reports from each received Radio Measurement Report frame together.
         std::vector<std::vector<sBeaconReport>> beacon_report_frames;
@@ -397,6 +398,7 @@ private:
 
     /* Timer callback for scheduled Beacon Metrics Responses */
     void beacon_metrics_response_cb(int fd);
+    void cancel_beacon_response(const sMacAddr &sta_mac);
 };
 
 } // namespace son

@@ -66,7 +66,7 @@ void son_actions::handle_completed_connection(db &database, ieee1905_1::CmduMess
         /*
          * send disassociate request to previous hostap to clear STA mac from its list
          */
-        if ((!previous_hostap_mac.empty()) &&
+        if (!database.config.voluntary.enrolled(client->mac) && !previous_hostap_mac.empty() &&
             (previous_hostap_mac != network_utils::ZERO_MAC_STRING) &&
             (previous_hostap_mac != new_hostap_mac)) {
             disconnect_client(database, cmdu_tx, client_mac, previous_hostap_mac,
@@ -159,6 +159,11 @@ int son_actions::steer_sta(db &database, ieee1905_1::CmduMessageTx &cmdu_tx, tas
         return -1;
     }
 
+    if (database.config.voluntary.enrolled(tlvf::mac_from_string(sta_mac))) {
+        LOG(INFO) << "Reserved for voluntary steering: " << sta_mac;
+        return -1;
+    }
+
     auto new_task = std::make_shared<client_steering_task>(
         database, cmdu_tx, tasks, sta_mac, chosen_hostap, triggered_by, steering_type,
         disassoc_imminent, disassoc_timer_ms, steer_restricted);
@@ -175,6 +180,11 @@ int son_actions::start_btm_request_task(
 {
     if (database.config.management_mode == BPL_MGMT_MODE_NOT_MULTIAP) {
         LOG(DEBUG) << "btm_request_task not started in non-Multi-AP mode";
+        return -1;
+    }
+
+    if (database.config.voluntary.enrolled(tlvf::mac_from_string(sta_mac))) {
+        LOG(INFO) << "Reserved for voluntary steering: " << sta_mac;
         return -1;
     }
 

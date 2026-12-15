@@ -19,6 +19,7 @@
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_wireless_utils.h>
+#include <bcl/son/voluntary_steering_config.h>
 #include <bpl/bpl_board.h>
 
 #include <tlvf/common/eVapType.h>
@@ -165,6 +166,7 @@ public:
     typedef std::list<std::shared_ptr<beerocks_message::sConfigVapInfo>> vaps_list_t;
 
     typedef struct {
+        VoluntarySteeringConfig voluntary;
         std::string vendor;
         std::string model;
         std::string load_steer_on_vaps;
@@ -941,7 +943,9 @@ public:
      * or authorize steering. The existing roaming score never consumes these samples.
      */
     void record_6ghz_beacon_metrics(const sMacAddr &src_mac,
-                                    wfa_map::tlvBeaconMetricsResponse &response);
+                                    wfa_map::tlvBeaconMetricsResponse &response,
+                                    std::chrono::steady_clock::time_point received =
+                                        std::chrono::steady_clock::now());
 
     /**
     * @brief Add instance of data element 'MeasurementReport'.

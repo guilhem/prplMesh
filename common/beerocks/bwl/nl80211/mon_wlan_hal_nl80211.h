@@ -73,6 +73,9 @@ public:
         wfa_map::tlvApMetrics::sEstimatedService &estimated_service_parameters) override;
     virtual bool set_estimated_service_parameters(uint8_t *esp_info_field) override;
 
+private:
+    nl80211_client::sChannelSurveyInfo m_previous_survey{};
+
     // Protected methods:
 protected:
     virtual bool process_nl80211_event(parsed_obj_map_t &parsed_obj) override;

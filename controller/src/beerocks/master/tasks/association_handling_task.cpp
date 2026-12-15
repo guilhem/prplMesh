@@ -298,7 +298,9 @@ void association_handling_task::handle_response(std::string mac,
             LOG(ERROR) << "No station found with mac " << sta_mac;
             break;
         }
-        if (database.settings_client_11k_roaming() &&
+        // The voluntary task owns the standard beacon query for this client.
+        if (!database.config.voluntary.enrolled(station->mac) &&
+            database.settings_client_11k_roaming() &&
             (database.get_sta_beacon_measurement_support_level(sta_mac) ==
              beerocks::BEACON_MEAS_UNSUPPORTED) &&
             !station->is_bSta()) {

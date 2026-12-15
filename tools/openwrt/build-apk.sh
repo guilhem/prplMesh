@@ -7,19 +7,28 @@ here=$(dirname "$(realpath "$0")")
 usage() {
     echo "Usage: build-apk.sh OUTPUT [SOURCE_FEED TRUSTED_PUBLIC_KEY]
        build-apk.sh --compile {mipsel_24kc|aarch64_generic} OUTPUT
-       build-apk.sh --from-build INPUT OUTPUT" >&2
+       build-apk.sh --from-build INPUT OUTPUT
+       build-apk.sh --test-upgrade INPUT BASELINE OUTPUT" >&2
     exit 1
 }
 
 compile_only=
 source_feed=
 trusted_key=
+baseline=
 case ${1-} in
     --compile)
         [[ $# == 3 && ($2 == mipsel_24kc || $2 == aarch64_generic) ]] || usage
         compile_only=$2
         unset APK_SIGNING_KEY
         shift 2
+        ;;
+    --test-upgrade)
+        [[ $# == 4 ]] || usage
+        unset APK_SIGNING_KEY
+        source_feed=$(realpath -e -- "$2")
+        baseline=$(realpath -e -- "$3")
+        shift 3
         ;;
     --from-build)
         # Unsigned compiler outputs are trusted only within the same CI run.
@@ -44,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=5
+revision=6
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -68,7 +77,7 @@ unpack() {
 build() (
     cd "$work/$1"
     cp -a ../next/net/prplmesh package/
-    cp "$work/180-prplmesh.patch" "$here/181-beacon-reports-6.2.0.patch" package/prplmesh/patches/
+    cp "$work/prplMesh-fork.tar.gz" dl/
     # Use host PyYAML for the TLVF generator to avoid building a second Python.
     sed -i -e "s/^PKG_RELEASE:=1$/PKG_RELEASE:=$revision/" \
         -e '/^PKG_BUILD_DEPENDS:=python3\/host python-yaml\/host$/d' \
@@ -130,6 +139,9 @@ sign_and_test() (
         test -x "$bin/beerocks_controller"
         test -x "$bin/beerocks_cli"
     done
+    if [[ -n $baseline ]]; then
+        "$here/test-upgrade.sh" "$apk" "$baseline" "$source_feed" "$release" "$arch" "$version"
+    fi
 )
 
 sdk_files=()
@@ -146,21 +158,6 @@ if [[ -n $source_feed ]]; then
     sdk_files=(--wildcards --exclude='libclang*' --exclude='libLLVM*'
                '*/staging_dir/host/bin/*apk*' '*/staging_dir/host/bin/*fake*'
                '*/staging_dir/host/lib/*.so*')
-else
-    # Pin only the production files used by the stock 6.2.0 build. Patch 181
-    # connects the same decoder to the older, flat beacon report queue.
-    # OpenWrt patch 150 already adds <sstream> to the nl80211 implementation.
-    git -C "$here/../.." diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ \
-        --no-color --unified=3 -I'^#include <sstream>$' \
-        fbe3ca312d554524ff2cd80c59fc7e5a327da811 7a7b2e1cc5dd2c256acda5f2908b9c94b414ac1f \
-        -- CMakeLists.txt \
-        common/beerocks/bwl/nl80211/ap_wlan_hal_nl80211.cpp \
-        common/beerocks/bcl/source/son/son_wireless_utils.cpp \
-        agent/src/beerocks/fronthaul_manager/ap_manager/beacon_report.cpp \
-        agent/src/beerocks/fronthaul_manager/ap_manager/beacon_report.h \
-        agent/src/beerocks/slave/tasks/channel_scan_task.cpp \
-        agent/src/beerocks/slave/tasks/channel_scan_task.h \
-        >"$work/180-prplmesh.patch" || { echo "Use a full Git checkout with the backport commits." >&2; exit 1; }
 fi
 
 targets=https://downloads.openwrt.org/releases/$release/targets
@@ -177,6 +174,7 @@ if [[ -z $source_feed ]]; then
         c80b17d67a75b3a647d82187329bfdbf83b237f895d45b2beae3aad8a73f813a base
     unpack https://codeload.github.com/openwrt/packages/tar.gz/38964b237e86f50b710b6784c883f0235d6435dd \
         013e93f67315023276bea3ae505577f81748bf51a2ab08def8d3ea3f42bf6cba next
+    "$here/prepare-source.sh" "$work/next/net/prplmesh" "$work/prplMesh-fork.tar.gz"
     source_feed=$work/built
     for arch in mipsel_24kc aarch64_generic; do
         [[ -z $compile_only || $arch == "$compile_only" ]] || continue
@@ -186,6 +184,16 @@ if [[ -z $source_feed ]]; then
     done
     if [[ -n $compile_only ]]; then
         mkdir "$out"
+        # Link against the SDK install tree before OpenWrt strips section headers.
+        # The probe travels alongside the unsigned build and never enters a feed.
+        sdk=$work/$compile_only
+        stage=("$sdk"/staging_dir/target-*)
+        prefix=("$sdk"/build_dir/target-*/prplMesh-*/ipkg-install/usr/libexec/prplmesh)
+        cxx=("$sdk"/staging_dir/toolchain-*/bin/*-openwrt-linux-musl-g++)
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" \
+            -std=c++17 -Os -I"${prefix[0]}/include" -L"${prefix[0]}/lib" \
+            -Wl,-rpath-link,"${prefix[0]}/lib:${stage[0]}/usr/lib" \
+            "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

@@ -62,4 +62,25 @@ bool nl80211_client::SurveyInfo::get_channel_utilization(uint8_t &channel_utiliz
     return true;
 }
 
+uint8_t nl80211_client::SurveyInfo::sample_utilization(sChannelSurveyInfo &previous) const
+{
+    const auto it = std::find_if(data.begin(), data.end(),
+                                 [](const sChannelSurveyInfo &s) { return s.in_use; });
+    if (it == data.end() || !it->frequency_mhz || !it->time_on_ms ||
+        it->time_busy_ms > it->time_on_ms) {
+        previous = {};
+        return 0;
+    }
+    const auto last = previous;
+    previous        = *it;
+    if (it->frequency_mhz != last.frequency_mhz || it->time_on_ms <= last.time_on_ms ||
+        it->time_busy_ms < last.time_busy_ms) {
+        return 0;
+    }
+
+    const auto busy = it->time_busy_ms - last.time_busy_ms;
+    const auto on   = it->time_on_ms - last.time_on_ms;
+    return busy <= on ? uint8_t((busy * UINT8_MAX) / on) : 0;
+}
+
 } // namespace bwl

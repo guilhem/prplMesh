@@ -546,6 +546,7 @@ typedef struct sNodeBssSteerRequest {
     uint8_t disassoc_imminent;
     uint8_t abridged;
     sNodeBssSteerTarget target;
+    uint8_t voluntary;
     void struct_swap(){
         mac.struct_swap();
         cur_bssid.struct_swap();
