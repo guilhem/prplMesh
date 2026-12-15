@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+'use strict';
+
+import { access, readlink, stat } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import { init_enabled } from 'luci.sys';
+
+const bus = connect();
+const bin = '/usr/libexec/prplmesh/bin/';
+const cli = bin + 'beerocks_cli';
+
+function processes() {
+	const service = bus.call('service', 'list', { name: 'prplmesh' });
+	if (!service)
+		return null;
+
+	const result = {};
+	for (let name, program in { agent: 'beerocks_agent', controller: 'beerocks_controller', transport: 'ieee1905_transport' }) {
+		const instance = service.prplmesh?.instances?.[name];
+		// procd starts a shell until all mandatory hostapd sockets exist.
+		const exe = instance?.running ? readlink('/proc/' + instance.pid + '/exe') : null;
+		result[name] = !instance?.running ? 'stopped' : exe == bin + program ? 'running' : 'starting';
+	}
+	return result;
+}
+
+function status() {
+	const uci = cursor();
+	const radios = [];
+	// Never return the entire UCI section, environment or procd command line.
+	uci.foreach('prplmesh', 'wifi-device', function(radio) {
+		const iface = radio.hostap_iface;
+		push(radios, {
+			name: radio['.name'], iface,
+			socket: !!(iface && match(iface, /^[a-zA-Z0-9_.-]+$/) && stat('/var/run/hostapd/' + iface)?.type == 'socket')
+		});
+	});
+
+	return {
+		role: uci.get('prplmesh', 'config', 'management_mode'),
+		enabled: uci.get('prplmesh', 'config', 'enabled') == '1',
+		boot: init_enabled('prplmesh'),
+		bridge: uci.get('prplmesh', 'config', 'backhaul_wire_iface'),
+		mode: uci.get('prplmesh', 'config', 'six_ghz_mode') || 'off',
+		controller: !!access(bin + 'beerocks_controller', 'x'),
+		cli: !!access(cli, 'x'),
+		processes: processes(),
+		radios
+	};
+}
+
+// The BML CLI can spin for 120 seconds. Run only a fixed, bounded query on
+// explicit request. Neither command arguments nor environment come from HTTP.
+let pending = false;
+function topology(req) {
+	if (pending)
+		return { error: 'busy' };
+	if (!access(cli, 'x') || processes()?.controller != 'running')
+		return { error: 'offline' };
+
+	pending = true;
+	const request = bus.defer('file', 'exec', {
+		command: '/usr/libexec/timeout-coreutils',
+		params: [ '-s', 'KILL', '2', cli, '-c', 'bml_conn_map' ]
+	}, function(rc, reply) {
+		pending = false;
+		if (rc || reply?.code != 0 || !reply.stdout)
+			return req.reply({ error: 'unavailable' });
+
+		const lines = [];
+		for (let line in split(reply.stdout, '\n')) {
+			if (match(line, /^\s*(GW_BRIDGE:|IRE_BRIDGE:|ETHERNET:|WiFi_BACKHAUL:|Eth_BACKHAUL:|RADIO[: ]|[fb]VAP\[|CLIENT:)/))
+				push(lines, line);
+		}
+		if (!length(lines) && index(reply.stdout, 'Connection map is empty') < 0)
+			return req.reply({ error: 'unavailable' });
+		req.reply({ lines });
+	});
+
+	if (!request) {
+		pending = false;
+		return { error: 'unavailable' };
+	}
+	return request;
+}
+
+// Only export known messages from voluntary_steering_task.cpp. Filtering
+// here keeps unrelated system logs outside the LuCI session's ACL.
+function decisions(req) {
+	return bus.defer('log', 'read', { lines: 250, stream: false, oneshot: true }, function(rc, reply) {
+		if (rc || type(reply?.log) != 'array')
+			return req.reply({ error: 'unavailable' });
+
+		const events = [];
+		for (let entry in reply.log) {
+			const task = match(entry.msg, /task voluntary 6 GHz id [0-9]+: (.*)$/);
+			if (!task)
+				continue;
+			const m = match(task[1], /^sta=([0-9a-fA-F:]{17}) load5=([0-9]+) load6=([0-9]+) rcpi=(-?[0-9]+) consecutive=([0-9]+) candidate=(true|false|[01])$/);
+			const offer = match(task[1], /^offered ([0-9a-fA-F:]{17}) to ([0-9a-fA-F:]{17})$/);
+			const end = match(task[1], /^([0-9a-fA-F:]{17}) (declined|unconfirmed|could not send opportunity|associated and traffic resumed|returned to source), successes=[0-9]+, cooldown=300s$/);
+			if (m)
+				push(events, {
+					time: entry.time, sta: m[1], load5: +m[2], load6: +m[3], rcpi: +m[4], hits: +m[5],
+					result: m[6] == 'true' || m[6] == '1' ? 'candidate' : 'sample'
+				});
+			else if (offer)
+				push(events, { time: entry.time, sta: offer[2], result: 'offered' });
+			else if (end)
+				push(events, { time: entry.time, sta: end[1], result: end[2] });
+		}
+		req.reply({ events: slice(events, -25) });
+	});
+}
+
+return {
+	'luci.prplmesh': {
+		status: { call: status },
+		topology: { call: topology },
+		decisions: { call: decisions }
+	}
+};

@@ -51,6 +51,10 @@ Include any installed `prplmesh-controller` and `prplmesh-cli` packages in the
 same command. Repeat without `--simulate` after reviewing the changes. Existing
 UCI settings may survive upgrades. Check the role before starting the service.
 
+For the optional [LuCI interface](luci.md), run `apk add luci-app-prplmesh`.
+Install `luci-i18n-prplmesh-fr` for French. Both packages work with either
+the split or the complete installation and leave service activation unchanged.
+
 ## Observe one possible 5 to 6 GHz move
 
 This experimental policy is **off by default**. It is for two separate mesh
@@ -133,7 +137,7 @@ mkdir -p "$TMPDIR"
 (cd "$TMPDIR/test-feed" && sha256sum -c SHA256SUMS)
 ```
 
-Expect 11 successful checks covering the public key, two signed `packages.adb`
+This command builds the native packages only. Expect 11 successful checks covering the public key, two signed `packages.adb`
 indexes and four APKs under each `25.12.6/<architecture>/` directory. The script
 verifies signatures and tests installations in empty roots with scripts disabled.
 Set `JOBS` to change the default of three parallel build jobs.
@@ -158,35 +162,42 @@ or radio detection.
 
 ## Publish a feed update
 
-1. Write the full Git SHA of the reviewed source commit to
-   [source.commit](../tools/openwrt/source.commit) and increment `revision` in
-   [build-apk.sh](../tools/openwrt/build-apk.sh). Check the license notices and
-   the OpenWrt patch series against that snapshot. Keep the commit reachable.
-   Pin the previous signed `apk` commit in the workflow's baseline checkout.
-2. Open a pull request against `gitlab-master`. The [workflow](../.github/workflows/openwrt-apk.yml)
-   builds both architectures in parallel and tests the combined feed with a
-   temporary key. The `upgrade` job uses QEMU and the target APK clients to
-   upgrade a complete installation, an agent alone and all three split roles.
-   It verifies local UCI edits, library resolution, version output, the BML C
-   interface and channel lookups. Search the upgrade log for `binaries in bytes`
-   to compare installed
-   executables and shared libraries for each layout. Package scripts stay
-   disabled. This job has no release key. Check
-   both builds and the emulator results before merging.
-3. Merging a change to `tools/openwrt/` or the workflow starts the release run.
-   To retry manually, select **Run workflow** on
-   [GitHub Actions](https://github.com/guilhem/prplMesh/actions/workflows/openwrt-apk.yml)
-   and choose `gitlab-master`.
+Choose the version to update before opening a PR against `gitlab-master`.
+
+* **LuCI** — Increment `PKG_RELEASE` or change `PKG_VERSION` in the
+  [app Makefile](../applications/luci-app-prplmesh/Makefile). The translation
+  follows the app version. A UI-only release reuses the signed native files
+  and their original source references.
+* **Native packages** — Write the full Git SHA of the reviewed source commit
+  to [source.commit](../tools/openwrt/source.commit) and increment `revision`
+  in [build-apk.sh](../tools/openwrt/build-apk.sh). Check the licenses and
+  patch series. Keep the commit reachable and pin the previous signed `apk`
+  commit in the workflow's upgrade baseline checkout.
+
+The [workflow](../.github/workflows/openwrt-apk.yml) builds LuCI once and
+uses a temporary key to check both indexes. It simulates installation of
+the UI and translation with the full package and with the agent alone.
+Native changes also trigger parallel architecture builds and the QEMU
+upgrade tests for full, agent-only and split installations. The emulator
+checks local UCI changes, library loading, version output, the BML C
+interface and channel lookups. Search its log for `binaries in bytes`
+to compare binary sizes. Package scripts stay disabled.
+
+Merging changes to the app, packaging tools, related tests or workflow
+starts a release run. For a retry, choose **Run workflow** on
+[GitHub Actions](https://github.com/guilhem/prplMesh/actions/workflows/openwrt-apk.yml)
+and select `gitlab-master`.
 
 The signing job reads the repository secret `APK_SIGNING_KEY_PEM` as a PEM
 private key and passes a temporary file path to the build script. The public
 key must match the fingerprint above. A separate job publishes both indexes,
-all eight packages and the checksums together on the `apk` branch. Older APKs
+six APKs per architecture and the checksums together on the `apk` branch.
+The two LuCI files are identical across architectures. Older APKs
 remain available to clients with cached indexes. Running the same revision
 again leaves the published files intact.
 
 After publication, check the [feed commit](https://github.com/guilhem/prplMesh/commits/apk/)
-and run `apk update` and `apk policy prplmesh-agent` on a test system for
+and run `apk update` and `apk policy prplmesh-agent luci-app-prplmesh luci-i18n-prplmesh-fr` on a test system for
 each architecture. Verify the expected revision before upgrading devices.
 
 ## Choose the packages
@@ -196,7 +207,9 @@ each architecture. Verify the expected revision before upgrading devices.
 | `prplmesh-agent` | Agent, shared libraries, transport, fronthaul, vendor message helper, init script and UCI configuration |
 | `prplmesh-controller` | Controller and its configuration, requires the matching agent |
 | `prplmesh-cli` | CLI and `libbml`, requires the matching agent |
-| `prplmesh` | All components in one package, conflicts with the split layout |
+| `prplmesh` | All native components in one package, conflicts with the split layout |
+| `luci-app-prplmesh` | Optional LuCI views, rpcd methods and permissions |
+| `luci-i18n-prplmesh-fr` | Optional French translation, requires the LuCI app |
 
 The [splitter](../tools/openwrt/split-apk.py) sets fresh agent installs to
 `enabled=0`, `management_mode=Multi-AP-Agent`, `master=0` and `gateway=0`.

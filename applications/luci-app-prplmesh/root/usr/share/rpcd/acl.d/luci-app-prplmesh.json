@@ -1,0 +1,16 @@
+{
+	"luci-app-prplmesh": {
+		"description": "View prplMesh status and administer local mesh settings",
+		"read": {
+			"ubus": {
+				"luci.prplmesh": [ "status", "topology", "decisions" ],
+				"iwinfo": [ "devices", "info", "assoclist" ],
+				"hostapd.*": [ "get_clients" ],
+				"luci-rpc": [ "getHostHints" ]
+			}
+		},
+		"write": {
+			"uci": { "prplmesh": [ "read", "write" ] }
+		}
+	}
+}
