@@ -27,6 +27,14 @@ using namespace son;
 #define OPERATING_CLASS_6GHZ_LAST 137
 
 namespace {
+constexpr int primary_spacing = 4; // 20 MHz in 5 MHz channel numbers on the 5 and 6 GHz bands
+
+int center_to_edge_offset(beerocks::eWiFiBandwidth bw)
+{
+    const auto count = beerocks::utils::count_target_bandwidth(bw, beerocks::BANDWIDTH_20);
+    return (count - 1) * primary_spacing / 2;
+}
+
 bool is_valid_bandwidth_24g(uint8_t channel, beerocks::eWiFiBandwidth bandwidth);
 
 bool is_valid_bandwidth_5g(uint8_t channel, beerocks::eWiFiBandwidth bandwidth);
@@ -1636,7 +1644,7 @@ wireless_utils::get_operating_class_by_channel(const beerocks::message::sWifiCha
     if (bw >= beerocks::eWiFiBandwidth::BANDWIDTH_80) {
         ch = wireless_utils::get_5g_center_channel(ch, bw);
     }
-    for (auto oper_class : operating_classes_list) {
+    for (const auto &oper_class : operating_classes_list) {
         if (oper_class.second.band == channel.channel_bandwidth &&
             oper_class.second.channels.find(ch) != oper_class.second.channels.end()) {
             return oper_class.first;
@@ -2177,14 +2185,6 @@ bool wireless_utils::get_subset_20MHz_channels(const uint8_t channel_number,
                                                const beerocks::eWiFiBandwidth operating_bandwidth,
                                                std::unordered_set<uint8_t> &resulting_channels)
 {
-    auto get_range = [&resulting_channels](std::pair<uint8_t, uint8_t> channels_range) {
-        constexpr uint8_t channel_range_delta_20MHz = 4;
-        for (auto iter = channels_range.first; iter <= channels_range.second;
-             iter += channel_range_delta_20MHz) {
-            resulting_channels.insert(iter);
-        }
-    };
-
     // If the channel is already 20MHz
     if (operating_bandwidth == beerocks::eWiFiBandwidth::BANDWIDTH_20) {
         // "channel_number" is an actual channel
@@ -2203,42 +2203,40 @@ bool wireless_utils::get_subset_20MHz_channels(const uint8_t channel_number,
             resulting_channels.insert(channel_number - 4);
         }
         return true;
-    } else if (116 <= operating_class && operating_class <= 137) {
-        const std::map<uint8_t, std::map<beerocks::eWiFiBandwidth, wireless_utils::sChannel>>
-            *channels_table = {};
-        if (operating_class <= 130) {
-            channels_table = &(son::wireless_utils::channels_table_5g);
-        } else {
-            channels_table = &(son::wireless_utils::channels_table_6g);
-        }
-        const auto op_class_bw = son::wireless_utils::get_bandwidth_from_channel_and_op_class(
-            channel_number, operating_class);
-        const bool op_class_uses_centers =
-            son::wireless_utils::is_operating_class_using_central_channel(operating_class);
-        // Iterate over the 5GHz/6GHz channel table.
-        for (const auto &channel_it : *channels_table) {
-            // Find the bandwidth within the channel
-            const auto bw_channel_elem = channel_it.second.find(op_class_bw);
-            if (bw_channel_elem == channel_it.second.end()) {
-                continue;
-            }
-            if (op_class_uses_centers) {
-                // Check if the central channel matches the found bandwidth element
-                if (bw_channel_elem->second.center_channel != channel_number) {
-                    continue;
-                }
-            } else {
-                if (channel_it.first != channel_number) {
-                    continue;
-                }
-            }
-            // Get the range of the subset of 20MHz channels
-            get_range(bw_channel_elem->second.overlap_beacon_channels_range);
-            return true;
-        }
     }
-    // No matching elements were found
-    return false;
+
+    if (operating_class < 116 || operating_class > 137) {
+        return false;
+    }
+
+    const auto bw = get_bandwidth_from_channel_and_op_class(channel_number, operating_class);
+    if (bw == beerocks::BANDWIDTH_UNKNOWN) {
+        return false;
+    }
+
+    // A center channel identifies a contiguous block by its lowest 20 MHz primary.
+    // Other classes already supply a primary, which may be anywhere in the block.
+    const bool uses_center = is_operating_class_using_central_channel(operating_class);
+    const int first = uses_center ? channel_number - center_to_edge_offset(bw) : channel_number;
+    if (first < 0) {
+        return false;
+    }
+    const auto &table     = operating_class <= 130 ? channels_table_5g : channels_table_6g;
+    const auto channel_it = table.find(first);
+    if (channel_it == table.end()) {
+        return false;
+    }
+    const auto &widths = channel_it->second;
+    const auto entry   = widths.find(bw);
+    if (entry == widths.end() || (uses_center && entry->second.center_channel != channel_number)) {
+        return false;
+    }
+
+    const auto &range = entry->second.overlap_beacon_channels_range;
+    for (int primary = range.first; primary <= range.second; primary += primary_spacing) {
+        resulting_channels.insert(primary);
+    }
+    return true;
 }
 
 /**
@@ -2380,153 +2378,22 @@ bool wireless_utils::is_320MHz_channelization(beerocks::eFreqType freq_type,
 const std::map<uint8_t, std::map<beerocks::eWiFiBandwidth, wireless_utils::sChannel>>
 wireless_utils::initialize_channels_table_6g()
 {
-    /**
-     * same pattern as the global variable variable channels_table_5g.
-     * The is the first 160MHz chunk of 6G band.
-     * This is used as the pattern to create a full 6GHz channels table.
-     * https://en.wikipedia.org/wiki/List_of_WLAN_channels#6_GHz_(802.11ax)
-     */
-    const std::map<uint8_t, std::map<beerocks::eWiFiBandwidth, wireless_utils::sChannel>>
-        channels_table_6g_pattern = {{1,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {1, {1, 1}}},
-                                          {beerocks::BANDWIDTH_40, {3, {1, 5}}},
-                                          {beerocks::BANDWIDTH_80, {7, {1, 13}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {5,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {5, {5, 5}}},
-                                          {beerocks::BANDWIDTH_40, {3, {1, 5}}},
-                                          {beerocks::BANDWIDTH_80, {7, {1, 13}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {9,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {9, {9, 9}}},
-                                          {beerocks::BANDWIDTH_40, {11, {9, 13}}},
-                                          {beerocks::BANDWIDTH_80, {7, {1, 13}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {13,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {13, {13, 13}}},
-                                          {beerocks::BANDWIDTH_40, {11, {9, 13}}},
-                                          {beerocks::BANDWIDTH_80, {7, {1, 13}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {17,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {17, {17, 17}}},
-                                          {beerocks::BANDWIDTH_40, {19, {17, 21}}},
-                                          {beerocks::BANDWIDTH_80, {23, {17, 29}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {21,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {21, {21, 21}}},
-                                          {beerocks::BANDWIDTH_40, {19, {17, 21}}},
-                                          {beerocks::BANDWIDTH_80, {23, {17, 29}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {25,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {25, {25, 25}}},
-                                          {beerocks::BANDWIDTH_40, {27, {25, 29}}},
-                                          {beerocks::BANDWIDTH_80, {23, {17, 29}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }},
-                                     {29,
-                                      {
-                                          {beerocks::BANDWIDTH_20, {29, {29, 29}}},
-                                          {beerocks::BANDWIDTH_40, {27, {25, 29}}},
-                                          {beerocks::BANDWIDTH_80, {23, {17, 29}}},
-                                          {beerocks::BANDWIDTH_160, {15, {1, 29}}},
-                                      }}};
+    std::map<uint8_t, std::map<beerocks::eWiFiBandwidth, sChannel>> channels_table;
 
-    /**
-     * This is used to add 320MHz-1 and 320MHz-2 channels to the 6GHz channels table.
-     * https://en.wikipedia.org/wiki/List_of_WLAN_channels#6_GHz_(802.11ax_and_802.11be)
-     */
-    const std::map<int, std::map<beerocks::eWiFiBandwidth, wireless_utils::sChannel>>
-        channels_table_320bw_pattern = {{0, {{beerocks::BANDWIDTH_320_1, {31, {1, 61}}}}},
-                                        {1,
-                                         {{beerocks::BANDWIDTH_320_1, {31, {1, 61}}},
-                                          {beerocks::BANDWIDTH_320_2, {63, {33, 93}}}}},
-                                        {2,
-                                         {{beerocks::BANDWIDTH_320_1, {95, {65, 125}}},
-                                          {beerocks::BANDWIDTH_320_2, {63, {33, 93}}}}},
-                                        {3,
-                                         {{beerocks::BANDWIDTH_320_1, {95, {65, 125}}},
-                                          {beerocks::BANDWIDTH_320_2, {127, {97, 157}}}}},
-                                        {4,
-                                         {{beerocks::BANDWIDTH_320_1, {159, {129, 189}}},
-                                          {beerocks::BANDWIDTH_320_2, {127, {97, 157}}}}},
-                                        {5,
-                                         {{beerocks::BANDWIDTH_320_1, {159, {129, 189}}},
-                                          {beerocks::BANDWIDTH_320_2, {191, {161, 221}}}}},
-                                        {6, {{beerocks::BANDWIDTH_320_2, {191, {161, 221}}}}}};
-
-    std::map<uint8_t, std::map<beerocks::eWiFiBandwidth, wireless_utils::sChannel>> channels_table =
-        {};
-
-    /**
-     * @brief 6GHz channels have 7 chunks of 160MHz.
-     * Each chunk has 8 channels of 20MHz.
-     * For example, the first chunk contains channels between 1 to 29.
-     * The second chunk contains channel between 33 to 61.
-     * and so on.
-     * Each chunk has 1 channel of 320MHz except the last chunk.
-     *  - 320MHz-1(center channels): 31, 95, 159
-     *  - 320MHz-2(center channels): 63, 127, 191
-     * https://en.wikipedia.org/wiki/List_of_WLAN_channels#6_GHz_(802.11ax)
-     */
-    constexpr int num_of_6g_160mhz_chunks = 7;
-    size_t offset                         = 0;
-
-    std::pair<uint8_t, std::map<beerocks::eWiFiBandwidth, son::wireless_utils::sChannel>> pair;
-    for (int i = 0; i < num_of_6g_160mhz_chunks; ++i) {
-        for (auto &entry : channels_table_6g_pattern) {
-            pair = entry;
-            pair.first += offset;
-
-            for (const auto &value : channels_table_320bw_pattern.at(i)) {
-                pair.second.insert(value);
+    // Expand the contiguous 6 GHz operating classes defined above. Classes 135 (80+80 MHz)
+    // and 136 (channel 2) are outside this table. Class 137 has two overlapping 320 MHz grids.
+    for (uint8_t op_class : {131, 132, 133, 134, 137}) {
+        const auto &info  = operating_classes_list.at(op_class);
+        const auto offset = center_to_edge_offset(info.band);
+        for (auto center : info.channels) {
+            const auto bw       = get_bandwidth_from_channel_and_op_class(center, op_class);
+            const uint8_t first = center - offset;
+            const uint8_t last  = center + offset;
+            for (int primary = first; primary <= last; primary += primary_spacing) {
+                channels_table[primary].emplace(bw, sChannel{center, {first, last}});
             }
-
-            for (auto &bw_to_channels : pair.second) {
-                if (bw_to_channels.first == beerocks::BANDWIDTH_320_1 ||
-                    bw_to_channels.first == beerocks::BANDWIDTH_320_2) {
-                    continue;
-                }
-                bw_to_channels.second.center_channel += offset;
-                bw_to_channels.second.overlap_beacon_channels_range.first += offset;
-                bw_to_channels.second.overlap_beacon_channels_range.second += offset;
-            }
-            channels_table.insert(pair);
         }
-        /*
-         * proceed to the next chunk. the values of the next chuck are the 
-         * the same as in channels_table_6g_pattern, but with an offset addition.
-         * 32 is the offet between the chunks.
-         * For example, The corresponding of channel 1 in the first chanel is channel 33
-         * in the second chunk (1 + 32 = 33).
-         * The corresponding channel of channel 37 in the second chunk is channel 69
-         * in the third chunk (37 + 32 = 69).
-        */
-        offset += 32;
     }
-
-    /*
-     * These channels don't have 80MHz and 160MHz bandwidth, hence they
-     * don't fit the pattern of channels_table_6g_pattern.
-     * Hence, add them manually.
-    */
-    channels_table[225] = {{beerocks::BANDWIDTH_20, {225, {225, 225}}},
-                           {beerocks::BANDWIDTH_40, {227, {225, 229}}}};
-    channels_table[229] = {{beerocks::BANDWIDTH_20, {229, {229, 229}}},
-                           {beerocks::BANDWIDTH_40, {227, {225, 229}}}};
-    channels_table[233] = {{beerocks::BANDWIDTH_20, {233, {233, 233}}}};
 
     return channels_table;
 }
@@ -2546,20 +2413,19 @@ beerocks::eWiFiBandwidth
 wireless_utils::get_bandwidth_from_channel_and_op_class(const uint8_t channel,
                                                         const uint8_t op_class)
 {
-    // For now only this function uses these arrays, so define them here.
-    const std::set<uint8_t> bw_320_1 = {31, 95, 159};
-    const std::set<uint8_t> bw_320_2 = {63, 127, 191};
-
-    auto ret_bw = wireless_utils::get_bandwidth_from_op_class(op_class);
-    if (ret_bw != beerocks::BANDWIDTH_320) {
-        return ret_bw;
+    const auto bw = wireless_utils::get_bandwidth_from_op_class(op_class);
+    if (bw != beerocks::BANDWIDTH_320) {
+        return bw;
     }
 
-    if (bw_320_1.find(channel) != bw_320_1.end()) {
+    switch (channel) {
+    case 31:
+    case 95:
+    case 159:
         return beerocks::BANDWIDTH_320_1;
-    }
-
-    if (bw_320_2.find(channel) != bw_320_2.end()) {
+    case 63:
+    case 127:
+    case 191:
         return beerocks::BANDWIDTH_320_2;
     }
 
