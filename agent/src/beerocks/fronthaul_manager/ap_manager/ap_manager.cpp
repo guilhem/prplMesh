@@ -1901,8 +1901,8 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
             // association on the source VAP immediately before transmission.
             if (request->params().disassoc_imminent || request->params().disassoc_timer_ms ||
                 request->params().abridged ||
-                !ap_wlan_hal->can_suggest_6ghz(it->first, request->params().mac)) {
-                LOG(INFO) << "Declining 6 GHz opportunity for " << request->params().mac;
+                !ap_wlan_hal->can_suggest_transition(it->first, request->params().mac)) {
+                LOG(INFO) << "Declining steering opportunity for " << request->params().mac;
                 return;
             }
         } else {

@@ -6,8 +6,8 @@
  * See LICENSE file for more details.
  */
 
-#ifndef BCL_SON_BEACON_6GHZ_H
-#define BCL_SON_BEACON_6GHZ_H
+#ifndef BCL_SON_STEERING_BEACON_H
+#define BCL_SON_STEERING_BEACON_H
 
 #include <bcl/son/son_wireless_utils.h>
 #include <endian.h>
@@ -27,14 +27,14 @@ inline bool valid_beacon_response(wfa_map::tlvBeaconMetricsResponse &response)
 }
 
 // A zero timestamp cannot establish freshness. Compare TSFs within one association only.
-inline uint64_t beacon_6ghz_tsf(wfa_map::cMeasurementReportElement &report)
+inline uint64_t beacon_tsf(wfa_map::cMeasurementReportElement &report)
 {
     using Report = wfa_map::cMeasurementReportElement;
     if (report.element_id() != Report::ID_MEASUREMENT_REPORT ||
         report.length() != Report::get_initial_size() - 2 ||
         report.measurement_type() != Report::TYPE_BEACON || report.measurement_req_mode() ||
         report.rcpi() > beerocks::RCPI_MAX ||
-        wireless_utils::which_freq_op_cls(report.op_class()) != beerocks::FREQ_6G ||
+        wireless_utils::which_freq_op_cls(report.op_class()) == beerocks::FREQ_UNKNOWN ||
         !wireless_utils::is_channel_in_operating_class(report.op_class(), report.channel())) {
         return 0;
     }

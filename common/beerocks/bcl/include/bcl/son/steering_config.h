@@ -6,8 +6,8 @@
  * See LICENSE file for more details.
  */
 
-#ifndef BCL_SON_PREFER_6GHZ_H
-#define BCL_SON_PREFER_6GHZ_H
+#ifndef BCL_SON_STEERING_CONFIG_H
+#define BCL_SON_STEERING_CONFIG_H
 
 #include <bcl/network/network_utils.h>
 #include <cstdlib>
@@ -15,7 +15,7 @@
 
 namespace son {
 
-constexpr uint8_t min_6ghz_rcpi = 90; // -65 dBm
+constexpr uint8_t min_steering_rcpi = 70; // -75 dBm
 
 inline bool valid_steering_addresses(const sMacAddr &sta, const sMacAddr &source,
                                      const sMacAddr &target)
@@ -28,9 +28,9 @@ inline bool valid_steering_addresses(const sMacAddr &sta, const sMacAddr &source
 }
 
 // Each controller and source agent opts in independently at startup.
-inline bool prefer_6ghz_enabled()
+inline bool steering_enabled()
 {
-    const auto value = std::getenv("PRPLMESH_PREFER_6GHZ");
+    const auto value = std::getenv("PRPLMESH_STEERING");
     return value && std::strcmp(value, "1") == 0;
 }
 

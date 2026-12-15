@@ -10,8 +10,8 @@
 
 #include "agent_db.h"
 #include "tasks/beacon_query_queue.h"
-#include <bcl/son/beacon_6ghz.h>
-#include <bcl/son/prefer_6ghz.h>
+#include <bcl/son/steering_beacon.h>
+#include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message_apmanager.h>
 #include <tlvf/wfa_map/tlvSteeringRequest.h>
 
@@ -44,7 +44,7 @@ inline bool steering_opportunity(wfa_map::tlvSteeringRequest &request,
     auto op_class   = bss.target_bss_operating_class;
     auto channel    = bss.target_bss_channel_number;
     if (!son::valid_steering_addresses(mac, request.bssid(), bss.target_bssid) ||
-        Utils::which_freq_op_cls(op_class) != FREQ_6G ||
+        Utils::which_freq_op_cls(op_class) == FREQ_UNKNOWN ||
         !Utils::is_channel_in_operating_class(op_class, channel)) {
         return false;
     }
@@ -66,16 +66,20 @@ inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueu
                                    wfa_map::tlvBeaconMetricsResponse &response,
                                    BeaconQueryQueue::Clock::time_point now)
 {
+    using Utils       = son::wireless_utils;
     const auto &query = queue.active.params;
     auto sta          = radio.associated_clients.find(response.associated_sta_mac());
     if (sta == radio.associated_clients.end() || query.sta_mac != sta->first ||
-        queue.association_time != sta->second.association_time || query.op_class != 131 ||
-        !son::wireless_utils::is_channel_in_operating_class(131, query.channel) ||
+        queue.association_time != sta->second.association_time ||
+        query.op_class <= 0 || query.op_class > UINT8_MAX ||
+        !Utils::is_channel_in_operating_class(query.op_class, query.channel) ||
+        Utils::get_bandwidth_from_op_class(query.op_class) != BANDWIDTH_20 ||
+        !son::valid_steering_addresses(sta->first, sta->second.bssid, query.bssid) ||
         !queue.active.channels.empty() || !queue.active.sent) {
         return;
     }
 
-    auto &seen        = sta->second.beacon_6ghz;
+    auto &seen        = sta->second.steering_beacon;
     seen.expires      = {};
     const auto &bsses = radio.front.bssids;
     if (!son::valid_beacon_response(response) ||
@@ -91,19 +95,21 @@ inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueu
             return;
         }
         auto &report   = std::get<1>(entry);
-        const auto tsf = son::beacon_6ghz_tsf(report);
+        const auto tsf = son::beacon_tsf(report);
         if (tsf <= seen.tsf || report.bssid() != query.bssid ||
             !queue.active.matches(report.bssid(), {report.op_class(), report.channel()})) {
             continue;
         }
-        seen.tsf        = tsf;
-        seen.controller = queue.controller;
-        seen.target     = report.bssid();
-        seen.primary    = query.channel;
-        seen.op_class   = report.op_class();
-        seen.channel    = report.channel();
-        seen.expires    = report.rcpi() >= son::min_6ghz_rcpi ? now + std::chrono::seconds(15)
-                                                              : BeaconQueryQueue::Clock::time_point{};
+        seen.tsf           = tsf;
+        seen.controller    = queue.controller;
+        seen.target        = report.bssid();
+        seen.primary_class = query.op_class;
+        seen.primary       = query.channel;
+        seen.op_class      = report.op_class();
+        seen.channel       = report.channel();
+        seen.expires       = report.rcpi() >= son::min_steering_rcpi
+                                 ? now + std::chrono::seconds(15)
+                                 : BeaconQueryQueue::Clock::time_point{};
     }
 }
 
@@ -116,13 +122,16 @@ inline bool consume_steering_beacon(
     if (sta == radio.associated_clients.end() || sta->second.bssid != params.cur_bssid) {
         return false;
     }
-    auto &seen         = sta->second.beacon_6ghz;
+    auto &seen         = sta->second.steering_beacon;
     const auto &target = params.target;
     // The controller requests a primary channel and may advertise a wider center.
-    const BeaconQuery::Channel primary{131, seen.primary};
+    const BeaconQuery::Channel primary{seen.primary_class, seen.primary};
+    const auto from = radio.wifi_channel.get_freq_type();
     if (now >= seen.expires || controller != seen.controller || seen.target != target.bssid ||
+        (from != FREQ_24G && from != FREQ_5G && from != FREQ_6G) ||
+        from == son::wireless_utils::which_freq_op_cls(target.operating_class) ||
         !primary.matches({target.operating_class, target.channel}) ||
-        (seen.op_class != 131 &&
+        (seen.op_class != seen.primary_class &&
          (seen.op_class != target.operating_class || seen.channel != target.channel))) {
         return false;
     }

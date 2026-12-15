@@ -445,10 +445,10 @@ void LinkMetricsCollectionTask::handle_beacon_response(ieee1905_1::CmduMessageRx
     if (m_btl_ctx.forward_cmdu_to_controller(cmdu_rx)) {
         queue.responded = true;
         auto db         = AgentDB::get();
-        if (db->prefer_6ghz && queue.controller == db->controller_info.bridge_mac) {
+        if (db->steering_enabled && queue.controller == db->controller_info.bridge_mac) {
             auto radio =
                 db->get_radio_by_mac(response->associated_sta_mac(), AgentDB::eMacType::CLIENT);
-            if (radio && radio->wifi_channel.get_freq_type() == FREQ_5G) {
+            if (radio) {
                 gate::record_steering_beacon(*radio, queue, *response,
                                              BeaconQueryQueue::Clock::now());
             }

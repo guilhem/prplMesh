@@ -47,7 +47,7 @@ public:
     virtual bool sta_disassoc(int8_t vap_id, const std::string &mac, uint32_t reason = 0) override;
     virtual bool sta_deauth(int8_t vap_id, const std::string &mac, uint32_t reason = 0) override;
     virtual bool sta_bss_steer(const sBtmRequestParams &params) override;
-    bool can_suggest_6ghz(int8_t vap_id, const sMacAddr &sta) override;
+    bool can_suggest_transition(int8_t vap_id, const sMacAddr &sta) override;
     virtual bool
     update_vap_credentials(std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list,
                            const std::string &backhaul_wps_ssid,

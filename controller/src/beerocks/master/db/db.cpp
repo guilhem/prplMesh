@@ -14,7 +14,7 @@
 #include <bcl/beerocks_utils.h>
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/sockets.h>
-#include <bcl/son/beacon_6ghz.h>
+#include <bcl/son/steering_beacon.h>
 #include <bcl/son/son_wireless_utils.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <bpl/bpl_cfg.h>
@@ -666,7 +666,7 @@ bool db::dm_set_multi_ap_sta_noise_param(Station &station, const uint8_t rcpi, c
                                      anpi + bss->radio.stats_info->noise);
 }
 
-void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
+void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
                                     wfa_map::tlvBeaconMetricsResponse &response,
                                     std::chrono::steady_clock::time_point received)
 {
@@ -681,30 +681,30 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
         return;
     }
     auto source = sta->get_bss();
-    if (!source || source->ssid.empty() || source->radio.wifi_channel.get_freq_type() != FREQ_5G ||
+    if (!source || source->ssid.empty() ||
         get_bss(source->bssid, src_mac) != source) {
         return;
     }
 
-    auto &latest = sta->m_latest_6ghz_beacon;
+    auto &latest = sta->m_latest_steering_beacon;
     for (size_t i = 0; i < response.measurement_report_list_length(); ++i) {
         auto entry = response.measurement_report_list(i);
         if (!std::get<0>(entry)) {
             return;
         }
         auto &report         = std::get<1>(entry);
-        const auto start_tsf = beacon_6ghz_tsf(report);
+        const auto start_tsf = beacon_tsf(report);
         if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
             continue;
         }
 
         auto target = get_bss(report.bssid());
         if (!target || !target->enabled || !target->fronthaul || target->ssid != source->ssid ||
-            agent->radios.get(target->radio.radio_uid)) {
+            target->radio.wifi_channel.get_freq_type() == source->radio.wifi_channel.get_freq_type()) {
             continue;
         }
         const auto &wifi = target->radio.wifi_channel;
-        if (wifi.get_freq_type() != FREQ_6G) {
+        if (wifi.get_freq_type() != wireless_utils::which_freq_op_cls(report.op_class())) {
             continue;
         }
         // A 20 MHz report identifies the primary channel. Wider classes use the center.
@@ -730,7 +730,7 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
                    report.channel(),
                    report.rcpi(),
                    report.rsni()};
-        LOG(DEBUG) << "6 GHz beacon observed by " << sta->mac << " on " << latest->bssid
+        LOG(DEBUG) << "Steering beacon observed by " << sta->mac << " on " << latest->bssid
                    << " class " << int(latest->op_class) << " channel " << int(latest->channel)
                    << " RCPI " << int(latest->rcpi) << " RSNI " << int(latest->rsni);
     }

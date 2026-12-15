@@ -53,7 +53,7 @@ void btm_request_task::work()
             break;
         }
 
-        if (m_database.is_6ghz_candidate(station->mac)) {
+        if (m_database.is_steering_candidate(station->mac)) {
             finish();
             break;
         }

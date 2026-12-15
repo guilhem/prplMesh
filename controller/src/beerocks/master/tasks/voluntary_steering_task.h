@@ -10,6 +10,7 @@
 #define VOLUNTARY_STEERING_TASK_H
 
 #include "../db/db.h"
+#include "steering_policy.h"
 #include "task.h"
 #include <functional>
 
@@ -17,12 +18,9 @@ namespace son {
 
 // The PHY model only has calibration for 2.4 and 5 GHz. Both the uplink and
 // beacon estimators must route a 6 GHz candidate to the measured path.
-enum class BandPath { Unsupported, PhyEstimate, Voluntary };
+enum class BandPath { Unsupported, PhyEstimate };
 inline BandPath band_path(beerocks::eFreqType from, beerocks::eFreqType to)
 {
-    if (from == beerocks::FREQ_5G && to == beerocks::FREQ_6G) {
-        return BandPath::Voluntary;
-    }
     return (from == beerocks::FREQ_24G || from == beerocks::FREQ_5G) &&
                    (to == beerocks::FREQ_24G || to == beerocks::FREQ_5G)
                ? BandPath::PhyEstimate
@@ -36,7 +34,7 @@ public:
     using Now   = std::function<Clock::time_point()>;
 
     VoluntarySteeringTask(db &database, ieee1905_1::CmduMessageTx &tx, Send send,
-                          Now now = Clock::now);
+                          Now now = Clock::now, SteeringPolicy policy = {});
     bool handle_ieee1905_1_msg(const sMacAddr &src, ieee1905_1::CmduMessageRx &rx) override;
     void work() override;
     unsigned successes() const { return m_successes; }
@@ -48,6 +46,7 @@ private:
         uint16_t target_mid = 0;
         uint8_t source_load = 0;
         uint8_t target_load = 0;
+        uint8_t source_rcpi = 0;
     };
 
     using Bss = Agent::sRadio::sBss;
@@ -55,14 +54,23 @@ private:
         sMacAddr sta{};
         sMacAddr source{};
         sMacAddr target{};
-        bool operator<(const Candidate &other) const;
+    };
+    struct Destination {
+        sMacAddr agent;
+        sMacAddr bssid;
+    };
+    struct Failure {
+        sMacAddr bssid;
+        Clock::time_point expires;
     };
     bool eligible(Station &sta, const Bss &source, const Bss &target, const Agent &remote) const;
     bool select_candidate(bool skip_previous);
+    bool select_target(const Destination &dest);
+    bool next_probe(Clock::time_point now);
     void release();
     void update_offers(Clock::time_point now);
     void check_transition(Clock::time_point now);
-    bool evaluate(Clock::time_point now);
+    int evaluate(Clock::time_point now);
     uint16_t next_mid();
     uint16_t query_load(const sMacAddr &agent, const sMacAddr &bssid);
     bool query_beacon(const Bss &target);
@@ -71,7 +79,13 @@ private:
     void check_traffic(ieee1905_1::CmduMessageRx &rx);
 
     db &m_db;
+    SteeringPolicy m_policy;
     Candidate m_candidate;
+    std::vector<Destination> m_targets;
+    size_t m_index  = 0;
+    int m_best_gain = 0;
+    Destination m_best{};
+    std::unordered_map<sMacAddr, Failure> m_failures;
     ieee1905_1::CmduMessageTx &m_tx;
     Send m_send;
     Now m_now;
@@ -83,6 +97,8 @@ private:
     std::weak_ptr<Station> m_sta;
     uint32_t m_generation    = 0;
     uint8_t m_source_channel = 0;
+    uint8_t m_source_class   = 0;
+    uint8_t m_primary_class  = 0;
     uint8_t m_target_channel = 0;
     uint8_t m_target_class   = 0;
     uint8_t m_target_number  = 0;

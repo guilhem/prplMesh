@@ -14,8 +14,8 @@
 #include <bcl/beerocks_mac_map.h>
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
-#include <bcl/son/prefer_6ghz.h>
 #include <bcl/son/son_wireless_utils.h>
+#include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <beerocks/tlvf/enums/eDfsState.h>
 #include <beerocks/tlvf/structs/sSupportedBandwidth.h>
@@ -113,7 +113,7 @@ private:
 
 public:
     /* Agent Configuration */
-    const bool prefer_6ghz = son::prefer_6ghz_enabled();
+    const bool steering_enabled = son::steering_enabled();
 
     struct sDeviceConf {
         struct sFrontRadio {
@@ -352,10 +352,11 @@ public:
                 std::chrono::steady_clock::time_point expires{};
                 sMacAddr controller{};
                 sMacAddr target{};
-                uint8_t primary  = 0;
-                uint8_t op_class = 0;
-                uint8_t channel  = 0;
-            } beacon_6ghz;
+                uint8_t primary_class = 0;
+                uint8_t primary       = 0;
+                uint8_t op_class      = 0;
+                uint8_t channel       = 0;
+            } steering_beacon;
         };
 
         wfa_map::tlvMetricReportingPolicy::sPolicy ap_metrics_reporting_policy{};

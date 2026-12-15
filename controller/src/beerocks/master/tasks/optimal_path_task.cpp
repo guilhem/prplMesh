@@ -72,7 +72,7 @@ void optimal_path_task::work()
         return;
     }
 
-    if (database.is_6ghz_candidate(station->mac)) {
+    if (database.config.scoring_enabled && !station->is_bSta()) {
         finish();
         return;
     }

@@ -6512,13 +6512,12 @@ void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv,
     const auto now = std::chrono::steady_clock::now();
     auto db        = AgentDB::get();
     beerocks_message::sNodeBssSteerRequest params{};
-    if (!db->prefer_6ghz || !gate::steering_opportunity(tlv, params)) {
+    if (!db->steering_enabled || !gate::steering_opportunity(tlv, params)) {
         return;
     }
 
     auto radio = db->get_radio_by_mac(params.cur_bssid, AgentDB::eMacType::BSSID);
-    if (!radio || radio->wifi_channel.get_freq_type() != FREQ_5G ||
-        db->steering_policy.btm_steering_disallowed.count(params.mac) ||
+    if (!radio || db->steering_policy.btm_steering_disallowed.count(params.mac) ||
         !gate::consume_steering_beacon(*radio, db->controller_info.bridge_mac, params, now,
                                        m_steering_cooldowns)) {
         return;

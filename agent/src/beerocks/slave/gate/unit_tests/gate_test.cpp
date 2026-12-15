@@ -246,8 +246,15 @@ TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_request
     bss.target_bss_channel_number         = 5;
     EXPECT_FALSE(accepts());
     bss.target_bss_operating_class = 81;
+    EXPECT_TRUE(accepts());
+    bss.target_bss_operating_class = 115;
+    EXPECT_FALSE(accepts());
+    bss.target_bss_channel_number = 44;
+    EXPECT_TRUE(accepts());
+    bss.target_bss_operating_class = 0;
     EXPECT_FALSE(accepts());
     bss.target_bss_operating_class = 131;
+    bss.target_bss_channel_number  = 5;
     EXPECT_TRUE(accepts());
     bss.target_bssid = source;
     EXPECT_FALSE(accepts());
@@ -301,6 +308,7 @@ protected:
 
     void SetUp() override
     {
+        radio.wifi_channel = beerocks::WifiChannel(44, beerocks::FREQ_5G, beerocks::BANDWIDTH_20);
         associate(sta);
         associate(other);
         auto &bss         = radio.front.bssids.front();
@@ -353,6 +361,58 @@ protected:
     }
 };
 
+TEST_F(SteeringObservation, AcceptsAllSixCrossBandDirectionsOnly)
+{
+    struct Band {
+        beerocks::eFreqType frequency;
+        uint8_t primary_class;
+        uint8_t primary;
+        uint8_t target_class;
+        uint8_t channel;
+    };
+    const Band bands[] = {
+        {beerocks::FREQ_24G, 81, 5, 83, 5},
+        {beerocks::FREQ_5G, 115, 44, 128, 42},
+        {beerocks::FREQ_6G, 131, 5, 133, 7},
+    };
+
+    for (const auto &from : bands) {
+        radio.wifi_channel =
+            beerocks::WifiChannel(from.primary, from.frequency, beerocks::BANDWIDTH_20);
+        for (const auto &to : bands) {
+            associate(sta);
+            select_client(sta);
+            queue.active.params.op_class  = to.primary_class;
+            queue.active.params.channel   = to.primary;
+            report().op_class()           = to.primary_class;
+            report().channel()            = to.primary;
+            params.target.operating_class = to.target_class;
+            params.target.channel         = to.channel;
+            record();
+            EXPECT_EQ(from.frequency != to.frequency, consume())
+                << int(from.primary_class) << " -> " << int(to.target_class);
+        }
+    }
+}
+
+TEST_F(SteeringObservation, DoesNotConfuseChannelFiveOnTwoBands)
+{
+    record();
+    params.target.operating_class = 81;
+    params.target.channel         = 5;
+    EXPECT_FALSE(consume());
+    params.target.operating_class = 131;
+    EXPECT_TRUE(consume());
+
+    // A report on 6 GHz does not answer a 2.4 GHz query on the same number.
+    queue.active.params.op_class = 81;
+    report().start_time()        = htonll(htole64(2));
+    record();
+    EXPECT_FALSE(consume());
+    params.target.operating_class = 81;
+    EXPECT_FALSE(consume());
+}
+
 TEST_F(SteeringObservation, MatchesControllerStationBssAndCenterOnce)
 {
     EXPECT_FALSE(consume());
@@ -394,10 +454,10 @@ TEST_F(SteeringObservation, RequiresPositiveDirectedLocalEvidence)
     record();
     EXPECT_FALSE(consume());
     radio.front.bssids.front().ssid = "home";
-    report().rcpi()                 = 89;
+    report().rcpi()                 = son::min_steering_rcpi - 1;
     record();
     EXPECT_FALSE(consume());
-    report().rcpi()       = 90;
+    report().rcpi()       = son::min_steering_rcpi;
     report().start_time() = htonll(htole64(2));
     report().op_class()   = 133;
     report().channel()    = 7;
