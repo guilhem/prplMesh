@@ -170,6 +170,8 @@ public:
     void assign_client_locating_task_id(int new_task_id, bool new_connection);
     int get_client_locating_task_id(bool new_connection);
 
+    uint32_t association_generation() const { return m_association_generation; }
+
     // Keep unsolicited EasyMesh observations separate from solicited roaming measurements.
     struct sBeaconObservation {
         std::chrono::steady_clock::time_point received;
@@ -235,6 +237,8 @@ private:
     bool m_handoff = false;
     std::chrono::steady_clock::time_point last_state_change;
 
+    void reset_association_evidence();
+    uint32_t m_association_generation = 0;
     std::unique_ptr<sBeaconObservation> m_latest_6ghz_beacon;
     class beacon_measurement;
     std::unordered_map<std::string, std::shared_ptr<beacon_measurement>> m_beacon_measurements;

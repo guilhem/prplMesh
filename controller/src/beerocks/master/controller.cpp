@@ -23,6 +23,7 @@
 #include "tasks/optimal_path_task.h"
 #include "tasks/service_prioritization_task.h"
 #include "tasks/topology_task.h"
+#include "tasks/voluntary_steering_task.h"
 #ifdef FEATURE_PRE_ASSOCIATION_STEERING
 #include "tasks/pre_association_steering/pre_association_steering_task.h"
 #endif
@@ -385,6 +386,22 @@ bool Controller::stop()
 void Controller::start_mandatory_tasks()
 {
     LOG(DEBUG) << "Start mandatory periodic tasks";
+
+    if (database.config.management_mode != BPL_MGMT_MODE_NOT_MULTIAP &&
+        !database.setting_certification_mode()) {
+        auto &trial = database.config.voluntary;
+        trial       = VoluntarySteeringConfig::from_environment();
+        if (trial.suggest && !database.config.assoc_sta_traffic_stats_inclusion_policy) {
+            LOG(WARNING) << "6 GHz suggestions require STA traffic statistics. Observing only.";
+            trial.suggest = false;
+        }
+        if (trial.sta != beerocks::net::network_utils::ZERO_MAC) {
+            m_task_pool.add_task(std::make_shared<VoluntarySteeringTask>(
+                database, cmdu_tx, [this](const sMacAddr &agent) {
+                    return son_actions::send_cmdu_to_agent(agent, cmdu_tx, database);
+                }));
+        }
+    }
 
     m_task_pool.add_task_check_mode<bml_task>("BML task", database.config.management_mode, database,
                                               cmdu_tx, m_task_pool);
@@ -2010,6 +2027,12 @@ bool Controller::handle_cmdu_1905_client_steering_btm_report_message(
     }
     LOG(DEBUG) << "sending ACK message back to agent";
     son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database);
+
+    // The voluntary task receives the same CMDU through the task pool. Even a late
+    // refusal must not change legacy capability counters or kill a roaming task.
+    if (database.config.voluntary.enrolled(steering_btm_report->sta_mac())) {
+        return true;
+    }
 
     std::string client_mac = tlvf::mac_to_string(steering_btm_report->sta_mac());
     wfa_map::tlvSteeringBTMReport::eBTMStatusCode status_code =

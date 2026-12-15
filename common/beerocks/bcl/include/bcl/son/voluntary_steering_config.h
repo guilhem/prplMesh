@@ -23,7 +23,11 @@ struct VoluntarySteeringConfig {
     sMacAddr target{};
     bool suggest = false;
 
-    bool owns(const sMacAddr &mac) const { return suggest && mac == sta; }
+    bool enrolled(const sMacAddr &mac) const
+    {
+        return sta != beerocks::net::network_utils::ZERO_MAC && mac == sta;
+    }
+    bool owns(const sMacAddr &mac) const { return suggest && enrolled(mac); }
 
     static VoluntarySteeringConfig parse(const char *mode, const char *client, const char *from,
                                          const char *to)

@@ -9,6 +9,7 @@
 #include "optimal_path_task.h"
 #include "../db/db_algo.h"
 #include "../son_actions.h"
+#include "voluntary_steering_task.h"
 
 #include <bcl/beerocks_utils.h>
 #include <bcl/beerocks_wifi_channel.h>
@@ -67,6 +68,11 @@ void optimal_path_task::work()
     auto station = database.get_station(tlvf::mac_from_string(sta_mac));
     if (!station) {
         TASK_LOG(ERROR) << "station " << sta_mac << " not found";
+        finish();
+        return;
+    }
+
+    if (database.config.voluntary.enrolled(station->mac)) {
         finish();
         return;
     }
@@ -146,8 +152,7 @@ void optimal_path_task::work()
             finish();
             return;
         } else if (current_radio_wifi_channel.get_freq_type() == eFreqType::FREQ_6G) {
-            TASK_LOG(ERROR) << "current_hostap " << current_hostap
-                            << " of 6GHz band is not supported. killing task";
+            TASK_LOG(DEBUG) << "No legacy PHY estimate for a 6 GHz source";
             finish();
             return;
         }
@@ -535,8 +540,8 @@ void optimal_path_task::work()
 
         if (database.get_radio_wifi_channel(tlvf::mac_from_string(current_hostap))
                 .get_freq_type() == eFreqType::FREQ_6G) {
-            TASK_LOG(ERROR) << "current hostap " << current_hostap
-                            << " of 6GHz band is not supported. return";
+            TASK_LOG(DEBUG) << "Source moved to 6 GHz during measurement";
+            finish();
             return;
         }
 
@@ -596,9 +601,9 @@ void optimal_path_task::work()
                 LOG(WARNING) << "empty wifi channel of " << hostap << " in DB. skip this iteration";
                 continue;
             }
-            if (radio_wifi_channel.get_freq_type() == eFreqType::FREQ_6G ||
-                sta_wifi_channel.get_freq_type() == eFreqType::FREQ_6G) {
-                TASK_LOG(ERROR) << "hostap " << hostap << " of 6GHz band is not supported. skip";
+            if (band_path(sta_wifi_channel.get_freq_type(), radio_wifi_channel.get_freq_type()) !=
+                BandPath::PhyEstimate) {
+                // A 6 GHz candidate needs a measured beacon and its own airtime sample.
                 continue;
             }
             int hostap_channel  = radio_wifi_channel.get_channel();
@@ -905,7 +910,9 @@ void optimal_path_task::work()
                     continue;
                 }
                 int hostap_channel = radio_wifi_channel.get_channel();
-                if (database.is_ap_out_of_band(hostap, sta_mac) ||
+                if (band_path(sta_wifi_channel.get_freq_type(),
+                              radio_wifi_channel.get_freq_type()) != BandPath::PhyEstimate ||
+                    database.is_ap_out_of_band(hostap, sta_mac) ||
                     (!database.is_radio_active(tlvf::mac_from_string(hostap))) ||
                     is_hostap_on_cs_process(hostap)) {
                     TASK_LOG(DEBUG) << "continue " << hostap;
@@ -951,7 +958,10 @@ void optimal_path_task::work()
                 for (const auto &radio_map_element : agent->radios) {
                     auto radio  = radio_map_element.second;
                     auto hostap = tlvf::mac_to_string(radio->radio_uid);
-                    if (hostap == current_hostap || database.is_ap_out_of_band(hostap, sta_mac) ||
+                    if (hostap == current_hostap ||
+                        band_path(sta_wifi_channel.get_freq_type(),
+                                  radio->wifi_channel.get_freq_type()) != BandPath::PhyEstimate ||
+                        database.is_ap_out_of_band(hostap, sta_mac) ||
                         (!database.is_radio_active(tlvf::mac_from_string(hostap)))) {
                         continue;
                     }
@@ -1296,9 +1306,9 @@ void optimal_path_task::work()
                 LOG(WARNING) << "empty wifi channel of " << hostap << " in DB. skip this iteration";
                 continue;
             }
-            if (radio_wifi_channel.get_freq_type() == eFreqType::FREQ_6G ||
-                sta_wifi_channel.get_freq_type() == eFreqType::FREQ_6G) {
-                TASK_LOG(ERROR) << "hostap " << hostap << " of 6GHz band is not supported. skip";
+            if (band_path(sta_wifi_channel.get_freq_type(), radio_wifi_channel.get_freq_type()) !=
+                BandPath::PhyEstimate) {
+                // A 6 GHz candidate needs a measured beacon and its own airtime sample.
                 continue;
             }
             int hostap_channel    = radio_wifi_channel.get_channel();
@@ -1569,6 +1579,15 @@ void optimal_path_task::work()
     }
     case SEND_STEER_ACTION: {
 
+        // Persistent preferences may bypass both PHY estimate loops.
+        auto target = database.get_bss(tlvf::mac_from_string(chosen_bssid));
+        auto source = station->get_bss();
+        if (!source || !target ||
+            band_path(source->radio.wifi_channel.get_freq_type(),
+                      target->radio.wifi_channel.get_freq_type()) != BandPath::PhyEstimate) {
+            finish();
+            return;
+        }
         state                = WAIT_FOR_HANDOVER;
         int steering_task_id = 0;
 
@@ -1632,27 +1651,15 @@ void optimal_path_task::work()
 
 bool optimal_path_task::check_if_sta_can_steer_to_ap(const std::string &ap_mac)
 {
-    bool hostap_is_5ghz = database.is_radio_5ghz(tlvf::mac_from_string(ap_mac));
-    bool sta_is_5ghz    = database.is_sta_5ghz(tlvf::mac_from_string(sta_mac));
-    LOG(DEBUG) << "Station Bands support: " << std::endl
-               << "2.4GHz: " << database.get_sta_24ghz_support(sta_mac) << std::endl
-               << "5GHz: " << database.get_sta_5ghz_support(sta_mac) << std::endl
-               << "6GHz: " << database.get_sta_6ghz_support(sta_mac) << std::endl;
-
-    if ((hostap_is_5ghz && !database.get_sta_5ghz_support(sta_mac)) ||
-        (!hostap_is_5ghz && !database.get_sta_24ghz_support(sta_mac)) ||
-        (!database.settings_client_band_steering() && (sta_is_5ghz != hostap_is_5ghz))) {
-        TASK_LOG(DEBUG) << "sta " << sta_mac << " cannot steer to hostap " << ap_mac << std::endl
-                        << "  hostap_is_5ghz = " << hostap_is_5ghz << std::endl
-                        << "  sta_is_5ghz = " << sta_is_5ghz << std::endl
-                        << "  node_5ghz_support = " << database.get_sta_5ghz_support(sta_mac)
-                        << std::endl
-                        << "  node_24ghz_support = " << database.get_sta_24ghz_support(sta_mac)
-                        << std::endl
-                        << "  client_band_steering = " << database.settings_client_band_steering();
+    auto source =
+        database.get_radio_wifi_channel(tlvf::mac_from_string(current_hostap)).get_freq_type();
+    auto target = database.get_radio_wifi_channel(tlvf::mac_from_string(ap_mac)).get_freq_type();
+    if (band_path(source, target) != BandPath::PhyEstimate ||
+        (source != target && !database.settings_client_band_steering())) {
         return false;
     }
-    return true;
+    return target == FREQ_5G ? database.get_sta_5ghz_support(sta_mac)
+                             : database.get_sta_24ghz_support(sta_mac);
 }
 
 void optimal_path_task::send_rssi_measurement_request(const sMacAddr &agent_mac,
