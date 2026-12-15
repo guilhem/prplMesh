@@ -75,7 +75,7 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
 }
 
 test('steering has one local flag and requires traffic statistics on controllers', async () => {
-    const agent = await formOptions('steering', {}, true);
+    const agent = await formOptions('steering', { 'config.prefer_6ghz': '1' }, true);
     assert.deepEqual(Object.keys(agent), ['prefer_6ghz']);
     assert.equal(agent.prefer_6ghz.type, Symbol.for('Flag'));
     assert.equal(agent.prefer_6ghz.default, '0');
@@ -83,8 +83,11 @@ test('steering has one local flag and requires traffic statistics on controllers
     assert.equal(agent.prefer_6ghz.validate('config', '1'), true);
     for (const role of ['Multi-AP-Controller', 'Multi-AP-Controller-and-Agent']) {
         for (const traffic_stats of [false, true]) {
-            const options = await formOptions('steering', {}, true, [], [], { role, traffic_stats });
-            assert.equal(options.prefer_6ghz.validate('config', '0'), true);
+            // LuCI passes the checkbox's HTML value even when the box is unchecked.
+            const values = { 'config.prefer_6ghz': '0' };
+            const options = await formOptions('steering', values, true, [], [], { role, traffic_stats });
+            assert.equal(options.prefer_6ghz.validate('config', '1'), true);
+            values['config.prefer_6ghz'] = '1';
             assert.equal(options.prefer_6ghz.validate('config', '1') === true, traffic_stats);
         }
     }

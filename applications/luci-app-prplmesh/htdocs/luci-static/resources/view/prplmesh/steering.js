@@ -67,7 +67,7 @@ return view.extend({
 				_('Enable this on the controller and each source access point. The destination only needs to report its radio load.'));
 			prefer.default = '0';
 			prefer.rmempty = false;
-			prefer.validate = (sid, value) => value !== '1' || !controller || state.traffic_stats ||
+			prefer.validate = sid => !controller || state.traffic_stats || prefer.formvalue(sid) !== '1' ||
 				_('Enable client traffic statistics in Settings first.');
 			nodes.push(mesh.notice(state), await m.render());
 		}
