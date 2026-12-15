@@ -14,6 +14,8 @@
 #include <beerocks/tlvf/beerocks_message.h>
 #include <beerocks/tlvf/beerocks_message_1905_vs.h>
 #include <beerocks/tlvf/beerocks_message_backhaul.h>
+#include <bitset>
+#include <cstring>
 #include <easylogging++.h>
 #include <tlvf/CmduMessageTx.h>
 
@@ -46,19 +48,15 @@ void ChannelScanTask::dump_agent_db_scan_results(const std::string &radio_name,
             continue;
         }
 
-        for (auto result_kv : radio->channel_scan_results) {
-            std::ostringstream chan_str;
-            auto result_k = std::get<0>(result_kv); // key : channel
-            auto result_v = std::get<1>(result_kv); // value : tuple <status, timestamp, scanResults
-            chan_str << "radio " << radio->front.iface_name << " channel "
-                     << int(std::get<0>(result_kv)) << " numOfSSIDs "
-                     << std::get<2>(result_v).size() << " status " << int(std::get<0>(result_v));
-
-            // if channel_list input vector is provided, only log channels in the vector
-            if (channel_list.empty() || (std::find(channel_list.begin(), channel_list.end(),
-                                                   result_k) != channel_list.end())) {
-                LOG(DEBUG) << chan_str.str();
+        for (const auto &entry : radio->channel_scan_results) {
+            if (!channel_list.empty() && std::find(channel_list.begin(), channel_list.end(),
+                                                   entry.first) == channel_list.end()) {
+                continue;
             }
+            const auto &result = entry.second;
+            LOG(DEBUG) << "radio " << radio->front.iface_name << " channel " << int(entry.first)
+                       << " numOfSSIDs " << std::get<2>(result).size() << " status "
+                       << int(std::get<0>(result));
         }
     }
     return;
@@ -72,21 +70,16 @@ void ChannelScanTask::dump_cached_results(const std::shared_ptr<sRadioScan> radi
         LOG(DEBUG) << "no radio with MAC " << radio_scan_info->radio_mac;
         return;
     }
-    auto name = radio->front.iface_name;
+    const auto &name = radio->front.iface_name;
     LOG(DEBUG) << "scan task cached scan results";
 
-    auto &results = radio_scan_info->cached_results;
-    for (auto op_cl : radio_scan_info->operating_classes) {
-        for (auto ch : op_cl.channel_list) {
-            std::ostringstream chan_str;
-            chan_str << "radio " << name << " channel " << int(ch.channel_number) << " numOfSSIDs ";
-            if (results.find(ch.channel_number) != results.end()) {
-                chan_str << radio_scan_info->cached_results.at(ch.channel_number).size();
-            } else {
-                chan_str << "0";
-            }
-            chan_str << " status " << int(ch.scan_status);
-            LOG(DEBUG) << chan_str.str();
+    const auto &results = radio_scan_info->cached_results;
+    for (const auto &op_cl : radio_scan_info->operating_classes) {
+        for (const auto &ch : op_cl.channel_list) {
+            const auto it = results.find(ch.channel_number);
+            LOG(DEBUG) << "radio " << name << " channel " << int(ch.channel_number)
+                       << " numOfSSIDs " << (it == results.end() ? 0 : it->second.size())
+                       << " status " << int(ch.scan_status);
         }
     }
 }
@@ -1546,7 +1539,7 @@ void ChannelScanTask::handle_backhaul_enable_event()
         scan_map.clear();
         tlvf_utils::get_channel_scan_map(radio, scan_map);
 
-        for (auto scan_elem : scan_map) {
+        for (const auto &scan_elem : scan_map) {
             for (auto chan : std::get<1>(scan_elem)) {
                 radio->channel_scan_results[chan] =
                     std::make_tuple(eScanStatus::SCAN_NOT_COMPLETED, now,
@@ -1592,12 +1585,12 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
     // Lambda function that fills the TLV neighbor structure.
     auto set_neighbor_in_scan_results_tlv =
         [](const beerocks_message::sChannelScanResults &neighbor,
-           std::shared_ptr<wfa_map::cNeighbors> neighbor_res) -> bool {
+           const std::shared_ptr<wfa_map::cNeighbors> &neighbor_res) -> bool {
         // BSSID
         neighbor_res->bssid() = neighbor.bssid;
 
         // SSID
-        if (!neighbor_res->set_ssid(neighbor.ssid, std::string(neighbor.ssid).length())) {
+        if (!neighbor_res->set_ssid(neighbor.ssid, strnlen(neighbor.ssid, sizeof(neighbor.ssid)))) {
             LOG(ERROR) << "Failed to set SSID";
             return false;
         }
@@ -1652,10 +1645,8 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
     // Lambda function that adds a Scan-Results TLV to the buffer.
     // The Lambda is also responsible for adding the found neighboring APs to the TLV
     auto add_scan_results_tlv_to_report =
-        [this, &set_neighbor_in_scan_results_tlv](
-            sMacAddr ruid, uint8_t operating_class, uint8_t channel, eScanStatus status,
-            std::chrono::system_clock::time_point timestamp, uint8_t utilization, uint8_t noise,
-            int dwell_time, std::vector<beerocks_message::sChannelScanResults> results) -> bool {
+        [this, &set_neighbor_in_scan_results_tlv](const sStoredScanResults &stored, size_t offset,
+                                                  size_t count) -> bool {
         LOG(DEBUG) << "Adding new Scan Results TLV";
         auto results_tlv = m_cmdu_tx.addClass<wfa_map::tlvProfile2ChannelScanResult>();
         if (!results_tlv) {
@@ -1664,12 +1655,12 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         }
 
         // Fill Scan Results TLV
-        results_tlv->radio_uid()       = ruid;
-        results_tlv->operating_class() = operating_class;
-        results_tlv->channel()         = channel;
+        results_tlv->radio_uid()       = stored.ruid;
+        results_tlv->operating_class() = stored.operating_class;
+        results_tlv->channel()         = stored.channel;
 
         // Set Results TLV status
-        results_tlv->success() = status;
+        results_tlv->success() = stored.status;
         if (results_tlv->success() != eScanStatus::SUCCESS) {
             // If results status is not successful, do not add the conditional fields in the TLV
             return true;
@@ -1678,7 +1669,7 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         std::shared_ptr<wfa_map::cRadioScanResult> scan_result = results_tlv->create_scan_result();
 
         // Set Results TLV timestamp
-        const auto result_timestamp = utils::get_ISO_8601_timestamp_string(timestamp);
+        const auto result_timestamp = utils::get_ISO_8601_timestamp_string(stored.timestamp);
         if (result_timestamp.empty()) {
             LOG(ERROR) << "Failed to create timestamp string for results";
             return false;
@@ -1689,14 +1680,14 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         }
 
         // Set stored scan results in Results TLV neighbor list
-        for (const auto &stored_neighbor : results) {
+        for (size_t i = 0; i < count; ++i) {
             auto tlv_neighbor_ptr = scan_result->create_neighbors_list();
             if (!tlv_neighbor_ptr) {
                 LOG(ERROR) << "Failed to create neighbor list";
                 return false;
             }
 
-            if (!set_neighbor_in_scan_results_tlv(stored_neighbor, tlv_neighbor_ptr)) {
+            if (!set_neighbor_in_scan_results_tlv(stored.results[offset + i], tlv_neighbor_ptr)) {
                 LOG(ERROR) << "Failed to fill neighbor structure";
                 return false;
             }
@@ -1706,8 +1697,8 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
                 return false;
             }
         }
-        scan_result->noise()       = noise;
-        scan_result->utilization() = utilization;
+        scan_result->noise()       = stored.noise;
+        scan_result->utilization() = stored.utilization;
 
         // WFA R2 test script has a bug that checks utilization for non zero value.
         // Setting the utilization to a non zero value is a W/A that needs to be
@@ -1715,7 +1706,7 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         if (scan_result->utilization() == 0) {
             scan_result->utilization() = 10;
         }
-        scan_result->aggregate_scan_duration() = dwell_time;
+        scan_result->aggregate_scan_duration() = stored.dwell_time;
         results_tlv->add_scan_result(scan_result);
 
         return true;
@@ -1779,6 +1770,9 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
     }
 
     const auto results_vec = get_scan_results_for_request(request);
+    if (!results_vec) {
+        return false;
+    }
     LOG(TRACE) << results_vec->size() << " results vectors found!";
 
     // Create new Report-Message
@@ -1802,13 +1796,12 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         return true;
     }
 
-    // Results parameters, used to ease the iteration process
-    auto stored_scan_results_iter = results_vec->begin();
-    auto results_neighbors        = stored_scan_results_iter->results;
-    auto neighbor_iterator        = results_neighbors.begin();
+    // Keep an offset into the owned snapshot while a channel spans multiple TLVs.
+    auto stored_scan_results_iter = results_vec->cbegin();
+    size_t neighbor_offset        = 0;
 
     // Iterate over the found results vector while there are still results
-    while (stored_scan_results_iter != results_vec->end()) {
+    while (stored_scan_results_iter != results_vec->cend()) {
         size_t remaining_buffer_size =
             calculate_remaining_buffer_size(db->controller_info.prplmesh_controller);
         LOG(TRACE) << "Remaining buffer size: " << remaining_buffer_size << " byte.";
@@ -1843,7 +1836,7 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         const size_t max_number_of_neighbors_that_can_be_added =
             (max_allowed_tlv_size - BASE_RESULTS_TLV_SIZE) / MAX_NEIGHBOR_SIZE;
         const size_t remaining_neighbors_to_be_sent =
-            std::distance(neighbor_iterator, results_neighbors.end());
+            stored_scan_results_iter->results.size() - neighbor_offset;
         const size_t number_of_neighbors_that_will_be_added =
             std::min(max_number_of_neighbors_that_can_be_added, remaining_neighbors_to_be_sent);
 
@@ -1853,34 +1846,18 @@ bool ChannelScanTask::send_channel_scan_report_to_controller(
         LOG(TRACE) << "Number of neighbors that will be added:"
                    << number_of_neighbors_that_will_be_added;
 
-        // Add Results-TLV to Report-Message
-        // this API receives a fragment of the results (that have enough space in buffer to add)
-        const auto results_fragment = std::vector<beerocks_message::sChannelScanResults>(
-            neighbor_iterator, neighbor_iterator + number_of_neighbors_that_will_be_added);
-        const auto results_tlv = add_scan_results_tlv_to_report(
-            stored_scan_results_iter->ruid, stored_scan_results_iter->operating_class,
-            stored_scan_results_iter->channel, stored_scan_results_iter->status,
-            stored_scan_results_iter->timestamp, stored_scan_results_iter->utilization,
-            stored_scan_results_iter->noise, stored_scan_results_iter->dwell_time,
-            results_fragment);
-        if (!results_tlv) {
+        if (!add_scan_results_tlv_to_report(*stored_scan_results_iter, neighbor_offset,
+                                            number_of_neighbors_that_will_be_added)) {
             LOG(ERROR) << "Failed to add Scan Result TLV to Channel Scan Report Message";
             return false;
         }
-        // Advance the iterator so next time we won't add the same neighors to the following TLV
-        neighbor_iterator += number_of_neighbors_that_will_be_added;
-
-        // Check if current results iterator is done
-        if (neighbor_iterator == results_neighbors.end()) {
-            stored_scan_results_iter++;
-            LOG(TRACE) << std::distance(stored_scan_results_iter, results_vec->end())
+        // Even an empty channel needs one TLV for its scan status.
+        neighbor_offset += number_of_neighbors_that_will_be_added;
+        if (neighbor_offset == stored_scan_results_iter->results.size()) {
+            ++stored_scan_results_iter;
+            neighbor_offset = 0;
+            LOG(TRACE) << std::distance(stored_scan_results_iter, results_vec->cend())
                        << " results vectors remaining!";
-            if (stored_scan_results_iter == results_vec->end()) {
-                // Iterator has reached the end of the results vector
-                continue;
-            }
-            results_neighbors = stored_scan_results_iter->results;
-            neighbor_iterator = results_neighbors.begin();
         }
     }
 
@@ -1903,7 +1880,7 @@ ChannelScanTask::get_scan_results_for_request(const std::shared_ptr<sScanRequest
     using ScanResults = std::tuple<eScanStatus, std::chrono::system_clock::time_point,
                                    std::vector<beerocks_message::sChannelScanResults>>;
     using ResultsMap  = std::unordered_map<uint8_t, ScanResults>;
-    std::vector<uint8_t> appended_channels;
+    std::bitset<UINT8_MAX + 1> appended_channels;
     // Add found results to final results
     auto add_scan_result = [&final_results, &appended_channels](
                                bool fresh_scan_requested, const sMacAddr &ruid,
@@ -1912,28 +1889,23 @@ ChannelScanTask::get_scan_results_for_request(const std::shared_ptr<sScanRequest
                                const std::chrono::system_clock::time_point &request_timestamp,
                                const std::chrono::system_clock::time_point &results_timestamp =
                                    std::chrono::system_clock::time_point::min(),
-                               std::vector<beerocks_message::sChannelScanResults> results =
-                                   std::vector<beerocks_message::sChannelScanResults>()) {
+                               const std::vector<beerocks_message::sChannelScanResults> &results =
+                                   {}) {
         // If a fresh scan was requested, return only "fresh" results.
         // Otherwise all results need to be returned
         if (!fresh_scan_requested ||
             (results_timestamp == request_timestamp ||
              results_timestamp == std::chrono::system_clock::time_point::min())) {
-            //extract the utilization and noise values ​​of the channel from sChannelScanResults and then delete
-            //only neighbor results should be kept
-            auto it             = std::find_if(results.begin(), results.end(),
-                                   [](const beerocks_message::sChannelScanResults &results) {
-                                       return results.spectrum_info_present;
-                                   });
+            const auto spectrum =
+                std::find_if(results.begin(), results.end(),
+                             [](const auto &result) { return result.spectrum_info_present; });
             uint8_t utilization = 0;
             uint8_t noise       = 0;
-            if (it != results.end()) {
-                utilization = it->utilization;
-                noise       = (it->noise_dBm < 0) ? ((it->noise_dBm + 110) * 2) : 220;
-                results.erase(it);
+            if (spectrum != results.end()) {
+                utilization = spectrum->utilization;
+                noise = (spectrum->noise_dBm < 0) ? ((spectrum->noise_dBm + 110) * 2) : 220;
             }
-            if (std::find(appended_channels.begin(), appended_channels.end(), channel) !=
-                appended_channels.end()) {
+            if (appended_channels[channel]) {
                 LOG(DEBUG) << "Results for channel " << channel
                            << " is already appended, adding only spectrum results for opclass: "
                            << operating_class;
@@ -1944,7 +1916,12 @@ ChannelScanTask::get_scan_results_for_request(const std::shared_ptr<sScanRequest
                 final_results->emplace_back(ruid, operating_class, channel, status,
                                             results_timestamp, dwell_time, utilization, noise,
                                             results);
-                appended_channels.push_back(channel);
+                // Remove the spectrum entry only from the report's copy of the neighbors.
+                if (spectrum != results.end()) {
+                    auto &neighbors = final_results->back().results;
+                    neighbors.erase(neighbors.begin() + (spectrum - results.begin()));
+                }
+                appended_channels[channel] = true;
             }
         }
     };
@@ -1987,6 +1964,7 @@ ChannelScanTask::get_scan_results_for_request(const std::shared_ptr<sScanRequest
     auto radio = db->get_radio_by_mac(request->radio_scans->radio_mac, AgentDB::eMacType::RADIO);
     if (!radio) {
         LOG(ERROR) << "Failed to get radio entry for MAC:" << request->radio_scans->radio_mac;
+        return nullptr;
     }
     const auto &stored_scan_results_map = radio->channel_scan_results;
     const bool fresh_scan_requested     = request_info->perform_fresh_scan ==
