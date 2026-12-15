@@ -22,6 +22,7 @@
 #include <netlink/genl/genl.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
+#include <sstream>
 #include <type_traits>
 
 //////////////////////////////////////////////////////////////////////////////
@@ -453,22 +454,19 @@ bool ap_wlan_hal_nl80211::refresh_radio_info()
                 // Compute frequency band out of parameter `hw_mode` in hostapd.conf
                 auto hw_mode = conf.get_head_value("hw_mode");
                 if (!hw_mode.empty()) {
-                    // The mode used by hostapd (11b, 11g, 11n, 11ac, 11ax) is governed by several
-                    // parameters in the configuration file. However, as explained in the comment below from
-                    // hostapd.conf, the hw_mode parameter is sufficient to determine the band.
-                    //
-                    // # Operation mode (a = IEEE 802.11a (5 GHz), b = IEEE 802.11b (2.4 GHz),
-                    // # g = IEEE 802.11g (2.4 GHz), ad = IEEE 802.11ad (60 GHz); a/g options are used
-                    // # with IEEE 802.11n (HT), too, to specify band). For IEEE 802.11ac (VHT), this
-                    // # needs to be set to hw_mode=a. For IEEE 802.11ax (HE) on 6 GHz this needs
-                    // # to be set to hw_mode=a.
-                    //
-                    // Note that this will need to be revisited for 6GHz operation, which we don't support
-                    // at the moment.
                     if ((hw_mode == "b") || (hw_mode == "g")) {
                         m_radio_info.frequency_band = beerocks::eFreqType::FREQ_24G;
                     } else if (hw_mode == "a") {
+                        // hostapd uses mode a for both 5 GHz and 6 GHz.
                         m_radio_info.frequency_band = beerocks::eFreqType::FREQ_5G;
+                        std::istringstream input(conf.get_head_value("op_class"));
+                        int op_class;
+                        if ((input >> op_class) && input.eof() && op_class > 0 &&
+                            op_class <= UINT8_MAX &&
+                            son::wireless_utils::which_freq_op_cls(static_cast<uint8_t>(op_class)) ==
+                                beerocks::eFreqType::FREQ_6G) {
+                            m_radio_info.frequency_band = beerocks::eFreqType::FREQ_6G;
+                        }
                     } else {
                         LOG(ERROR)
                             << "Unknown operation mode for interface " << m_radio_info.iface_name;
