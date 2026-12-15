@@ -73,6 +73,15 @@ agents.
 * Keep radio statistics and client measurements enabled. On the controller,
   keep `assoc_sta_traffic_stats_inclusion_policy` enabled. Without client
   traffic statistics the controller cannot confirm a move and disables the policy.
+* If the controller has a steering list, its combined `hostap_iface_steer_vaps`
+  entries must include both the source and destination interfaces, including
+  any remote interfaces. Check the names advertised by the agents.
+
+On each access point, run `iw dev` to identify the interface and its frequency.
+Run `iw dev phy1-ap0 survey dump` twice a few seconds apart, substituting
+the actual interface. The active frequency must have the `[in use]` marker
+and advancing channel time counters. A missing marker or a permanently
+zero active time prevents the controller from evaluating that radio.
 
 Use [Band steering in LuCI](luci.md#prefer-6-ghz) or run these commands
 on **each source agent**, then on the **controller**. A destination-only

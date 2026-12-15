@@ -66,8 +66,7 @@ jobs:
           persist-credentials: false
       - name: Install SDK prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential bison flex gawk gettext \
+          ./tools/openwrt/install-prerequisites.sh build-essential bison flex gawk gettext \
             libncurses-dev libssl-dev perl python3-setuptools rsync unzip zlib1g-dev zstd
       - name: Build LuCI and French translations once
         env:
@@ -111,8 +110,7 @@ jobs:
           persist-credentials: false
       - name: Install SDK prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential bison flex gawk gettext \
+          ./tools/openwrt/install-prerequisites.sh build-essential bison flex gawk gettext \
             libncurses-dev libssl-dev python3-setuptools python3-yaml rsync unzip zlib1g-dev zstd
       - name: Build ${{ matrix.arch }}
         env:
@@ -148,9 +146,7 @@ jobs:
           path: previous
           persist-credentials: false
       - name: Install packaging and emulation prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-yaml zstd qemu-user
+        run: ./tools/openwrt/install-prerequisites.sh python3-yaml zstd qemu-user
       - name: Test both feeds under QEMU with a disposable signing key
         env:
           TMPDIR: ${{ runner.temp }}
@@ -187,8 +183,7 @@ jobs:
           path: ${{ runner.temp }}/input
       - name: Install packaging prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-yaml zstd
+          ./tools/openwrt/install-prerequisites.sh python3-yaml zstd
           TMPDIR="$RUNNER_TEMP" ./tools/openwrt/build-luci.sh --tools "$RUNNER_TEMP/tools"
       - name: Sign both feeds
         env:
