@@ -305,7 +305,7 @@ private:
      * 
      * @param[in] request request object
      * 
-     * @return Stored Result vector containing all stored results for the given request
+     * @return Snapshot of matching results, possibly empty, or nullptr if the radio is missing.
      */
     std::shared_ptr<StoredResultsVector>
     get_scan_results_for_request(const std::shared_ptr<sScanRequest> request);
