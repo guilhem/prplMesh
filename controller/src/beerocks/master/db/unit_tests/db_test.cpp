@@ -710,6 +710,7 @@ protected:
         ieee1905_1::CmduMessageRx rx(output, tx.getMessageLength());
         ASSERT_TRUE(rx.parse());
         ASSERT_NE(0, rx.getMessageId());
+        ASSERT_NE(UINT16_MAX, rx.getMessageId());
         switch (rx.getMessageType()) {
         case Message::AP_METRICS_QUERY_MESSAGE: {
             auto query = rx.getClass<wfa_map::tlvApMetricQuery>();
@@ -961,6 +962,23 @@ TEST_F(Voluntary, accepted_without_reassociation_times_out)
     advance(290);
     EXPECT_EQ(3U, queries);
     EXPECT_EQ(0U, trial->successes());
+}
+
+TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_success)
+{
+    ASSERT_NO_FATAL_FAILURE(offer());
+    advance(31);
+    m_db->set_station_bss(sta, target);
+    sta->al_mac = remote;
+    advance(310);
+    m_db->set_station_bss(sta, source);
+    sta->al_mac = sender;
+    advance(10);
+    advance(290);
+    EXPECT_EQ(3U, queries);
+    EXPECT_EQ(0U, trial->successes());
+    advance(10);
+    EXPECT_EQ(4U, queries);
 }
 
 TEST_F(Voluntary, requires_two_distinct_target_traffic_samples_and_cools_down_on_return)

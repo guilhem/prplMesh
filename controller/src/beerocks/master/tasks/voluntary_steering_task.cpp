@@ -113,9 +113,10 @@ bool VoluntarySteeringTask::refresh_candidate(Station &sta, const Bss &source, c
 
 uint16_t VoluntarySteeringTask::next_mid()
 {
-    // A zero MID asks the transport to allocate its own identifier.
-    if (++m_mid == 0) {
-        ++m_mid;
+    // Zero asks the broker to assign a MID. The agent reserves UINT16_MAX
+    // for periodic metrics, whose responses cannot be correlated to a query.
+    if (++m_mid == UINT16_MAX) {
+        m_mid = 0x8000;
     }
     return m_mid;
 }
@@ -196,6 +197,11 @@ void VoluntarySteeringTask::work()
     auto sta       = m_db.m_stations.get(m_config.sta);
     auto bss       = sta && sta->state == STATE_CONNECTED ? sta->get_bss() : nullptr;
     bool on_target = bss && bss->bssid == m_config.target;
+    // Also remember independent or late roams. They cannot count as a
+    // successful offer, but a return to the source must still cool down.
+    if (on_target && now >= m_deadline) {
+        m_on_target = true;
+    }
     if (m_on_target && bss && bss->bssid == m_config.source) {
         m_on_target = false;
         cooldown("returned to source");
