@@ -17,6 +17,9 @@ https://github.com/openwrt/packages/tree/38964b237e86f50b710b6784c883f0235d6435d
 Fork changes, SDK selection and APK build scripts
 https://github.com/guilhem/prplMesh/tree/3470454d9f1abf261f01b126c40fe1fb89e4087c/tools/openwrt
 
+LuCI application and French translation (BSD-2-Clause-Patent) 1.0.0-r1
+https://github.com/guilhem/prplMesh/tree/46cf375eda163ccf09abfdb7271094d3e87dbdb8/applications/luci-app-prplmesh
+
 Attribution
 -----------
 
