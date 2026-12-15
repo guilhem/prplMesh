@@ -26,10 +26,12 @@ fi
 
 unpack() {
     local url=$1 sha=$2 dest=$3
+    shift 3
     curl -fsSL --retry 3 "$url" -o "$work/archive"
     echo "$sha  $work/archive" | sha256sum -c -
     mkdir "$work/$dest"
-    tar --no-same-owner --strip-components=1 -xf "$work/archive" -C "$work/$dest"
+    tar --no-same-owner --strip-components=1 -xf "$work/archive" -C "$work/$dest" "$@"
+    rm -- "$work/archive"
 }
 
 build() (
@@ -102,10 +104,15 @@ sign_and_test() (
 )
 
 source_feed=
+sdk_files=()
 if [[ $# == 3 ]]; then
     source_feed=$(realpath -e -- "$2")
     mkdir "$work/source-keys"
     cp -- "$3" "$work/source-keys/prplmesh.pem"
+    # Repacking only needs apk, fakeroot, their wrappers and host libraries.
+    sdk_files=(--wildcards --exclude='libclang*' --exclude='libLLVM*'
+               '*/staging_dir/host/bin/*apk*' '*/staging_dir/host/bin/*fake*'
+               '*/staging_dir/host/lib/*.so*')
 else
     # Backport just the fork's Release flags and radio detection changes to 6.2.0.
     # OpenWrt patch 150 already adds <sstream> to the nl80211 implementation.
@@ -120,7 +127,7 @@ unpack https://sources.openwrt.org/openwrt-keyring-2025.12.10~f0670054.tar.zst \
     a8e0c09678109c576a54ed5101ac83131015533da899c10d9e276c200cf97b1b keyring
 targets=https://downloads.openwrt.org/releases/$release/targets
 unpack "$targets/ramips/mt7621/openwrt-sdk-$release-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
-    e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0 mipsel_24kc
+    e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0 mipsel_24kc "${sdk_files[@]}"
 if [[ -z $source_feed ]]; then
     unpack "$targets/rockchip/armv8/openwrt-sdk-$release-rockchip-armv8_gcc-14.3.0_musl.Linux-x86_64.tar.zst" \
         2a45cbfa7e6cce588d006039205afba03bd242e90d2df4dc442920716a642ce0 aarch64_generic
