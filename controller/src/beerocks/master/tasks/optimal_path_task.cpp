@@ -72,7 +72,7 @@ void optimal_path_task::work()
         return;
     }
 
-    if (database.config.voluntary.enrolled(station->mac)) {
+    if (database.is_6ghz_candidate(station->mac)) {
         finish();
         return;
     }

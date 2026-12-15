@@ -40,6 +40,7 @@ class cACTION_APMANAGER_WDS_IFACE_NOTIFICATION;
 } // namespace beerocks_message
 
 namespace beerocks {
+class LinkMetricsCollectionTask;
 namespace bpl {
 enum class eErrorCode;
 }
@@ -555,6 +556,7 @@ public:
     std::shared_ptr<btl::BrokerClient> m_broker_client;
 
     std::shared_ptr<ServicePrioritizationTask> m_service_prioritization_task_configurator;
+    std::shared_ptr<LinkMetricsCollectionTask> m_link_metrics;
 
 private:
     /**
@@ -609,8 +611,7 @@ private:
                                             ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_client_association_request(ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_1905_higher_layer_data_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
-    // The voluntary policy enrolls exactly one station per agent.
-    std::chrono::steady_clock::time_point m_next_steering_opportunity{};
+    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_steering_cooldowns;
     void handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid);
     bool handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
                                         const sMacAddr &src_mac);

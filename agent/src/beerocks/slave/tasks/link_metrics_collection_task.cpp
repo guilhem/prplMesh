@@ -9,6 +9,7 @@
 #include "link_metrics_collection_task.h"
 
 #include "../agent_db.h"
+#include "../gate/steering_opportunity.h"
 #include "../helpers/link_metrics/ieee802_11_link_metrics_collector.h"
 #include "../helpers/link_metrics/ieee802_3_link_metrics_collector.h"
 #include "../helpers/media_type.h"
@@ -443,6 +444,15 @@ void LinkMetricsCollectionTask::handle_beacon_response(ieee1905_1::CmduMessageRx
     cmdu_rx.setMessageId(0);
     if (m_btl_ctx.forward_cmdu_to_controller(cmdu_rx)) {
         queue.responded = true;
+        auto db         = AgentDB::get();
+        if (db->prefer_6ghz && queue.controller == db->controller_info.bridge_mac) {
+            auto radio =
+                db->get_radio_by_mac(response->associated_sta_mac(), AgentDB::eMacType::CLIENT);
+            if (radio && radio->wifi_channel.get_freq_type() == FREQ_5G) {
+                gate::record_steering_beacon(*radio, queue, *response,
+                                             BeaconQueryQueue::Clock::now());
+            }
+        }
     }
 }
 

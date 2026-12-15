@@ -189,11 +189,15 @@ TEST(gate_beacon_response_test, loading_1905_from_vs_response)
     EXPECT_EQ(check_response->associated_sta_mac(), associated_sta_mac_2);
 }
 
+using namespace std::chrono_literals;
+constexpr sMacAddr sta{{2, 0, 0, 0, 0, 1}};
+constexpr sMacAddr source{{2, 0, 0, 0, 0, 2}};
+constexpr sMacAddr target{{2, 0, 0, 0, 0, 3}};
+constexpr sMacAddr controller{{2, 0, 0, 0, 0, 4}};
+constexpr sMacAddr other{{2, 0, 0, 0, 0, 5}};
 
-TEST(steering_opportunity, requires_enrolled_pair_and_never_requests_disassociation)
+TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_requests_disassociation)
 {
-    const auto trial = son::VoluntarySteeringConfig::parse(
-        "suggest", "02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03");
     uint8_t bytes[256]{};
     ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
     ASSERT_TRUE(tx.create(19, ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE));
@@ -201,24 +205,24 @@ TEST(steering_opportunity, requires_enrolled_pair_and_never_requests_disassociat
     auto tlv      = tx.addClass<Request>();
     ASSERT_TRUE(tlv);
     beerocks_message::sNodeBssSteerRequest out{};
-    auto accepts = [&]() { return beerocks::gate::steering_opportunity(trial, *tlv, out); };
-    tlv->bssid()                          = trial.source;
+    auto accepts = [&]() { return beerocks::gate::steering_opportunity(*tlv, out); };
+    tlv->bssid() = source;
     tlv->steering_opportunity_window_sec() = 10;
     EXPECT_FALSE(accepts());
     ASSERT_TRUE(tlv->alloc_sta_list(1));
     ASSERT_TRUE(tlv->alloc_target_bssid_list(1));
-    std::get<1>(tlv->sta_list(0))         = trial.sta;
-    auto &bss                             = std::get<1>(tlv->target_bssid_list(0));
-    bss.target_bssid                      = trial.target;
-    bss.target_bss_operating_class        = 133;
-    bss.target_bss_channel_number         = 7;
+    std::get<1>(tlv->sta_list(0))  = sta;
+    auto &bss                      = std::get<1>(tlv->target_bssid_list(0));
+    bss.target_bssid               = target;
+    bss.target_bss_operating_class = 133;
+    bss.target_bss_channel_number  = 7;
 
-    EXPECT_FALSE(beerocks::gate::steering_opportunity({}, *tlv, out));
     out.disassoc_timer_ms = 100;
     out.disassoc_imminent = 1;
     ASSERT_TRUE(accepts());
-    EXPECT_EQ(out.cur_bssid, trial.source);
-    EXPECT_EQ(out.target.bssid, trial.target);
+    EXPECT_EQ(out.mac, sta);
+    EXPECT_EQ(out.cur_bssid, source);
+    EXPECT_EQ(out.target.bssid, target);
     EXPECT_EQ(out.target.channel, 7);
     EXPECT_EQ(out.target.operating_class, 133);
     EXPECT_EQ(out.target.reason, -1);
@@ -229,26 +233,212 @@ TEST(steering_opportunity, requires_enrolled_pair_and_never_requests_disassociat
 
     tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
     EXPECT_FALSE(accepts());
-    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
+    tlv->request_flags().request_mode  = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
     tlv->btm_disassociation_timer_ms() = 100;
     EXPECT_FALSE(accepts());
-    tlv->btm_disassociation_timer_ms() = 0;
+    tlv->btm_disassociation_timer_ms()                   = 0;
     tlv->request_flags().btm_disassociation_imminent_bit = 1;
     EXPECT_FALSE(accepts());
     tlv->request_flags().btm_disassociation_imminent_bit = 0;
-    tlv->request_flags().btm_abridged_bit = 1;
+    tlv->request_flags().btm_abridged_bit                = 1;
     EXPECT_FALSE(accepts());
     tlv->request_flags().btm_abridged_bit = 0;
-    bss.target_bss_channel_number = 5;
+    bss.target_bss_channel_number         = 5;
     EXPECT_FALSE(accepts());
     bss.target_bss_operating_class = 81;
     EXPECT_FALSE(accepts());
     bss.target_bss_operating_class = 131;
     EXPECT_TRUE(accepts());
-    bss.target_bssid = trial.source;
+    bss.target_bssid = source;
     EXPECT_FALSE(accepts());
-    bss.target_bssid = trial.target;
-    std::get<1>(tlv->sta_list(0)) = trial.source;
+    bss.target_bssid              = target;
+    std::get<1>(tlv->sta_list(0)) = source;
     EXPECT_FALSE(accepts());
+    std::get<1>(tlv->sta_list(0)) = {};
+    EXPECT_FALSE(accepts());
+    std::get<1>(tlv->sta_list(0)) = other;
+    EXPECT_TRUE(accepts());
+    EXPECT_EQ(out.mac, other);
+    bss.target_bssid.oct[0] = 1;
+    EXPECT_FALSE(accepts());
+    bss.target_bssid                       = target;
+    tlv->steering_opportunity_window_sec() = 0;
+    EXPECT_FALSE(accepts());
+    tlv->steering_opportunity_window_sec() = 10;
+    tlv->sta_list_length()                 = 2;
+    EXPECT_FALSE(accepts());
+    tlv->sta_list_length()          = 1;
+    tlv->target_bssid_list_length() = 2;
+    EXPECT_FALSE(accepts());
+}
+
+class SteeringObservation : public testing::Test {
+protected:
+    using Radio  = beerocks::AgentDB::sRadio;
+    using Clock  = beerocks::BeaconQueryQueue::Clock;
+    using Report = wfa_map::cMeasurementReportElement;
+    Radio radio{"wlan1", "wlan1-sta"};
+    beerocks::BeaconQueryQueue queue;
+    beerocks_message::sNodeBssSteerRequest params{};
+    std::unordered_map<sMacAddr, Clock::time_point> cooldowns;
+    const Clock::time_point start = Clock::now();
+    uint8_t bytes[256]{};
+    std::shared_ptr<wfa_map::tlvBeaconMetricsResponse> response;
+
+    void associate(sMacAddr mac)
+    {
+        radio.associated_clients.erase(mac);
+        radio.associated_clients.emplace(mac, Radio::sClient{source, 0, bytes, 1});
+    }
+
+    void select_client(sMacAddr mac)
+    {
+        params.mac                     = mac;
+        queue.active.params.sta_mac    = mac;
+        response->associated_sta_mac() = mac;
+        queue.association_time         = radio.associated_clients.at(mac).association_time;
+    }
+
+    void SetUp() override
+    {
+        associate(sta);
+        associate(other);
+        auto &bss         = radio.front.bssids.front();
+        bss.mac           = source;
+        bss.fronthaul_bss = true;
+        bss.ssid          = "home";
+        queue.controller  = controller;
+        queue.active.sent = 1;
+        auto &query       = queue.active.params;
+        query.op_class    = 131;
+        query.channel     = 5;
+        query.bssid       = target;
+        std::copy_n("home", 5, query.ssid);
+        params.cur_bssid              = source;
+        params.target.bssid           = target;
+        params.target.operating_class = 133;
+        params.target.channel         = 7;
+
+        ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+        ASSERT_TRUE(tx.create(19, ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE));
+        auto tlv = tx.addClass<wfa_map::tlvBeaconMetricsResponse>();
+        ASSERT_TRUE(tlv);
+        tlv->associated_sta_mac() = sta;
+        auto report               = tlv->create_measurement_report_list();
+        ASSERT_TRUE(report);
+        report->length()     = Report::get_initial_size() - 2;
+        report->op_class()   = 131;
+        report->channel()    = 5;
+        report->bssid()      = target;
+        report->rcpi()       = 90;
+        report->start_time() = htonll(htole64(1));
+        ASSERT_TRUE(tlv->add_measurement_report_list(report));
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        response = rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
+        ASSERT_TRUE(response);
+        select_client(sta);
+    }
+
+    Report &report() { return std::get<1>(response->measurement_report_list(0)); }
+    void record(std::chrono::seconds elapsed = 0s)
+    {
+        beerocks::gate::record_steering_beacon(radio, queue, *response, start + elapsed);
+    }
+    bool consume(std::chrono::seconds elapsed = 10s, sMacAddr sender = controller)
+    {
+        return beerocks::gate::consume_steering_beacon(radio, sender, params, start + elapsed,
+                                                       cooldowns);
+    }
+};
+
+TEST_F(SteeringObservation, MatchesControllerStationBssAndCenterOnce)
+{
+    EXPECT_FALSE(consume());
+    record();
+    EXPECT_FALSE(consume(10s, other));
+    params.mac = other;
+    EXPECT_FALSE(consume());
+    params.mac       = sta;
+    params.cur_bssid = other;
+    EXPECT_FALSE(consume());
+    params.cur_bssid    = source;
+    params.target.bssid = other;
+    EXPECT_FALSE(consume());
+    params.target.bssid   = target;
+    params.target.channel = 23;
+    EXPECT_FALSE(consume());
+    params.target.channel = 7;
+    EXPECT_TRUE(consume());
+    EXPECT_FALSE(consume());
+    record(11s);
+    EXPECT_FALSE(consume(12s)); // Replayed TSF.
+}
+
+TEST_F(SteeringObservation, RequiresPositiveDirectedLocalEvidence)
+{
+    response->reserved() = Report::BEACON_REPORT_RESP_NO_REPORT;
+    record();
+    EXPECT_FALSE(consume());
+    response->reserved()            = Report::BEACON_REPORT_RESP_SUCCESS;
+    report().measurement_req_mode() = 1;
+    record();
+    EXPECT_FALSE(consume());
+    report().measurement_req_mode() = 0;
+    report().bssid()                = other;
+    record();
+    EXPECT_FALSE(consume());
+    report().bssid()                = target;
+    radio.front.bssids.front().ssid = "guest";
+    record();
+    EXPECT_FALSE(consume());
+    radio.front.bssids.front().ssid = "home";
+    report().rcpi()                 = 89;
+    record();
+    EXPECT_FALSE(consume());
+    report().rcpi()       = 90;
+    report().start_time() = htonll(htole64(2));
+    report().op_class()   = 133;
+    report().channel()    = 7;
+    record();
+    params.target.operating_class = 131;
+    params.target.channel         = 5;
+    EXPECT_FALSE(consume());
+    params.target.operating_class = 133;
+    params.target.channel         = 7;
+    EXPECT_TRUE(consume());
+}
+
+TEST_F(SteeringObservation, ExpiresAndDoesNotSurviveReassociation)
+{
+    record();
+    EXPECT_FALSE(consume(15s));
+    report().start_time() = htonll(htole64(2));
+    record(16s);
+    associate(sta);
+    EXPECT_FALSE(consume(18s));
+    queue.association_time = radio.associated_clients.at(sta).association_time - 1s;
+    record(18s); // Old association's collection.
+    EXPECT_FALSE(consume(19s));
+    select_client(sta);
+    record(19s);
+    EXPECT_TRUE(consume(20s));
+}
+
+TEST_F(SteeringObservation, CooldownFollowsClientAcrossAssociationsOnly)
+{
+    cooldowns[sta] = start + 5min;
+    record();
+    EXPECT_FALSE(consume());
+    select_client(other);
+    record();
+    EXPECT_TRUE(consume());
+    associate(sta);
+    select_client(sta);
+    record(296s);
+    EXPECT_FALSE(consume(299s));
+    EXPECT_TRUE(consume(300s));
+    EXPECT_TRUE(cooldowns.empty());
 }
 } // namespace

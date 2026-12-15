@@ -8,8 +8,10 @@
 
 #pragma once
 
-#include <bcl/son/son_wireless_utils.h>
-#include <bcl/son/voluntary_steering_config.h>
+#include "agent_db.h"
+#include "tasks/beacon_query_queue.h"
+#include <bcl/son/beacon_6ghz.h>
+#include <bcl/son/prefer_6ghz.h>
 #include <beerocks/tlvf/beerocks_message_apmanager.h>
 #include <tlvf/wfa_map/tlvSteeringRequest.h>
 
@@ -18,13 +20,11 @@ namespace gate {
 
 // A steering opportunity may always be declined. Do not pass an opportunity to
 // the mandate handler, which can disconnect a client that cannot accept BTM.
-inline bool steering_opportunity(const son::VoluntarySteeringConfig &trial,
-                                 wfa_map::tlvSteeringRequest &request,
+inline bool steering_opportunity(wfa_map::tlvSteeringRequest &request,
                                  beerocks_message::sNodeBssSteerRequest &out)
 {
     using Utils = son::wireless_utils;
-    if (!trial.suggest || request.bssid() != trial.source ||
-        request.request_flags().request_mode !=
+    if (request.request_flags().request_mode !=
             wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_OPPORTUNITY ||
         !request.steering_opportunity_window_sec() || request.btm_disassociation_timer_ms() ||
         request.request_flags().btm_disassociation_imminent_bit ||
@@ -35,26 +35,110 @@ inline bool steering_opportunity(const son::VoluntarySteeringConfig &trial,
 
     auto sta    = request.sta_list(0);
     auto target = request.target_bssid_list(0);
-    if (!std::get<0>(sta) || !trial.owns(std::get<1>(sta)) || !std::get<0>(target)) {
+    if (!std::get<0>(sta) || !std::get<0>(target)) {
         return false;
     }
 
+    const auto &mac = std::get<1>(sta);
     const auto &bss = std::get<1>(target);
     auto op_class   = bss.target_bss_operating_class;
     auto channel    = bss.target_bss_channel_number;
-    if (bss.target_bssid != trial.target || Utils::which_freq_op_cls(op_class) != FREQ_6G ||
+    if (!son::valid_steering_addresses(mac, request.bssid(), bss.target_bssid) ||
+        Utils::which_freq_op_cls(op_class) != FREQ_6G ||
         !Utils::is_channel_in_operating_class(op_class, channel)) {
         return false;
     }
 
     out                        = {};
-    out.mac                    = trial.sta;
-    out.cur_bssid              = trial.source;
-    out.target.bssid           = trial.target;
+    out.mac                    = mac;
+    out.cur_bssid              = request.bssid();
+    out.target.bssid           = bss.target_bssid;
     out.target.operating_class = op_class;
     out.target.channel         = channel;
     out.target.reason          = -1;
     out.voluntary              = 1;
+    return true;
+}
+
+// Only retain directed measurements from the live association. A broadcast scan,
+// an empty response or a replay cannot authorize a steering opportunity.
+inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueue &queue,
+                                   wfa_map::tlvBeaconMetricsResponse &response,
+                                   BeaconQueryQueue::Clock::time_point now)
+{
+    const auto &query = queue.active.params;
+    auto sta          = radio.associated_clients.find(response.associated_sta_mac());
+    if (sta == radio.associated_clients.end() || query.sta_mac != sta->first ||
+        queue.association_time != sta->second.association_time || query.op_class != 131 ||
+        !son::wireless_utils::is_channel_in_operating_class(131, query.channel) ||
+        !queue.active.channels.empty() || !queue.active.sent) {
+        return;
+    }
+
+    auto &seen        = sta->second.beacon_6ghz;
+    seen.expires      = {};
+    const auto &bsses = radio.front.bssids;
+    if (!son::valid_beacon_response(response) ||
+        std::none_of(bsses.begin(), bsses.end(), [&](const auto &bss) {
+            return bss.mac == sta->second.bssid && bss.fronthaul_bss && !bss.ssid.empty() &&
+                   bss.ssid == query.ssid;
+        })) {
+        return;
+    }
+    for (size_t i = 0; i < response.measurement_report_list_length(); ++i) {
+        auto entry = response.measurement_report_list(i);
+        if (!std::get<0>(entry)) {
+            return;
+        }
+        auto &report   = std::get<1>(entry);
+        const auto tsf = son::beacon_6ghz_tsf(report);
+        if (tsf <= seen.tsf || report.bssid() != query.bssid ||
+            !queue.active.matches(report.bssid(), {report.op_class(), report.channel()})) {
+            continue;
+        }
+        seen.tsf        = tsf;
+        seen.controller = queue.controller;
+        seen.target     = report.bssid();
+        seen.primary    = query.channel;
+        seen.op_class   = report.op_class();
+        seen.channel    = report.channel();
+        seen.expires    = report.rcpi() >= son::min_6ghz_rcpi ? now + std::chrono::seconds(15)
+                                                              : BeaconQueryQueue::Clock::time_point{};
+    }
+}
+
+inline bool consume_steering_beacon(
+    AgentDB::sRadio &radio, const sMacAddr &controller,
+    const beerocks_message::sNodeBssSteerRequest &params, BeaconQueryQueue::Clock::time_point now,
+    std::unordered_map<sMacAddr, BeaconQueryQueue::Clock::time_point> &cooldowns)
+{
+    auto sta = radio.associated_clients.find(params.mac);
+    if (sta == radio.associated_clients.end() || sta->second.bssid != params.cur_bssid) {
+        return false;
+    }
+    auto &seen         = sta->second.beacon_6ghz;
+    const auto &target = params.target;
+    // The controller requests a primary channel and may advertise a wider center.
+    const BeaconQuery::Channel primary{131, seen.primary};
+    if (now >= seen.expires || controller != seen.controller || seen.target != target.bssid ||
+        !primary.matches({target.operating_class, target.channel}) ||
+        (seen.op_class != 131 &&
+         (seen.op_class != target.operating_class || seen.channel != target.channel))) {
+        return false;
+    }
+    // A client that rejoined during the cooldown must still wait. Avoid evicting
+    // unexpired entries if there is continuous churn in the associated clients.
+    for (auto it = cooldowns.begin(); it != cooldowns.end();) {
+        if (now >= it->second) {
+            it = cooldowns.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (cooldowns.count(params.mac) || cooldowns.size() >= 256) {
+        return false;
+    }
+    seen.expires = {};
     return true;
 }
 

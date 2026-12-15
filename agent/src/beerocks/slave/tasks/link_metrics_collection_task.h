@@ -50,6 +50,8 @@ public:
     void work() override;
     void handle_event(uint8_t event_enum_value, const void *event_obj) override;
 
+    bool has_beacon_query(const sMacAddr &sta) const { return m_beacon_queries.count(sta); }
+
     /**
      * @brief eEvent list is used on link metrics task.
      *

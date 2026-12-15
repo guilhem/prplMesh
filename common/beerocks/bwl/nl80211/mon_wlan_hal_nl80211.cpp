@@ -9,7 +9,6 @@
 #include "mon_wlan_hal_nl80211.h"
 
 #include <bcl/beerocks_utils.h>
-#include <bcl/son/voluntary_steering_config.h>
 #include <bcl/network/network_utils.h>
 #include <bwl/key_value_parser.h>
 
@@ -91,16 +90,13 @@ mon_wlan_hal_nl80211::~mon_wlan_hal_nl80211() {}
 
 bool mon_wlan_hal_nl80211::update_radio_stats(SRadioStats &radio_stats)
 {
-    // Avoid additional netlink polling on installations outside the trial.
-    static const auto trial = son::VoluntarySteeringConfig::from_environment();
-    radio_stats.utilization = 0;
-    if (trial.sta != beerocks::net::network_utils::ZERO_MAC) {
-        nl80211_client::SurveyInfo survey;
-        if (m_nl80211_client->get_survey_info(get_iface_name(), survey)) {
-            radio_stats.utilization = survey.sample_utilization(m_previous_survey);
-        } else {
-            m_previous_survey = {};
-        }
+    // Both serving and candidate radios report load on the regular AP statistics cycle.
+    nl80211_client::SurveyInfo survey;
+    if (m_nl80211_client->get_survey_info(get_iface_name(), survey)) {
+        radio_stats.utilization = survey.sample_utilization(m_previous_survey);
+    } else {
+        m_previous_survey       = {};
+        radio_stats.utilization = 0;
     }
 
     beerocks::net::sInterfaceStats iface_stats;

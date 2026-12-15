@@ -50,6 +50,12 @@ void client_steering_task::work()
             break;
         }
 
+        // A 6 GHz survey may have started since the task was queued.
+        if (m_database.is_6ghz_candidate(station->mac)) {
+            m_steer_try_performed = false;
+            finish();
+            break;
+        }
         int prev_task_id = station->steering_task_id;
         m_tasks.kill_task(prev_task_id);
         station->steering_task_id = id;

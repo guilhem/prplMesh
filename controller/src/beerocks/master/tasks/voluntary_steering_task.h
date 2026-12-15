@@ -51,16 +51,27 @@ private:
     };
 
     using Bss = Agent::sRadio::sBss;
-    bool refresh_candidate(Station &sta, const Bss &source, const Bss &target);
+    struct Candidate {
+        sMacAddr sta{};
+        sMacAddr source{};
+        sMacAddr target{};
+        bool operator<(const Candidate &other) const;
+    };
+    bool eligible(Station &sta, const Bss &source, const Bss &target, const Agent &remote) const;
+    bool select_candidate(bool skip_previous);
+    void release();
+    void update_offers(Clock::time_point now);
+    void check_transition(Clock::time_point now);
+    bool evaluate(Clock::time_point now);
     uint16_t next_mid();
     uint16_t query_load(const sMacAddr &agent, const sMacAddr &bssid);
     bool query_beacon(const Bss &target);
-    bool suggest(uint8_t number);
+    bool offer();
     void cooldown(const char *reason);
     void check_traffic(ieee1905_1::CmduMessageRx &rx);
 
     db &m_db;
-    const VoluntarySteeringConfig &m_config;
+    Candidate m_candidate;
     ieee1905_1::CmduMessageTx &m_tx;
     Send m_send;
     Now m_now;
@@ -74,10 +85,9 @@ private:
     uint8_t m_source_channel = 0;
     uint8_t m_target_channel = 0;
     uint8_t m_target_class   = 0;
+    uint8_t m_target_number  = 0;
     unsigned m_hits          = 0;
     Clock::time_point m_deadline{};
-    Clock::time_point m_cooldown{};
-    bool m_on_target     = false;
     bool m_baseline      = false;
     uint64_t m_packets   = 0;
     unsigned m_successes = 0;

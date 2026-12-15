@@ -630,24 +630,6 @@ TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_obse
     EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
 }
 
-TEST(VoluntaryConfig, requires_explicit_mode_and_distinct_unicast_addresses)
-{
-    using Config   = son::VoluntarySteeringConfig;
-    const auto sta = tlvf::mac_from_string(g_client_mac);
-    auto config    = Config::parse("observe", g_client_mac, g_bssid_1, g_radio_mac_2);
-    EXPECT_EQ(sta, config.sta);
-    EXPECT_TRUE(config.enrolled(sta));
-    EXPECT_FALSE(config.owns(sta));
-    EXPECT_TRUE(Config::parse("suggest", g_client_mac, g_bssid_1, g_radio_mac_2).owns(sta));
-    for (const char *mode : {"", "on", "Suggest", "off"}) {
-        EXPECT_EQ(sMacAddr{}, Config::parse(mode, g_client_mac, g_bssid_1, g_radio_mac_2).sta);
-    }
-    for (const char *invalid : {"", "ff:ff:ff:ff:ff:ff", g_zero_mac, g_client_mac, g_bssid_1}) {
-        EXPECT_FALSE(Config::parse("suggest", g_client_mac, g_bssid_1, invalid).suggest);
-    }
-    EXPECT_FALSE(Config::parse("suggest", nullptr, g_bssid_1, g_radio_mac_2).suggest);
-}
-
 TEST(BandPath, never_treats_six_as_two_point_four)
 {
     using namespace beerocks;
@@ -670,7 +652,7 @@ protected:
     Task::Clock::time_point now = Task::Clock::now();
     uint8_t output[512]{};
     ieee1905_1::CmduMessageTx tx{output, sizeof(output)};
-    std::unique_ptr<Task> trial;
+    std::unique_ptr<Task> steering;
     uint16_t source_mid = 0, target_mid = 0;
     unsigned queries = 0, offers = 0;
     uint64_t tsf = 255;
@@ -678,15 +660,16 @@ protected:
     void SetUp() override
     {
         DbBeaconObservation::SetUp();
-        source                                  = sta->get_bss();
-        source->enabled                         = true;
-        source->fronthaul                       = true;
-        m_master_conf.voluntary                 = {sta->mac, source->bssid, target->bssid, true};
-        m_db->m_agents.get(sender)->is_prplmesh = true;
+        source                                                 = sta->get_bss();
+        source->enabled                                        = true;
+        source->fronthaul                                      = true;
+        m_master_conf.prefer_6ghz                              = true;
+        m_master_conf.assoc_sta_traffic_stats_inclusion_policy = true;
+        m_db->m_agents.get(sender)->is_prplmesh                = true;
         son::wireless_utils::sBssInfoConf profile{};
         profile.ssid                = g_ssid_1;
         profile.fronthaul           = true;
-        profile.network_key         = "trial passphrase";
+        profile.network_key         = "shared passphrase";
         profile.operating_class     = {128};
         profile.encryption_type     = WSC::eWscEncr::WSC_ENCR_AES;
         profile.authentication_type = WSC::eWscAuth(WSC::WSC_AUTH_SAE | WSC::WSC_AUTH_WPA2PSK);
@@ -694,7 +677,7 @@ protected:
         profile.operating_class     = {133};
         profile.authentication_type = WSC::WSC_AUTH_SAE;
         m_db->add_bss_info_configuration(profile);
-        trial = std::make_unique<Task>(
+        steering = std::make_unique<Task>(
             *m_db, tx,
             [this](const sMacAddr &agent) {
                 capture(agent);
@@ -764,7 +747,7 @@ protected:
     void advance(int seconds)
     {
         now += std::chrono::seconds(seconds);
-        trial->work();
+        steering->work();
     }
 
     void metrics(bool local, uint8_t load, uint32_t packets = 0, bool wrong_agent = false)
@@ -787,7 +770,7 @@ protected:
         ASSERT_TRUE(reply.finalize());
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
-        trial->handle_ieee1905_1_msg(local != wrong_agent ? sender : remote, rx);
+        steering->handle_ieee1905_1_msg(local != wrong_agent ? sender : remote, rx);
     }
 
     void sample(uint8_t rcpi = 100, uint8_t load = 185, uint8_t other = 75)
@@ -827,23 +810,54 @@ protected:
         ASSERT_TRUE(reply.finalize());
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
-        trial->handle_ieee1905_1_msg(sender, rx);
+        steering->handle_ieee1905_1_msg(sender, rx);
     }
 };
 
-TEST_F(Voluntary, observe_never_offers)
+TEST_F(Voluntary, matches_primary_and_numbered_vaps_by_complete_interface_name)
 {
-    m_db->m_agents.get(sender)->is_prplmesh = false;
-    m_master_conf.voluntary.suggest         = false;
-    advance(0);
-    for (int i = 0; i < 5; ++i) {
-        sample();
-    }
-    EXPECT_EQ(6U, queries);
-    EXPECT_EQ(0U, offers);
+    m_master_conf.load_steer_on_vaps = "wlan0,wlan1.1";
+    source->radio.iface_name         = "wlan1";
+    target->radio.iface_name         = "wlan0";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid)); // No VAP list received yet.
+    target->update_vap_id(0);
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(source->bssid));
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(target->bssid));
+    m_master_conf.load_steer_on_vaps = "wlan0.01,wlan1.10";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(source->bssid));
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid));
+    m_master_conf.load_steer_on_vaps = "wlan0.0,wlan1";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(source->bssid)); // VAP 1 is not the primary.
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(target->bssid));
+    target->radio.iface_name.clear();
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid));
+    target->radio.iface_name         = "phy0-ap0";
+    m_master_conf.load_steer_on_vaps = "phy0-ap0,wlan1.1";
+    ASSERT_NO_FATAL_FAILURE(offer());
 }
 
-TEST_F(Voluntary, suggest_requires_prplmesh_source_and_client_permission)
+TEST_F(Voluntary, disabled_or_missing_traffic_policy_does_not_probe)
+{
+    m_master_conf.prefer_6ghz = false;
+    advance(0);
+    m_master_conf.prefer_6ghz                              = true;
+    m_master_conf.assoc_sta_traffic_stats_inclusion_policy = false;
+    advance(10);
+    EXPECT_EQ(0U, queries);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(sta->mac));
+    m_master_conf.assoc_sta_traffic_stats_inclusion_policy = true;
+    advance(10);
+    ASSERT_EQ(1U, queries);
+    EXPECT_TRUE(m_db->is_6ghz_candidate(sta->mac));
+    sample();
+    sample();
+    m_master_conf.prefer_6ghz = false;
+    sample();
+    EXPECT_EQ(0U, offers);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(sta->mac));
+}
+
+TEST_F(Voluntary, requires_prplmesh_source_and_client_permission)
 {
     auto agent         = m_db->m_agents.get(sender);
     agent->is_prplmesh = false;
@@ -854,6 +868,12 @@ TEST_F(Voluntary, suggest_requires_prplmesh_source_and_client_permission)
     sta->selected_bands = beerocks::FREQ_UNKNOWN;
     sta->confined       = true;
     advance(10);
+    sta->confined = false;
+    agent->disallowed_btm_steering_stations.add(sta);
+    advance(10);
+    agent->disallowed_btm_steering_stations.clear();
+    target->is_vbss = true;
+    advance(10);
     EXPECT_EQ(0U, queries);
     EXPECT_EQ(0U, offers);
 }
@@ -863,7 +883,7 @@ TEST_F(Voluntary, requires_compatible_profiles_and_remote_six_ghz)
     auto &profile       = m_db->get_bss_info_configuration().back();
     profile.network_key = "unrelated";
     advance(0);
-    profile.network_key         = "trial passphrase";
+    profile.network_key         = "shared passphrase";
     profile.authentication_type = WSC::WSC_AUTH_WPA2PSK;
     advance(10);
     profile.authentication_type = WSC::WSC_AUTH_SAE;
@@ -874,25 +894,118 @@ TEST_F(Voluntary, requires_compatible_profiles_and_remote_six_ghz)
     EXPECT_EQ(0U, offers);
 }
 
+TEST_F(Voluntary, cycles_through_clients_and_ignores_late_measurements)
+{
+    auto first     = sta;
+    auto second    = m_db->m_stations.add(tlvf::mac_from_string(g_affiliated_sta_mac));
+    second->state  = beerocks::STATE_CONNECTED;
+    second->al_mac = sender;
+    m_db->set_station_bss(second, source);
+    advance(0);
+    ASSERT_EQ(1U, queries);
+    EXPECT_TRUE(m_db->is_6ghz_candidate(first->mac));
+    EXPECT_FALSE(m_db->is_6ghz_candidate(second->mac));
+    uint16_t old_mid = source_mid;
+    sta              = second;
+    advance(10); // No response from the first station.
+    ASSERT_EQ(2U, queries);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(first->mac));
+    EXPECT_TRUE(m_db->is_6ghz_candidate(second->mac));
+    source_mid = old_mid;
+    metrics(true, 190);
+    metrics(false, 50);
+    receive(++tsf);
+    m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    sta = first;
+    advance(10); // The stale source metric cannot complete the second station's round.
+    ASSERT_EQ(3U, queries);
+    EXPECT_TRUE(m_db->is_6ghz_candidate(first->mac));
+    EXPECT_FALSE(m_db->is_6ghz_candidate(second->mac));
+    EXPECT_EQ(0U, offers);
+}
+
+TEST_F(Voluntary, refusal_and_reassociation_do_not_block_another_client)
+{
+    auto first = sta;
+    ASSERT_NO_FATAL_FAILURE(offer());
+    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(first->mac));
+    EXPECT_TRUE(m_db->matches_6ghz_offer(first->mac, sender, source->bssid));
+    EXPECT_FALSE(m_db->matches_6ghz_offer(first->mac, remote, source->bssid));
+    EXPECT_FALSE(m_db->matches_6ghz_offer(first->mac, sender, target->bssid));
+    ASSERT_TRUE(m_db->remove_sta(first->mac));
+    first         = m_db->m_stations.add(first->mac);
+    first->al_mac = sender;
+    first->state  = beerocks::STATE_CONNECTED;
+    m_db->set_station_bss(first, source);
+    sta         = m_db->m_stations.add(tlvf::mac_from_string(g_affiliated_sta_mac));
+    sta->al_mac = sender;
+    sta->state  = beerocks::STATE_CONNECTED;
+    m_db->set_station_bss(sta, source);
+    advance(10);
+    EXPECT_TRUE(m_db->is_6ghz_candidate(sta->mac));
+    sample();
+    sample();
+    sample();
+    ASSERT_EQ(2U, offers);
+    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    advance(220);
+    EXPECT_EQ(6U, queries);
+    sta = first;
+    advance(40);
+    EXPECT_EQ(7U, queries);
+    EXPECT_TRUE(m_db->is_6ghz_candidate(first->mac));
+}
+
+TEST_F(Voluntary, missing_response_releases_reservation_and_rotates_to_another_bss)
+{
+    auto first = target;
+    auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
+    other->ssid      = g_ssid_1;
+    other->enabled   = true;
+    other->fronthaul = true;
+    advance(0);
+    ASSERT_EQ(1U, queries);
+    advance(10);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(sta->mac));
+    target = other;
+    advance(10);
+    ASSERT_EQ(2U, queries);
+    sample();
+    sample();
+    target->enabled = false;
+    sample();
+    EXPECT_EQ(0U, offers);
+    EXPECT_FALSE(m_db->is_6ghz_candidate(sta->mac));
+    target = first;
+    advance(10);
+    EXPECT_EQ(5U, queries);
+}
+
 TEST_F(Voluntary, restarts_on_weak_or_incomplete_round_and_same_bss_rejoin)
 {
     advance(0);
     sample();
     sample(89);
+    advance(10);
     sample();
     sample(100, 185, 0);
+    advance(10);
     sample();
     sample(100, 185, 150);
+    advance(10);
     sample();
     metrics(true, 185);
     metrics(false, 75, 0, true);
     receive(++tsf);
     m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
     advance(10);
+    advance(10);
     sample();
     sample();
     sta->clear_cross_rssi();
     sample();
+    advance(10);
     sample();
     sample();
     EXPECT_EQ(0U, offers);
@@ -907,6 +1020,7 @@ TEST_F(Voluntary, no_reuse_of_old_beacon_or_previous_channel)
     sample();
     metrics(true, 185);
     metrics(false, 75);
+    advance(10);
     advance(10);
     sample();
     sample();
@@ -930,6 +1044,7 @@ TEST_F(Voluntary, ignores_temporary_channel_and_stale_round)
     m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
     channel = beerocks::WifiChannel(5, beerocks::FREQ_6G, beerocks::BANDWIDTH_80);
     advance(10);
+    advance(10);
     sample();
     sample();
     metrics(true, 185);
@@ -946,7 +1061,7 @@ TEST_F(Voluntary, refusal_is_not_a_legacy_failure_and_starts_cooldown)
     btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
     advance(299);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     EXPECT_EQ(0, sta->steer_attempts->failed_6ghz_steer_attempts);
     EXPECT_TRUE(sta->supports_6ghz);
     EXPECT_EQ(source, sta->get_bss());
@@ -961,7 +1076,7 @@ TEST_F(Voluntary, accepted_without_reassociation_times_out)
     advance(31);
     advance(290);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
 }
 
 TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_success)
@@ -976,7 +1091,7 @@ TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_s
     advance(10);
     advance(290);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     advance(10);
     EXPECT_EQ(4U, queries);
 }
@@ -994,9 +1109,9 @@ TEST_F(Voluntary, requires_two_distinct_target_traffic_samples_and_cools_down_on
     metrics(false, 65, 123);
     advance(3);
     metrics(false, 65, 125, true);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     metrics(false, 65, 125);
-    EXPECT_EQ(1U, trial->successes());
+    EXPECT_EQ(1U, steering->successes());
     advance(301);
     m_db->set_station_bss(sta, source);
     sta->al_mac = sender;

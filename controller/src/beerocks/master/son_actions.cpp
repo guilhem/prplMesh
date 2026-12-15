@@ -66,7 +66,13 @@ void son_actions::handle_completed_connection(db &database, ieee1905_1::CmduMess
         /*
          * send disassociate request to previous hostap to clear STA mac from its list
          */
-        if (!database.config.voluntary.enrolled(client->mac) && !previous_hostap_mac.empty() &&
+        auto recent = database.m_6ghz_offers.find(client->mac);
+        bool late_transition =
+            recent != database.m_6ghz_offers.end() &&
+            recent->second.source == tlvf::mac_from_string(previous_hostap_mac) &&
+            recent->second.target == tlvf::mac_from_string(new_hostap_mac);
+        if (!database.is_6ghz_candidate(client->mac) && !late_transition &&
+            !previous_hostap_mac.empty() &&
             (previous_hostap_mac != network_utils::ZERO_MAC_STRING) &&
             (previous_hostap_mac != new_hostap_mac)) {
             disconnect_client(database, cmdu_tx, client_mac, previous_hostap_mac,
@@ -159,7 +165,7 @@ int son_actions::steer_sta(db &database, ieee1905_1::CmduMessageTx &cmdu_tx, tas
         return -1;
     }
 
-    if (database.config.voluntary.enrolled(tlvf::mac_from_string(sta_mac))) {
+    if (database.is_6ghz_candidate(tlvf::mac_from_string(sta_mac))) {
         LOG(INFO) << "Reserved for voluntary steering: " << sta_mac;
         return -1;
     }
@@ -183,7 +189,7 @@ int son_actions::start_btm_request_task(
         return -1;
     }
 
-    if (database.config.voluntary.enrolled(tlvf::mac_from_string(sta_mac))) {
+    if (database.is_6ghz_candidate(tlvf::mac_from_string(sta_mac))) {
         LOG(INFO) << "Reserved for voluntary steering: " << sta_mac;
         return -1;
     }
