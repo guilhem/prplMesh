@@ -6,11 +6,17 @@ on:
     paths:
       - .github/workflows/openwrt-apk.yml
       - tools/openwrt/**
+      - applications/luci-app-prplmesh/**
+      - tests/openwrt/luci.test.mjs
+      - tests/openwrt/test_stage_feed.py
   push:
     branches: [gitlab-master]
     paths:
       - .github/workflows/openwrt-apk.yml
       - tools/openwrt/**
+      - applications/luci-app-prplmesh/**
+      - tests/openwrt/luci.test.mjs
+      - tests/openwrt/test_stage_feed.py
   workflow_dispatch:
 
 permissions:
@@ -21,8 +27,76 @@ defaults:
     shell: bash
 
 jobs:
-  compile:
+  plan:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/gitlab-master'
+    runs-on: ubuntu-24.04
+    outputs:
+      current: ${{ steps.plan.outputs.current }}
+      native: ${{ steps.plan.outputs.native }}
+      check_native: ${{ steps.plan.outputs.check_native }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: guilhem/prplMesh
+          ref: apk
+          path: current
+          persist-credentials: false
+      - id: plan
+        run: |
+          echo "current=$(git -C current rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          ./tools/openwrt/release-plan.sh current >> "$GITHUB_OUTPUT"
+
+  luci:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: guilhem/prplMesh
+          ref: ${{ needs.plan.outputs.current }}
+          path: current
+          persist-credentials: false
+      - name: Install SDK prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential bison flex gawk gettext \
+            libncurses-dev libssl-dev perl python3-setuptools rsync unzip zlib1g-dev zstd
+      - name: Build LuCI and French translations once
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          python3 tests/openwrt/test_stage_feed.py
+          JOBS=$(nproc) ./tools/openwrt/build-luci.sh "$RUNNER_TEMP/luci"
+      - name: Test both signed indexes with a disposable key
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          ./tools/openwrt/build-luci.sh --tools "$RUNNER_TEMP/tools"
+          key=$(mktemp)
+          trap 'rm -f -- "$key"' EXIT
+          openssl ecparam -name prime256v1 -genkey -noout -out "$key"
+          APK_SIGNING_KEY="$key" ./tools/openwrt/stage-feed.py assemble --test \
+            current "$RUNNER_TEMP/luci" "$RUNNER_TEMP/tools" "$RUNNER_TEMP/feed"
+          ./tools/openwrt/test-luci-feed.sh current "$RUNNER_TEMP/feed" "$RUNNER_TEMP/tools"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: luci-noarch
+          path: ${{ runner.temp }}/luci
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  compile:
+    needs: plan
+    if: needs.plan.outputs.check_native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -83,8 +157,10 @@ jobs:
         run: ./tools/openwrt/build-apk.sh --test-upgrade "$RUNNER_TEMP/input" previous "$RUNNER_TEMP/feed"
 
   assemble:
-    needs: upgrade
+    needs: [plan, luci, upgrade]
     if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.luci.result == 'success' &&
+      (needs.upgrade.result == 'success' || needs.plan.outputs.check_native == 'false') &&
       github.repository == 'guilhem/prplMesh' &&
       github.ref == 'refs/heads/gitlab-master' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -94,7 +170,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.current }}
+          path: current
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: luci-noarch
+          path: ${{ runner.temp }}/luci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.native == 'true'
         with:
           pattern: unsigned-*
           merge-multiple: true
@@ -103,9 +189,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-yaml zstd
-      - name: Sign and test both feeds
+          TMPDIR="$RUNNER_TEMP" ./tools/openwrt/build-luci.sh --tools "$RUNNER_TEMP/tools"
+      - name: Sign both feeds
         env:
           TMPDIR: ${{ runner.temp }}
+          BUILD_NATIVE: ${{ needs.plan.outputs.native }}
           APK_SIGNING_KEY_PEM: ${{ secrets.APK_SIGNING_KEY_PEM }}
         run: |
           key=$(mktemp)
@@ -114,7 +202,17 @@ jobs:
           unset APK_SIGNING_KEY_PEM
           fingerprint=$(openssl pkey -in "$key" -passin pass: -pubout | sha256sum | cut -d' ' -f1)
           test "$fingerprint" = 8d354637e8d96685d190fb80130c22f4f0c7241856b504e4e5d93f73ba5d6565
-          APK_SIGNING_KEY="$key" ./tools/openwrt/build-apk.sh --from-build "$RUNNER_TEMP/input" "$RUNNER_TEMP/feed"
+          native=()
+          if [[ $BUILD_NATIVE == true ]]; then
+            APK_SIGNING_KEY="$key" ./tools/openwrt/build-apk.sh --from-build "$RUNNER_TEMP/input" "$RUNNER_TEMP/native"
+            native=("$RUNNER_TEMP/native")
+          fi
+          APK_SIGNING_KEY="$key" ./tools/openwrt/stage-feed.py assemble \
+            current "$RUNNER_TEMP/luci" "$RUNNER_TEMP/tools" "$RUNNER_TEMP/feed" "${native[@]}"
+      - name: Check both signed indexes and dependency resolution
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: ./tools/openwrt/test-luci-feed.sh current "$RUNNER_TEMP/feed" "$RUNNER_TEMP/tools"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-feed
@@ -126,6 +224,7 @@ jobs:
 
   publish:
     needs: assemble
+    if: "!cancelled() && needs.assemble.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -146,7 +245,7 @@ jobs:
       - name: Publish both architectures in one commit
         run: |
           git fetch --depth=1 --no-tags origin refs/heads/gitlab-master
-          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- tools/openwrt .github/workflows/openwrt-apk.yml; then
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- tools/openwrt applications/luci-app-prplmesh .github/workflows/openwrt-apk.yml; then
             echo "Skipping a superseded build."
             exit 0
           fi

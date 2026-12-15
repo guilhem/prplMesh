@@ -5,6 +5,25 @@ Use the [prplMesh packages](openwrt-apk.md) for the desired roles first. The
 app leaves role selection and service activation to the operator. It appears
 under **Network → prplMesh** when `/etc/config/prplmesh` exists.
 
+## Install the interface
+
+Configure the [signed repository](openwrt-apk.md#install-from-github) on
+OpenWrt 25.12.6 and retain the standard OpenWrt feeds. With a prplMesh
+role already installed, run the following commands on that node.
+
+```sh
+apk update
+apk add luci-app-prplmesh
+apk add luci-i18n-prplmesh-fr  # Optional French translation
+```
+
+Open LuCI again to load the new menu. The same packages work on both
+architectures. The screenshots below show simulated radio data in an
+OpenWrt VM using the French translation.
+
+[Overview](images/luci/overview.png) · [Clients](images/luci/clients.png) ·
+[Band steering](images/luci/steering.png) · [Settings](images/luci/settings.png)
+
 ## Check a node
 
 1. Open **Overview** to check the configured role, startup settings, processes
@@ -55,25 +74,19 @@ to the same account can independently provide broader permissions.
 
 ## Build and check
 
-Use an OpenWrt 25.12.6 SDK with the matching LuCI and packages feeds
-installed. Copy the application into the SDK, keeping the LuCI feed in
-`feeds/luci`. From this repository's root, with `SDK` set to the SDK path,
-run the following commands in a dedicated build directory.
+On an x86-64 Linux host with the [SDK prerequisites](openwrt-apk.md#build-and-verify-a-test-feed),
+Node.js 18 or newer, Perl and gettext, run the following commands from
+the repository root. Choose a new output directory.
 
 ```sh
-node tests/openwrt/luci.test.mjs
-cp -R applications/luci-app-prplmesh "$SDK/package/"
-cd "$SDK"
-printf '%s\n' 'CONFIG_PACKAGE_luci-app-prplmesh=m' 'CONFIG_LUCI_LANG_fr=y' \
-    'CONFIG_PACKAGE_luci-i18n-prplmesh-fr=m' >> .config
-make defconfig
-make -j3 package/luci-app-prplmesh/compile V=s
-find bin/packages -name 'luci-*prplmesh*.apk'
+export TMPDIR="$HOME/.cache/prplmesh"
+mkdir -p "$TMPDIR"
+./tools/openwrt/build-luci.sh "$TMPDIR/luci"
 ```
 
-The two architecture-independent APKs contain the app and its optional
-French translation. The app depends on LuCI base, rpcd iwinfo support and
-`coreutils-timeout`. Sign the APKs with a trusted repository key before
-distribution. On a test node, verify `ubus call luci.prplmesh status` and
-the four tabs. Check both an administrator and a read-only account before
-granting access on a live network.
+The script verifies the pinned SDK and feeds, runs the view and translation
+checks and builds both unsigned noarch APKs. The app depends on LuCI base,
+rpcd iwinfo support and `coreutils-timeout`. The [release workflow](openwrt-apk.md#publish-a-feed-update)
+signs and indexes the packages. On a test node, verify
+`ubus call luci.prplmesh status` and the four tabs. Check both an
+administrator and a read-only account before granting access on a live network.
