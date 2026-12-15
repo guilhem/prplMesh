@@ -1,0 +1,57 @@
+prplMesh 6.2.0-r3 for OpenWrt 25.12.6
+======================================
+
+These notices accompany prplmesh, prplmesh-agent, prplmesh-controller
+and prplmesh-cli for mipsel_24kc and aarch64_generic. OpenWrt supplies
+external dependencies separately.
+
+Sources and build
+-----------------
+
+prplMesh 6.2.0
+https://gitlab.com/prpl-foundation/prplmesh/prplMesh/-/archive/6.2.0/prplMesh-6.2.0.tar.gz
+SHA-256 35afcd92185b082d5f92021fcd669d370a47ff0881c9ad495abcfb3438d49a2b
+
+OpenWrt package recipe, files and patch series
+https://github.com/openwrt/packages/tree/38964b237e86f50b710b6784c883f0235d6435dd/net/prplmesh
+
+Fork changes, SDK selection and APK build scripts
+https://github.com/guilhem/prplMesh/tree/8e96daa804858dcbe9b0d09a11dff3e5f5d934cc/tools/openwrt
+
+Attribution
+-----------
+
+The accompanying LICENSES directory contains the license texts. The
+following attributions identify the copyright holders for those texts.
+
+prplMesh and its bundled control client (LICENSES/BSD-2-Clause-Patent.txt)
+Copyright (c) 2016-2026 the prplMesh contributors (see AUTHORS.md)
+Copyright (c) 2020 prplMesh, All Rights Reserved.
+
+Key-value parser header (LICENSES/BSD-2-Clause-Patent.txt)
+Copyright (c) 2016-2019 Intel Corporation
+
+Portions of encryption.cpp adapted from Broadband Forum meshComms
+https://github.com/BroadbandForum/meshComms
+Copyright (c) 2017, Broadband Forum (LICENSES/BSD-2-Clause-Patent.txt)
+
+Portions of the nl80211 client and capability reporting code from iw
+http://git.sipsolutions.net/iw.git/
+LICENSES/ISC.txt includes the notices for Johannes Berg, Andy Lutomirski,
+Mike Kershaw and Luis R. Rodriguez.
+
+Easylogging++ v9.96.7 (LICENSES/MIT.txt)
+Copyright (c) 2012-2018 Zuhd Web Services
+Copyright (c) 2012-2018 @abumusamq
+
+Additional source and build tool notices
+----------------------------------------
+
+enumAutoPrint (LICENSES/enumAutoPrint.txt)
+Copyright (c) 2021 Moran Shoeg
+
+GoogleTest CMake integration (LICENSES/BSD-3-Clause.txt)
+Copyright 2008, Google Inc.
+
+NBAPI model and documentation build files (LICENSES/BSD-2-Clause-Patent.txt)
+Copyright (c) 2026 Inango
