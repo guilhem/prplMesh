@@ -1,4 +1,4 @@
-prplMesh 6.2.0-r7 for OpenWrt 25.12.6
+prplMesh 6.2.0-r8 for OpenWrt 25.12.6
 ======================================
 
 These notices accompany prplmesh, prplmesh-agent, prplmesh-controller
@@ -9,16 +9,16 @@ Sources and build
 -----------------
 
 prplMesh fork snapshot
-https://github.com/guilhem/prplMesh/tree/9a6d8e975de2d9155fc2b250c69205808ab4a68f
+https://github.com/guilhem/prplMesh/tree/96f2e88137903d306152f5a5b0a94c1cd6986e11
 
 OpenWrt package recipe, files and patch series
 https://github.com/openwrt/packages/tree/38964b237e86f50b710b6784c883f0235d6435dd/net/prplmesh
 
 Fork changes, SDK selection and APK build scripts
-https://github.com/guilhem/prplMesh/tree/3470454d9f1abf261f01b126c40fe1fb89e4087c/tools/openwrt
+https://github.com/guilhem/prplMesh/tree/9828a55339995035ae3eca905e27b50d01f48641/tools/openwrt
 
-LuCI application and French translation (BSD-2-Clause-Patent) 1.0.0-r1
-https://github.com/guilhem/prplMesh/tree/46cf375eda163ccf09abfdb7271094d3e87dbdb8/applications/luci-app-prplmesh
+LuCI application and French translation (BSD-2-Clause-Patent) 1.0.0-r2
+https://github.com/guilhem/prplMesh/tree/9828a55339995035ae3eca905e27b50d01f48641/applications/luci-app-prplmesh
 
 Attribution
 -----------
