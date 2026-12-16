@@ -330,7 +330,10 @@ extension and dummy vendor handlers stay out of the OpenWrt binaries.
 Upgrade all installed roles together. The internal C++ ABI has changed.
 The stock OpenWrt build of `libbml` exports the `bml_*` C interface.
 Rebuild external C++ consumers and use the public API for management.
-Source builds require OpenSSL 3 and use its Crypto component.
+Source builds require OpenSSL 3.5.5 or later with AES-128-SIV in libcrypto.
+At startup the transport verifies that the active provider can encrypt and
+authenticate an ACK with no payload. If this check fails, network CMDUs
+stay disabled. OpenSSL 3.0.13 drops these ACKs even when AES-SIV is present.
 
 The APK build enables `PRPLMESH_COMPACT_LOGS`. It keeps INFO, WARNING, ERROR
 and FATAL logging, including the 6 GHz decision log, and shortens the function
