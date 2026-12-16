@@ -3,7 +3,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <fcntl.h>
 #include <fstream>
+#include <sys/file.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -28,8 +31,9 @@ struct Directory {
         dir = std::string(root ? root : ".") + "/link-XXXXXX";
         CHECK(mkdtemp(dir.data()));
         path = dir + "/prplmesh/dpp";
+        CHECK(bootstrap_uri(path, false).empty() && access(path.c_str(), F_OK) == -1);
         uri = bootstrap_uri(path);
-        CHECK(uri.find("DPP:") == 0 && uri == bootstrap_uri(path));
+        CHECK(uri.find("DPP:") == 0 && uri == bootstrap_uri(path, false));
     }
     void pin(const char *mac, const std::string &key)
     {
@@ -45,6 +49,82 @@ struct Directory {
         CHECK(rmdir(dir.c_str()) == 0);
     }
 };
+
+void inventory()
+{
+    Directory local, first, second, third;
+    const char *self = "02:00:00:00:00:01", *one = "02:00:00:00:00:02";
+    const char *two = "02:00:00:00:00:03", *three = "02:00:00:00:00:04";
+    auto file = local.path + "/peers";
+    auto change = [&](const char *action, const char *mac, const std::string &uri,
+                      const std::string &previous = "-", const char *role = "agent") {
+        return update_peer(local.path, role, self, action, mac, uri, previous);
+    };
+    CHECK(!change("add", self, first.uri));
+    CHECK(!change("add", "01:80:c2:00:00:13", first.uri));
+    CHECK(!change("add", one, local.uri));
+    CHECK(!change("add", one, first.uri + "\n#"));
+    CHECK(!change("add", one, "DPP:K:invalid;;"));
+    CHECK(!change("add", one, "DPP:K:!;" + first.uri.substr(4)));
+    CHECK(!change("add", one, first.uri.substr(0, first.uri.size() - 1) + "K:a;;"));
+    CHECK(!change("add", one, first.uri.substr(0, first.uri.size() - 2) + "!;;"));
+    CHECK(!change("add", one, first.uri, "-", "invalid"));
+    CHECK(!change("remove", one, first.uri));
+    CHECK(access(file.c_str(), F_OK) == -1);
+    CHECK(change("add", one, first.uri));
+    struct stat saved{}, current{};
+    CHECK(!stat(file.c_str(), &saved) && (saved.st_mode & 0777) == 0600);
+    CHECK(!change("add", two, second.uri)); // agent has one controller
+    CHECK(!change("add", one, second.uri, "-", "controller"));
+    CHECK(!change("add", two, first.uri, "-", "controller"));
+    CHECK(!change("remove", one, second.uri));
+    CHECK(!change("replace", one, third.uri, second.uri));
+    CHECK(!stat(file.c_str(), &current) && current.st_ino == saved.st_ino);
+
+    int lock = open(local.path.c_str(), O_DIRECTORY | O_RDONLY);
+    CHECK(lock >= 0 && !flock(lock, LOCK_EX));
+    CHECK(!change("replace", one, second.uri, first.uri));
+    CHECK(!close(lock));
+    CHECK(change("replace", one, second.uri, first.uri));
+    CHECK(!stat(file.c_str(), &current) && current.st_ino != saved.st_ino);
+    CHECK(!change("replace", one, third.uri, first.uri));
+    CHECK(change("add", two, first.uri, "-", "controller"));
+    CHECK(change("add", three, third.uri, "-", "controller"));
+    CHECK(!Link(ap, false, local.path, "").ready());
+    CHECK(Link(ap, true, local.path, "").ready());
+    CHECK(change("remove", two, first.uri));
+    CHECK(change("remove", three, third.uri));
+    CHECK(Link(ap, false, local.path, "").ready());
+    CHECK(change("remove", one, second.uri));
+    CHECK(!Link(ap, false, local.path, "").ready());
+
+    std::ofstream(file) << "# local comment\nbroken\n";
+    CHECK(!change("add", one, first.uri));
+    std::ofstream(file) << "# local comment\n";
+    CHECK(!chmod(file.c_str(), 0666) && !change("add", one, first.uri));
+    CHECK(!chmod(file.c_str(), 0600) && change("add", one, first.uri));
+    std::string comment;
+    CHECK(std::getline(std::ifstream(file), comment) && comment == "# local comment");
+    CHECK(!unlink(file.c_str()) && !symlink("key", file.c_str()));
+    CHECK(!change("add", one, first.uri));
+}
+
+void verify_state(const std::string &path, const std::string &state)
+{
+    struct stat pins{}, info{};
+    CHECK(!stat((path + "/peers").c_str(), &pins));
+    CHECK(!stat(state.c_str(), &info) && (info.st_mode & 0777) == 0600);
+    std::ifstream input(state);
+    long pid;
+    unsigned long long inode;
+    std::string local, peer, extra;
+    time_t seen;
+    timespec now{};
+    CHECK(!clock_gettime(CLOCK_BOOTTIME, &now));
+    CHECK((input >> pid >> local >> inode >> peer >> seen) && !(input >> extra));
+    CHECK(pid == getpid() && inode == pins.st_ino && seen > 0 && seen <= now.tv_sec);
+    CHECK(local == "02:00:00:00:00:02" && peer == "02:00:00:00:00:01");
+}
 
 struct Packet {
     Mac src, dst;
@@ -78,23 +158,27 @@ bool enroll(Link &agent, Link &controller, int corrupt)
 
 int main()
 {
+    inventory();
     Directory a, c, wrong;
-    CHECK(!Link(ap, false, a.path).ready());
+    const auto state = c.dir + "/state";
+    CHECK(!Link(ap, false, a.path, "").ready());
     c.pin("02:00:00:00:00:01", a.uri);
     a.pin("02:00:00:00:00:02", wrong.uri);
     {
-        Link agent(ap, false, a.path), master(gateway, true, c.path);
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
         CHECK(agent.ready() && master.ready() && !enroll(agent, master, 0));
+        CHECK(access(state.c_str(), F_OK) == -1);
     }
     a.pin("02:00:00:00:00:02", c.uri);
     for (int i : {1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14}) {
-        Link agent(ap, false, a.path), master(gateway, true, c.path);
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, "");
         CHECK(!enroll(agent, master, i));
     }
-    Link agent(ap, false, a.path), master(gateway, true, c.path);
+    Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
     auto msg = query;
     CHECK(!master.transmit(gateway, ap, msg));
     CHECK(enroll(agent, master, 0));
+    verify_state(c.path, state);
     auto drop = [](const Mac &, const Bytes &) { CHECK(false); };
     CHECK(!agent.receive(gateway, ap, msg, drop));
     CHECK(master.transmit(gateway, ap, msg) && msg[8] == 0xac);
@@ -124,7 +208,7 @@ int main()
     // The restarted agent has lost its counters. Accept its first group
     // message, reject even a previously unseen frame with the old GTK.
     sleep(1);
-    Link restarted(ap, false, a.path);
+    Link restarted(ap, false, a.path, "");
     CHECK(enroll(restarted, master, 0));
     msg = discovery;
     CHECK(restarted.transmit(ap, group, msg));
@@ -133,5 +217,5 @@ int main()
     msg = {0, 0, 0x80, 3, 0, 1, 0, 0x80, 0x8a, 0, 2, 0, 0, 0x8b, 0, 0, 0, 0, 0};
     CHECK(!master.transmit(gateway, ap, msg));
     CHECK(chmod((a.path + "/key").c_str(), 0644) == 0);
-    CHECK(!Link(ap, false, a.path).ready() && bootstrap_uri(a.path).empty());
+    CHECK(!Link(ap, false, a.path, "").ready() && bootstrap_uri(a.path, false).empty());
 }

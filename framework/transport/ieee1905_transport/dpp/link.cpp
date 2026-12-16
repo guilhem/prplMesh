@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <chrono>
 #include <fcntl.h>
-#include <fstream>
+#include <cstdio>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <sstream>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace mesh_dpp {
@@ -22,6 +24,24 @@ constexpr Mac group{0x01, 0x80, 0xc2, 0, 0, 0x13};
 constexpr uint16_t search = 7, response = 8, direct = 0x802a, eapol = 0x8030;
 constexpr uint8_t chirp = 0xd3, dpp_frame = 0xd1, eapol_frame = 0xce;
 
+struct File {
+    int fd;
+    ~File()
+    {
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+};
+
+bool trusted_directory(const std::string &path, bool create)
+{
+    struct stat st{};
+    return (!create || mkdir(path.c_str(), 0700) == 0 || errno == EEXIST) &&
+           !lstat(path.c_str(), &st) && S_ISDIR(st.st_mode) && st.st_uid == geteuid() &&
+           !(st.st_mode & 0022);
+}
+
 struct Identity {
     char hex[513]{};
     ~Identity() { OPENSSL_cleanse(hex, sizeof(hex)); }
@@ -29,8 +49,10 @@ struct Identity {
     bool load(const std::string &path, bool create)
     {
         struct stat st{};
-        if (lstat(path.c_str(), &st) || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
-            (st.st_mode & 0022)) {
+        auto slash = path.find_last_of('/');
+        if ((slash != std::string::npos && slash > 0 &&
+             !trusted_directory(path.substr(0, slash), create)) ||
+            !trusted_directory(path, create)) {
             return false;
         }
         auto file = path + "/key";
@@ -57,7 +79,7 @@ struct Identity {
         }
         unsigned char der[256]{};
         bool valid = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
-                     !(st.st_mode & 0077) && st.st_size > 0 && st.st_size <= 256 &&
+                     st.st_nlink == 1 && !(st.st_mode & 0077) && st.st_size > 0 && st.st_size <= 256 &&
                      read(fd, der, sizeof(der)) == st.st_size;
         close(fd);
         if (valid) {
@@ -85,6 +107,131 @@ bool parse_mac(const std::string &s, Mac &mac)
         mac[i] = octet;
     }
     return mac != Mac{} && !(mac[0] & 1);
+}
+
+std::string mac_string(const Mac &mac)
+{
+    char text[18];
+    snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return text;
+}
+
+// The QR parser accepts trailing data. Keep each pin to one complete URI
+// and let hostap check the key, curve and whether it is our own identity.
+bool valid_uri(const std::string &uri)
+{
+    if (uri.size() > 1024 || uri.compare(0, 4, "DPP:") || uri.find(";;") != uri.size() - 2 ||
+        !std::all_of(uri.begin(), uri.end(), [](unsigned char c) { return c > 32 && c < 127; })) {
+        return false;
+    }
+    bool key = false;
+    for (size_t pos = 4; pos < uri.size() - 1;) {
+        auto end = uri.find(';', pos);
+        if (end - pos < 3 || uri[pos + 1] != ':') {
+            return false;
+        }
+        if (uri[pos] == 'K') {
+            // hostap ignores repeated key fields and non-base64 characters.
+            static constexpr char alphabet[] =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            auto pad = uri.find_first_not_of(alphabet, pos + 2);
+            if (key || pad + 2 < end || uri.find_first_not_of('=', pad) != end) {
+                return false;
+            }
+            key = true;
+        }
+        pos = end + 1;
+    }
+    return key;
+}
+
+struct Pin {
+    std::string uri;
+    Bytes hash;
+    size_t start, size;
+};
+
+struct Inventory {
+    std::map<Mac, Pin> pins;
+    std::string text;
+    ino_t inode = 0;
+
+    bool read_file(const std::string &path, bool allow_missing)
+    {
+        File file{open((path + "/peers").c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)};
+        if (file.fd < 0) {
+            return allow_missing && errno == ENOENT;
+        }
+        struct stat st{};
+        if (fstat(file.fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+            (st.st_mode & 0022) || st.st_nlink != 1 || st.st_size < 0 || st.st_size > 65536) {
+            return false;
+        }
+        inode = st.st_ino;
+        text.resize(st.st_size + 1);
+        if (read(file.fd, text.data(), text.size()) != st.st_size) {
+            return false;
+        }
+        text.resize(st.st_size);
+        return true;
+    }
+
+    bool parse(const Identity &id, const Mac &local, bool controller)
+    {
+        if (text.size() > 65536 || text.find('\0') != std::string::npos) {
+            return false;
+        }
+        std::istringstream input(text);
+        std::string line;
+        size_t offset = 0;
+        while (std::getline(input, line)) {
+            size_t start = offset;
+            offset += line.size() + 1;
+            std::istringstream row(line);
+            std::string address, uri, extra;
+            Mac al{};
+            if (!(row >> address) || address[0] == '#') {
+                continue;
+            }
+            if (!(row >> uri) || row >> extra || !parse_mac(address, al) || al == local ||
+                pins.count(al) || !valid_uri(uri)) {
+                return false;
+            }
+            Context ctx(connector_new(id.hex, uri.c_str(), controller), connector_free);
+            if (!ctx) {
+                return false;
+            }
+            const auto *digest = connector_chirp(ctx.get());
+            Bytes hash{0x40, 32};
+            hash.insert(hash.end(), digest, digest + 32);
+            for (const auto &entry : pins) {
+                if (entry.second.hash == hash) {
+                    return false;
+                }
+            }
+            pins.emplace(al, Pin{uri, std::move(hash), start, offset - start});
+        }
+        return input.eof();
+    }
+};
+
+// Readers keep seeing the previous complete file until the rename. The
+// persistent inventory also needs the file and directory synced to flash.
+bool replace_file(const std::string &path, const std::string &text, int directory = -1)
+{
+    std::string tmp = path + ".XXXXXX";
+    int fd = mkstemp(tmp.data());
+    if (fd < 0) {
+        return false;
+    }
+    bool ok = write(fd, text.data(), text.size()) == ssize_t(text.size()) &&
+              (directory < 0 || !fsync(fd));
+    if (close(fd) || !ok || rename(tmp.c_str(), path.c_str())) {
+        unlink(tmp.c_str());
+        return false;
+    }
+    return directory < 0 || !fsync(directory);
 }
 
 uint16_t word(const Bytes &m, size_t i) { return uint16_t(m[i]) << 8 | m[i+1]; }
@@ -152,23 +299,60 @@ bool permitted(const Bytes &m)
 }
 } // namespace
 
-std::string bootstrap_uri(const std::string &path)
+std::string bootstrap_uri(const std::string &path, bool create)
 {
     Identity id;
-    auto slash = path.find_last_of('/');
-    if (slash != std::string::npos && slash > 0) {
-        const auto parent = path.substr(0, slash);
-        struct stat st{};
-        if ((mkdir(parent.c_str(), 0700) && errno != EEXIST) || lstat(parent.c_str(), &st) ||
-            !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022)) {
-            return {};
-        }
-    }
-    if ((mkdir(path.c_str(), 0700) && errno != EEXIST) || !id.load(path, true)) {
+    if (!id.load(path, create)) {
         return {};
     }
     Context ctx(connector_new(id.hex, nullptr, 0), connector_free);
     return ctx ? connector_uri(ctx.get()) : "";
+}
+
+bool update_peer(const std::string &path, const std::string &role, const std::string &local,
+                 const std::string &action, const std::string &peer, const std::string &uri,
+                 const std::string &previous)
+{
+    Mac self{}, remote{};
+    if ((role != "agent" && role != "controller") || !parse_mac(local, self) ||
+        !parse_mac(peer, remote) || self == remote || !valid_uri(uri) ||
+        (action != "add" && action != "remove" && action != "replace") ||
+        (action == "replace" ? !valid_uri(previous) || previous == uri : previous != "-")) {
+        return false;
+    }
+
+    // Lock the directory rather than the file that the rename replaces.
+    File dir{open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+    Identity id;
+    Inventory saved;
+    // The controller view computes the remote chirp for every row, even
+    // while removing excess pins after switching from controller to agent.
+    if (dir.fd < 0 || flock(dir.fd, LOCK_EX | LOCK_NB) || !id.load(path, false) ||
+        !saved.read_file(path, action == "add") || !saved.parse(id, self, true)) {
+        return false;
+    }
+    auto row = saved.pins.find(remote);
+    const auto line = mac_string(remote) + " " + uri + "\n";
+    if (action == "add") {
+        if (row != saved.pins.end()) {
+            return false;
+        }
+        if (!saved.text.empty() && saved.text.back() != '\n') {
+            saved.text += '\n';
+        }
+        saved.text += line;
+    } else {
+        if (row == saved.pins.end() || row->second.uri != (action == "remove" ? uri : previous)) {
+            return false;
+        }
+        saved.text.replace(row->second.start, row->second.size, action == "remove" ? "" : line);
+    }
+    saved.pins.clear();
+    if (!saved.parse(id, self, true) ||
+        (role == "agent" && saved.pins.size() > 1 && action != "remove")) {
+        return false;
+    }
+    return replace_file(path + "/peers", saved.text, dir.fd);
 }
 
 struct Link::Impl {
@@ -178,6 +362,7 @@ struct Link::Impl {
         std::unique_ptr<Eapol> exchange;
         Bytes hash;
         Clock::time_point retry{}, last{};
+        time_t authenticated = 0;
         bool active = false;
         bool answered = false;
         bool rotate = false;
@@ -193,51 +378,74 @@ struct Link::Impl {
     uint16_t mid = 0;
     bool valid = false;
 
-    Impl(const Mac &mac, bool master, const std::string &path) : local(mac), controller(master)
+    std::string state;
+    ino_t inode = 0;
+    Clock::time_point next_report{};
+    bool changed = false;
+
+    Impl(const Mac &mac, bool master, const std::string &path, const std::string &state_path)
+        : local(mac), controller(master), state(state_path)
     {
+        if (!state.empty()) {
+            unlink(state.c_str());
+        }
         if (local == Mac{} || local[0] & 1 || !id.load(path, false) ||
             !Protection::supported() || RAND_bytes(reinterpret_cast<unsigned char *>(&mid), sizeof(mid)) != 1 ||
             (master && RAND_bytes(gtk.data(), gtk.size()) != 1)) {
             return;
         }
-        auto file = path + "/peers";
-        struct stat st{};
-        if (lstat(file.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
-            (st.st_mode & 0022) || st.st_size > 65536) {
+        Inventory inventory;
+        if (!inventory.read_file(path, false) || !inventory.parse(id, local, master) ||
+            inventory.pins.empty() || (!master && inventory.pins.size() != 1)) {
             return;
         }
-        std::ifstream input(file);
-        std::string line;
-        while (std::getline(input, line)) {
-            std::istringstream row(line);
-            std::string address, uri, extra;
-            Mac al{};
-            if (!(row >> address) || address[0] == '#') {
-                continue;
-            }
-            if (!(row >> uri) || row >> extra || !parse_mac(address, al) || al == local ||
-                peers.count(al) || uri.size() > 1024 || uri.find('\0') != std::string::npos) {
-                return;
-            }
-            Context ctx(connector_new(id.hex, uri.c_str(), master), connector_free);
-            if (!ctx) {
-                return;
-            }
-            const auto *digest = connector_chirp(ctx.get());
-            Bytes hash{0x40, 32};
-            hash.insert(hash.end(), digest, digest + 32);
-            for (auto &entry : peers) {
-                if (entry.second.hash == hash) {
-                    return;
-                }
-            }
+        for (auto &[al, pin] : inventory.pins) {
             auto &peer = peers[al];
-            peer.uri = uri;
-            peer.hash = hash;
+            peer.uri   = std::move(pin.uri);
+            peer.hash  = std::move(pin.hash);
         }
-        valid = input.eof() && (master ? !peers.empty() : peers.size() == 1);
+        inode = inventory.inode;
+        valid = true;
     }
-    ~Impl() { OPENSSL_cleanse(gtk.data(), gtk.size()); }
+    ~Impl()
+    {
+        OPENSSL_cleanse(gtk.data(), gtk.size());
+        if (!state.empty()) {
+            unlink(state.c_str());
+        }
+    }
+
+    // /proc/uptime uses CLOCK_BOOTTIME too. The UI checks PID, local AL
+    // and inventory inode before using any of the reported timestamps.
+    void report()
+    {
+        if (!changed || state.empty()) {
+            return;
+        }
+        std::string data = std::to_string(getpid()) + " " + mac_string(local) + " " +
+                           std::to_string(inode) + "\n";
+        for (const auto &[al, peer] : peers) {
+            if (peer.active && peer.authenticated) {
+                data += mac_string(al) + " " + std::to_string(peer.authenticated) + "\n";
+            }
+        }
+        if (!replace_file(state, data)) {
+            unlink(state.c_str());
+        }
+        next_report = Clock::now() + 5s;
+        changed = false;
+    }
+
+    void contact(Peer &peer)
+    {
+        peer.last = Clock::now();
+        timespec now{};
+        if (!state.empty() && !clock_gettime(CLOCK_BOOTTIME, &now) &&
+            now.tv_sec != peer.authenticated) {
+            peer.authenticated = now.tv_sec;
+            changed = true;
+        }
+    }
 
     void announce(Peer &p, const Mac &dst, const Send &send)
     {
@@ -340,7 +548,9 @@ struct Link::Impl {
             }
             protection.install(src, p.exchange->tk(), p.exchange->gtk(), p.exchange->gtk_id());
             p.active = true;
-            p.last = Clock::now();
+            contact(p);
+            changed = true;
+            report();
             p.retry = p.last + 1s;
             p.exchange.reset();
         }
@@ -350,8 +560,8 @@ struct Link::Impl {
     }
 };
 
-Link::Link(const Mac &local, bool controller, const std::string &path)
-    : impl(std::make_unique<Impl>(local, controller, path)) {}
+Link::Link(const Mac &local, bool controller, const std::string &path, const std::string &state_path)
+    : impl(std::make_unique<Impl>(local, controller, path, state_path)) {}
 Link::~Link() = default;
 bool Link::ready() const { return impl->valid; }
 
@@ -361,6 +571,9 @@ void Link::tick(const Send &send)
         return;
     }
     auto now = Clock::now();
+    if (impl->changed && now >= impl->next_report) {
+        impl->report();
+    }
     if (impl->controller) {
         for (auto &entry : impl->peers) {
             if (now >= entry.second.retry) {
@@ -445,8 +658,10 @@ bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
     if ((type == response && impl->controller) || (type == search && !impl->controller)) {
         return false;
     }
-    if (type != response && dst != group) {
-        p.last = now;
+    // Only pairwise encrypted traffic proves this specific peer is live.
+    // Reliable unicast copies of notifications are authenticated by the group.
+    if (type != response && type != 1 && type != 0x8025 && dst != group) {
+        impl->contact(p);
     }
     return true;
 }

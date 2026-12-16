@@ -7,11 +7,15 @@
 #include <string>
 
 namespace mesh_dpp {
-std::string bootstrap_uri(const std::string &path);
+std::string bootstrap_uri(const std::string &path, bool create = true);
+bool update_peer(const std::string &path, const std::string &role, const std::string &local,
+                 const std::string &action, const std::string &peer, const std::string &uri,
+                 const std::string &previous);
 class Link {
 public:
     using Send = std::function<void(const Mac &, const Bytes &)>;
-    Link(const Mac &local, bool controller, const std::string &path);
+    Link(const Mac &local, bool controller, const std::string &path,
+         const std::string &state_path = "/var/run/prplmesh-dpp.state");
     ~Link();
     bool ready() const;
     void tick(const Send &send);
