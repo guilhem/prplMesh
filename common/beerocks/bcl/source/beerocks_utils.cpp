@@ -114,6 +114,28 @@ utils::sIfaceVapIds utils::get_ids_from_iface_string(const std::string &iface)
         return ids;
     }
 
+    // OpenWrt names BSSes phy<radio>-ap<index>. Never alias a station
+    // interface or a malformed suffix to the primary AP.
+    if (iface.compare(0, 3, "phy") == 0) {
+        const auto sep = iface.find("-ap", 3);
+        if (sep == std::string::npos || sep == 3 || sep > 6 ||
+            iface.size() <= sep + 3 || iface.size() > sep + 6 ||
+            iface.find_first_not_of("0123456789", 3) != sep ||
+            iface.find_first_not_of("0123456789", sep + 3) != std::string::npos) {
+            return ids;
+        }
+        auto radio = string_utils::stoi(iface.substr(3, sep - 3));
+        auto vap   = string_utils::stoi(iface.substr(sep + 3));
+        if (radio > INT8_MAX || vap > IFACE_VAP_ID_MAX) {
+            return ids;
+        }
+        ids.iface_prefix = "phy";
+        ids.iface_sep    = '-';
+        ids.iface_id     = radio;
+        ids.vap_id       = vap;
+        return ids;
+    }
+
     auto prefix_str = get_prefix_from_iface_string(iface);
     if (!is_allowed_ifname_prefix(prefix_str)) {
         LOG(ERROR) << "iface does not contain any allowed prefix, function input string: " << iface;
@@ -174,6 +196,9 @@ std::string utils::get_iface_string_from_iface_vap_ids(const std::string &iface,
     if ((iface_ids.iface_id < 0) || (vap_id < beerocks::IFACE_RADIO_ID) ||
         (vap_id > beerocks::IFACE_VAP_ID_MAX)) {
         LOG(ERROR) << "function input is not valid! iface=" << iface << ", vap_id=" << int(vap_id);
+    } else if (iface_ids.iface_prefix == "phy") {
+        const auto index = vap_id == IFACE_RADIO_ID ? 0 : vap_id;
+        ifname = "phy" + std::to_string(iface_ids.iface_id) + "-ap" + std::to_string(index);
     } else if (vap_id == iface_ids.vap_id) {
         ifname = iface;
     } else {

@@ -117,10 +117,6 @@ public:
 
     struct sDeviceConf {
         struct sFrontRadio {
-            char ssid[beerocks::message::WIFI_SSID_MAX_LENGTH];
-            char pass[beerocks::message::WIFI_PASS_MAX_LENGTH];
-            bwl::WiFiSec security_type;
-
             /* Front radio wlan settings */
             struct sWlanSettings {
                 bool band_enabled;
@@ -136,9 +132,9 @@ public:
         struct sBackRadio {
             std::string ssid;
             std::string pass;
-            bwl::WiFiSec security_type;
+            bwl::WiFiSec security_type = bwl::WiFiSec::Invalid;
 
-            bool mem_only_psk;
+            bool mem_only_psk = true;
             beerocks::eFreqType backhaul_preferred_radio_band;
         } back_radio;
 
@@ -197,7 +193,7 @@ public:
     } device_conf;
 
     struct sControllerInfo {
-        bool prplmesh_controller;
+        bool prplmesh_controller = false;
         sMacAddr bridge_mac;
         wfa_map::tlvProfile2MultiApProfile::eMultiApProfile profile_support =
             wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::PRPLMESH_PROFILE_UNKNOWN;
@@ -210,7 +206,6 @@ public:
     struct sStatus {
         bool ap_autoconfiguration_completed = false;
         bool controller_connected           = false;
-        bool first_m2_received              = false;
         uint32_t zwdfs_cac_remaining_time_sec;
     } statuses;
 
@@ -298,6 +293,7 @@ public:
                 std::string ssid;
                 // MLD unit owner, including when the VAP is disabled.
                 std::string configured_ssid;
+                uint8_t sae_mode = 0;
                 bool fronthaul_bss;
                 bool backhaul_bss;
                 bool backhaul_bss_disallow_profile1_agent_association;

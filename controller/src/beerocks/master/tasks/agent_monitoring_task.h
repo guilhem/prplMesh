@@ -13,7 +13,6 @@
 #include "task.h"
 #include "task_pool.h"
 
-#include <tlvf/WSC/m1.h>
 #include <tlvf/wfa_map/tlvApOperationalBSS.h>
 #include <tlvf/wfa_map/tlvAssociatedClients.h>
 
@@ -27,34 +26,6 @@ public:
                           const std::string &task_name_ = std::string("agent_monitoring"));
     bool handle_ieee1905_1_msg(const sMacAddr &src_mac,
                                ieee1905_1::CmduMessageRx &cmdu_rx) override;
-
-    /**
-     * @brief Replace an Agent's policy with the controller Traffic Separation override.
-     *
-     * The generated mapping is stored in the controller database and DataElements DM.
-     */
-    static bool apply_traffic_separation_override(db &database, const sMacAddr &al_mac);
-
-    /**
-     * @brief Add the Traffic Separation Policy TLV.
-     *
-     * An empty SSID-to-VID mapping intentionally creates an empty Traffic
-     * Separation Policy TLV, which disables Traffic Separation on the Agent.
-     */
-    static bool add_traffic_separation_policy_tlv(
-        ieee1905_1::CmduMessageTx &cmdu_tx,
-        const std::list<wireless_utils::sTrafficSeparationSsid> &traffic_separation_configs);
-
-    /** @brief Add the Default 802.1Q Settings TLV and update the DataElements DM. */
-    static bool
-    add_default_8021q_settings_tlv(db &database, ieee1905_1::CmduMessageTx &cmdu_tx,
-                                   const sMacAddr &al_mac,
-                                   const wireless_utils::s8021QSettings &default_8021q_config);
-
-    /** @brief Add the Default 802.1Q Settings TLV to a BSS Configuration Response. */
-    static bool add_profile_2default_802q_settings_tlv(db &database,
-                                                       ieee1905_1::CmduMessageTx &cmdu_tx,
-                                                       const sMacAddr &al_mac);
 
     enum Event : uint8_t {
         DISCONNECTED,
@@ -99,19 +70,6 @@ private:
     */
     beerocks::mac_map<sRadioStats> m_radio_stats;
 
-    bool m_ap_autoconfig_renew_sent = false;
-
-    /**
-     * Flag indicating whether M1-triggered agent requests and queries are currently deferred.
-     */
-    bool m_m1_task_defer_armed = false;
-
-    /**
-     * Time point representing the earliest moment at which deferred
-     * M1-triggered agent requests and queries may begin to be launched.
-     */
-    std::chrono::steady_clock::time_point m_m1_task_not_before{};
-
     /**
      * @brief Key = Agents mac, value = list with paths to AgentConnectedEvent
      * NBAPI object.
@@ -123,59 +81,19 @@ private:
      */
     std::queue<std::string> m_disconnected;
 
-    /**
-     * @brief Map with key=ruid and value BSSes that were configured
-     * for radio with ruid (key) in M2.
-     */
-    std::unordered_map<sMacAddr, std::list<wireless_utils::sBssInfoConf>> m_bss_configured;
-
     /*
     * The maximum amount of NBAPI AgentConnected (Disconnected) events per one Agent.
     */
     const uint8_t MAX_EVENT_HISTORY_SIZE = 7;
 
     /**
-     * @brief Recive Topology Response message, checks that Agent configured BSSes
-     * reported in M2 message. If it's so agent monitoring should start.
+     * @brief Start monitoring the operational BSSes reported by the agent.
      * @param src_mac MAC address of agent.
      * @param cmdu_rx is a Topology Response message.
      */
     bool start_agent_monitoring(const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx);
 
-    /**
-     * @brief Schedules the agent requests and queries triggered by the reception of an M1 message.
-     *
-     * @param m1 M1 message.
-     * @param cmdu_rx AP Autoconfiguration WSC message.
-     * @return true on success, false otherwise.
-     */
-    bool schedule_task(std::shared_ptr<WSC::m1> m1, ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Launches the deferred requests and queries triggered by M1 for the specified agent.
-     *
-     * @param agent Target agent to which the requests and queries are sent.
-     * @return true on success, false otherwise.
-     */
     bool execute_deferred_task(const Agent &agent);
-
-    /**
-     * @brief Sends 'CHANNEL_SELECTION_REQUEST_MESSAGE' without any TLVs included,
-     * to get Operating Channel Report back from agents.
-     *
-     * If a Channel Selection Request message contains zero Channel Preference TLVs,
-     * it is indicating the highest preference for all channels and operating classes supported
-     * by all of the Multi-AP Agent’s radios.
-     *
-     * Operating Channel Report should be sent back from the Agent after this empty message.
-     * That way operating classes are registered to data model.
-     *
-     * @param dst_mac Destination MAC address.
-     * @param cmdu_tx CMDU to be transmitted.
-     * @return True on success, false otherwise.
-    */
-    bool send_tlv_empty_channel_selection_request(const sMacAddr &dst_mac,
-                                                  ieee1905_1::CmduMessageTx &cmdu_tx);
 
     /**
      * @brief Sends Multi-AP Policy Config Request message.
@@ -198,25 +116,6 @@ private:
     */
     bool send_backhaul_sta_capability_query(const sMacAddr &dst_mac,
                                             ieee1905_1::CmduMessageTx &cmdu_tx);
-
-    /**
-     * @brief Send Service Prioritization Request message to an Agent.
-     *
-     * Initiates Agent configuration for service prioritization and QoS management descriptors.
-     *
-     * @param agent Target Agent where configuration must be sent
-     * @return True on success, false otherwise.
-    */
-    bool send_prioritization(const Agent &agent);
-
-    /**
-     * @brief Send QoS management enablement settings to an Agent.
-     *
-     * @param agent Target Agent where configuration must be sent.
-     * @return True on success, false otherwise.
-     */
-    bool send_qos_management_settings(const Agent &agent);
-
     /**
      * @brief Add NBAPI AgentConnected event and its sub-objects: Radios, BSSes, STAs to data model.
      *

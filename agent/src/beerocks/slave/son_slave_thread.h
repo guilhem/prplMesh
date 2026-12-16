@@ -9,10 +9,9 @@
 #ifndef _SON_SLAVE_THREAD_H
 #define _SON_SLAVE_THREAD_H
 
-#include <tlvf/wfa_map/tlvSteeringRequest.h>
 #include "agent_db.h"
 #include "agent_info_publisher.h"
-#include "helpers/fronthaul_bss_teardown.h"
+#include "gate/steering_offer.h"
 #include "tasks/service_prioritization_task.h"
 #include "tasks/task_pool.h"
 
@@ -60,7 +59,7 @@ public:
 
         // Radio configuration
         struct sRadioConfig {
-            std::string backhaul_wireless_iface;
+            std::set<std::string> steering_vaps;
             int hostap_ant_gain;
             bool enable_repeater_mode;
             eIfaceType hostap_iface_type;
@@ -92,6 +91,9 @@ public:
      * @return true on success and false otherwise.
      */
     bool send_cmdu(int fd, ieee1905_1::CmduMessageTx &cmdu_tx);
+    void notify_topology_change();
+    bool send_operating_channel_report(const std::string &fronthaul_iface);
+    uint8_t steering_sae_mode(const std::string &iface, const beerocks_message::sVapInfo &vap) const;
 
     /**
      * @brief Forwards given received CMDU message through the specified socket connection.
@@ -204,11 +206,6 @@ private:
                              const sMacAddr &src_mac, const std::string &iface_name = "");
 
     /**
-     * @brief Return true when the boot-time agent profile should enable TS handling.
-     */
-    bool is_traffic_separation_supported() const;
-
-    /**
      * @brief Handles CMDU message received from broker.
      *
      * This handler is slightly different than the handler for CMDU messages received from other
@@ -253,18 +250,6 @@ private:
     bool agent_fsm();
     void agent_reset();
 
-    /**
-     * @brief Sends BSS teardown requests to the fronthaul AP managers.
-     *
-     * @param report_completion Request and track AP-manager completion responses. Completion is
-     *        asynchronous and handled by the Agent event loop.
-     * @param radio_iface If empty, process all radios. Otherwise, process only this radio.
-     * @return true if all applicable requests were built and sent successfully, false otherwise.
-     *         When completion reporting is requested, this return value does not include the
-     *         asynchronous HAL result.
-     */
-    bool send_fronthaul_bss_teardown(bool report_completion         = false,
-                                     const std::string &radio_iface = {});
     void stop_slave_thread();
     void fronthaul_start(const std::string &fronthaul_iface);
     void fronthaul_stop(const std::string &fronthaul_iface);
@@ -421,13 +406,6 @@ private:
 
     bool m_is_backhaul_disconnected = false;
     int m_agent_resets_counter      = 0;
-    FronthaulBssTeardown m_fronthaul_bss_teardown;
-    bool m_reset_after_fronthaul_bss_teardown = false;
-    // Stable interface names retain failed work across AP-manager socket/process replacement.
-    std::set<std::string> m_pending_fronthaul_bss_teardown_retries;
-    // Subset attempted in the current post-reset replay, used for bounded final failure handling.
-    std::set<std::string> m_current_fronthaul_bss_teardown_retries;
-
     TaskPool m_task_pool;
 
     // Global FSM members:
@@ -555,7 +533,6 @@ public:
      */
     std::shared_ptr<btl::BrokerClient> m_broker_client;
 
-    std::shared_ptr<ServicePrioritizationTask> m_service_prioritization_task_configurator;
     std::shared_ptr<LinkMetricsCollectionTask> m_link_metrics;
 
 private:
@@ -599,20 +576,14 @@ private:
      */
     inline void fronthaul_reset(const sManagedRadio &radio_manager) const
     {
-        if (m_fronthaul_bss_teardown.active()) {
-            return;
-        }
         m_cmdu_server->disconnect(radio_manager.ap_manager_fd);
     }
 
-    bool send_operating_channel_report(const std::string &fronthaul_iface);
     bool handle_ap_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_monitor_ap_metrics_response(const std::string &fronthaul_iface, int fd,
                                             ieee1905_1::CmduMessageRx &cmdu_rx);
-    bool handle_client_association_request(ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_1905_higher_layer_data_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
-    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_steering_cooldowns;
-    void handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid);
+    std::unordered_map<sMacAddr, gate::SteeringOffer> m_steering_cooldowns;
     bool handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
                                         const sMacAddr &src_mac);
     bool handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);

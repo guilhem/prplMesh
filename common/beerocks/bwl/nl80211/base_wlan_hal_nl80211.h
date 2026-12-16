@@ -45,7 +45,6 @@ class base_wlan_hal_nl80211
     // Public types:
 public:
     typedef std::unordered_map<std::string, std::string> parsed_obj_map_t;
-    typedef std::list<parsed_obj_map_t> parsed_obj_listed_map_t;
 
     // Public methods
 public:
@@ -95,12 +94,8 @@ protected:
     // (default: Empty ifname will send msg to radio/MainBSS interface)
     bool wpa_ctrl_send_msg(const std::string &cmd, parsed_obj_map_t &reply,
                            const std::string &ifname = {});
-    bool wpa_ctrl_send_msg(const std::string &cmd, parsed_obj_listed_map_t &reply,
-                           const std::string &ifname = {});
     bool wpa_ctrl_send_msg(const std::string &cmd, char **reply, const std::string &ifname = {});
     bool wpa_ctrl_send_msg(const std::string &cmd, const std::string &ifname = {});
-
-    virtual void send_ctrl_iface_cmd(std::string cmd); // HACK for development, to be removed
 
     // Send NL80211 message to vap interface
     // (default: Empty ifname will send msg to radio/MainBSS interface)
@@ -145,14 +140,7 @@ private:
     std::shared_ptr<char> m_wpa_ctrl_buffer;
     size_t m_wpa_ctrl_buffer_size = 0;
 
-    // Current network configuration
-    struct NetworkConfiguration {
-        std::string bssid;
-        std::string ssid;
-        std::string wps_state;
-        int multi_ap;
-        std::string multi_ap_backhaul_ssid;
-    };
+    bool update_vaps(int id, const parsed_obj_map_t &status);
 
     /**
      * @brief Register interface for WPA Control handling.
@@ -168,21 +156,6 @@ private:
      * - Wpa_ctrl client failed to add interface.
      */
     bool register_wpa_ctrl_interface(const std::string &interface);
-
-    /**
-     * @brief Get current network configuration information
-     * 
-     * Executes wpa_supplicant command GET_CONFIG to read current network
-     * configuration information for given (or for current) interface
-     * and fills in given structure.
-     *
-     * @param[out] network_configuration Current network configuration info.
-     * @param[in] ifname Interface name.
-     *
-     * @return True on success and false otherwise.
-     */
-    bool get_config(NetworkConfiguration &network_configuration);
-    bool get_config(NetworkConfiguration &network_configuration, const std::string &ifname);
 };
 
 } // namespace nl80211

@@ -985,29 +985,7 @@ bool nl80211_client_impl::get_survey_info(const std::string &interface_name,
 
 bool nl80211_client_impl::set_tx_power_limit(const std::string &interface_name, uint32_t limit)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface '" << interface_name
-                   << "': " << strerror(errno);
-
-        return false;
-    }
-
-    return m_socket.get()->send_receive_msg(
-        NL80211_CMD_SET_WIPHY, 0,
-        [&](struct nl_msg *msg) -> bool {
-            nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-            nla_put_u32(msg, NL80211_ATTR_WIPHY_TX_POWER_SETTING, NL80211_TX_POWER_LIMITED);
-            nla_put_u32(msg, NL80211_ATTR_WIPHY_TX_POWER_LEVEL, limit * 100); //mBm
-            return true;
-        },
-        [&](struct nl_msg *msg) {});
+    return false;
 }
 
 bool nl80211_client_impl::get_tx_power_dbm(const std::string &interface_name, uint32_t &power)
@@ -1053,341 +1031,29 @@ bool nl80211_client_impl::get_tx_power_dbm(const std::string &interface_name, ui
 
 bool nl80211_client_impl::channel_scan_abort(const std::string &interface_name)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    if (interface_name.empty()) {
-        LOG(ERROR) << "interface_name is empty!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface '" << interface_name
-                   << "': " << strerror(errno);
-
-        return false;
-    }
-
-    return m_socket.get()->send_receive_msg(NL80211_CMD_ABORT_SCAN, 0,
-                                            [&](struct nl_msg *msg) -> bool {
-                                                nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-                                                return true;
-                                            },
-                                            [&](struct nl_msg *msg) {});
+    return false;
 }
 
 bool nl80211_client_impl::add_key(const std::string &interface_name, const sKeyInfo &key_info)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    if (key_info.key.empty() || key_info.key_seq.empty()) {
-        LOG(ERROR) << "Key and key sequences must be provided!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface " << interface_name << ": "
-                   << strerror(errno);
-
-        return false;
-    }
-
-    LOG(DEBUG) << "Adding new key for interface '" << interface_name << "'." << std::endl
-               << "Key index: " << key_info.key_idx << " MAC: " << key_info.mac
-               << " Key cipher: " << key_info.key_cipher;
-
-    return m_socket.get()->send_receive_msg(
-        NL80211_CMD_NEW_KEY, 0,
-        [&](struct nl_msg *msg) -> bool {
-            nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-            nla_put_u8(msg, NL80211_ATTR_KEY_IDX, key_info.key_idx);
-
-            // If there is a MAC address, it's a pairwise key. If not,
-            // it's a group key.
-            if (key_info.mac != beerocks::net::network_utils::ZERO_MAC) {
-                LOG(DEBUG) << "Adding a pairwise key.";
-                nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, key_info.mac.oct);
-                nla_put_u32(msg, NL80211_ATTR_KEY_TYPE, NL80211_KEYTYPE_PAIRWISE);
-            } else {
-                LOG(DEBUG) << "Adding a group key.";
-                nla_put_u32(msg, NL80211_ATTR_KEY_TYPE, NL80211_KEYTYPE_GROUP);
-            }
-            nla_put(msg, NL80211_ATTR_KEY_DATA, key_info.key.size(), key_info.key.data());
-            nla_put(msg, NL80211_ATTR_KEY_SEQ, key_info.key_seq.size(), key_info.key_seq.data());
-            nla_put_u32(msg, NL80211_ATTR_KEY_CIPHER, key_info.key_cipher);
-
-            return true;
-        },
-        [&](struct nl_msg *msg) {});
+    return false;
 }
 
 bool nl80211_client_impl::add_station(const std::string &interface_name, const sMacAddr &mac,
                                       assoc_frame::AssocReqFrame &assoc_req, uint16_t aid)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface " << interface_name << ": "
-                   << strerror(errno);
-
-        return false;
-    }
-
-    LOG(DEBUG) << "Adding station with MAC : '" << tlvf::mac_to_string(mac) << "'.";
-
-    // TODO: PPM-2358: add the station through hostapd instead
-    return m_socket.get()->send_receive_msg(
-        NL80211_CMD_NEW_STATION, 0,
-        [&](struct nl_msg *msg) -> bool {
-            nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-            nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, mac.oct);
-            nla_put_u16(msg, NL80211_ATTR_STA_LISTEN_INTERVAL, assoc_req.listen_interval());
-            nla_put(msg, NL80211_ATTR_STA_SUPPORTED_RATES, assoc_req.supported_rates_length(),
-                    assoc_req.supported_rates());
-            nla_put_u16(msg, NL80211_ATTR_STA_AID, aid);
-            // Set the station as authorized:
-            nla_put_u64(msg, NL80211_ATTR_STA_FLAGS2, 0x0000000200000002);
-
-            // TODO: PPM-2349: add station capabilities
-            return true;
-        },
-        [&](struct nl_msg *msg) {});
+    return false;
 }
 
 bool nl80211_client_impl::get_key(const std::string &interface_name, sKeyInfo &key_info)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface " << interface_name << ": "
-                   << strerror(errno);
-
-        return false;
-    }
-
-    LOG(DEBUG) << "Getting key with index '" << key_info.key_idx << "' for MAC '"
-               << tlvf::mac_to_string(key_info.mac) << "'";
-
-    return m_socket.get()->send_receive_msg(
-        NL80211_CMD_GET_KEY, 0,
-        [&](struct nl_msg *msg) -> bool {
-            nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-            nla_put_u8(msg, NL80211_ATTR_KEY_IDX, key_info.key_idx);
-
-            // If there is a MAC address, it's a pairwise key. If not,
-            // it's a group key.
-            if (key_info.mac != beerocks::net::network_utils::ZERO_MAC) {
-                LOG(DEBUG) << "Getting a pairwise key";
-                nla_put(msg, NL80211_ATTR_MAC, ETH_ALEN, key_info.mac.oct);
-                nla_put_u32(msg, NL80211_ATTR_KEY_TYPE, NL80211_KEYTYPE_PAIRWISE);
-            } else {
-                LOG(DEBUG) << "Getting a group key";
-                nla_put_u32(msg, NL80211_ATTR_KEY_TYPE, NL80211_KEYTYPE_GROUP);
-            }
-            return true;
-        },
-        [&](struct nl_msg *msg) {
-            struct nlattr *tb[NL80211_ATTR_MAX + 1];
-            struct genlmsghdr *gnlh = static_cast<genlmsghdr *>(nlmsg_data(nlmsg_hdr(msg)));
-
-            // Parse the netlink message
-            if (nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
-                          NULL)) {
-                LOG(ERROR) << "Failed to parse netlink message!";
-                return;
-            }
-
-            if (!tb[NL80211_ATTR_KEY_IDX]) {
-                LOG(ERROR) << "Key index missing!";
-                return;
-            }
-
-            if (!tb[NL80211_ATTR_KEY_DATA]) {
-                LOG(ERROR) << "Key data missing!";
-                return;
-            }
-
-            const auto &key_data = static_cast<uint8_t *>(nla_data(tb[NL80211_ATTR_KEY_DATA]));
-            const auto key_len   = nla_len(tb[NL80211_ATTR_KEY_DATA]);
-            key_info.key.insert(key_info.key.begin(), key_data, key_data + key_len);
-
-            if (!tb[NL80211_ATTR_KEY_SEQ]) {
-                LOG(ERROR) << "Key sequence missing!";
-                return;
-            }
-
-            const auto &seq_data = static_cast<uint8_t *>(nla_data(tb[NL80211_ATTR_KEY_SEQ]));
-            const auto seq_len   = nla_len(tb[NL80211_ATTR_KEY_SEQ]);
-            key_info.key_seq.insert(key_info.key_seq.begin(), seq_data, seq_data + seq_len);
-            key_info.key_cipher = nla_get_u32(tb[NL80211_ATTR_KEY_CIPHER]);
-        });
+    return false;
 }
 
 bool nl80211_client_impl::send_delba(const std::string &interface_name, const sMacAddr &dst,
                                      const sMacAddr &src, const sMacAddr &bssid)
 {
-    if (!m_socket) {
-        LOG(ERROR) << "Socket is NULL!";
-        return false;
-    }
-
-    // Get the interface index for given interface name
-    int iface_index = if_nametoindex(interface_name.c_str());
-    if (0 == iface_index) {
-        LOG(ERROR) << "Failed to read the index of interface " << interface_name << ": "
-                   << strerror(errno);
-
-        return false;
-    }
-
-    // Try to set the aggregation mode to manual through debugfs and
-    // send a delba, so that the source AP does not re-negociate block
-    // acks until the station had a chance to move. We have to do it
-    // through debugfs until we get the next kernel from prplos-next
-    // (see PPM-2191).
-
-    uint32_t wiphy;
-
-    // get the wiphy:
-    int ret = m_socket->send_receive_msg(
-        NL80211_CMD_GET_INTERFACE, 0,
-        [&](struct nl_msg *msg) -> bool {
-            nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-
-            return true;
-        },
-        [&](struct nl_msg *msg) {
-            struct nlattr *tb[NL80211_ATTR_MAX + 1];
-            struct genlmsghdr *gnlh = (struct genlmsghdr *)nlmsg_data(nlmsg_hdr(msg));
-
-            // Parse the netlink message
-            if (nla_parse(tb, NL80211_ATTR_MAX, genlmsg_attrdata(gnlh, 0), genlmsg_attrlen(gnlh, 0),
-                          NULL)) {
-                LOG(ERROR) << "Failed to parse netlink message!";
-                return;
-            }
-
-            if (tb[NL80211_ATTR_WIPHY]) {
-                wiphy = nla_get_u32(tb[NL80211_ATTR_WIPHY]);
-            } else {
-                LOG(DEBUG) << "NL80211_ATTR_WIPHY attribute is missing";
-            }
-        });
-
-    if (!ret) {
-        LOG(ERROR) << "Failed to get the wiphy!";
-        return false;
-    }
-
-    std::string station = tlvf::mac_to_string(dst);
-    // As mac_to_string doesn't give any guarantee that the mac is
-    // lowercase (which means it could change in the future), make
-    // sure it is:
-    std::transform(station.begin(), station.end(), station.begin(), ::tolower);
-    std::string debugfs_dir = std::string("/sys/kernel/debug/ieee80211/phy") +
-                              std::to_string(wiphy) + "/netdev:" + interface_name + "/stations/" +
-                              station;
-    std::string aggr_mode_path = debugfs_dir + "/aggr_mode";
-    std::ofstream aggr_mode_entry(aggr_mode_path);
-
-    if (!aggr_mode_entry) {
-        LOG(ERROR) << "Failed to open debugfs entry '" << aggr_mode_path << "'!";
-        return false;
-    }
-
-    aggr_mode_entry << 1 << std::endl;
-    aggr_mode_entry.close();
-
-    if (aggr_mode_entry.fail()) {
-        LOG(ERROR) << "Failed to write to " << aggr_mode_path << ": " << strerror(errno);
-        return false;
-    }
-
-    std::string delba_path = debugfs_dir + "/delba";
-
-    // Send a delba with reason code 1 (unknown) for all TIDs:
-    for (int tid = 0; tid < 16; tid++) {
-        std::ofstream delba_entry(delba_path);
-
-        if (!delba_entry) {
-            LOG(ERROR) << "Failed to open debugfs entry '" << delba_path << "'!";
-            return false;
-        }
-
-        delba_entry << std::to_string(tid) + " 1 1" << std::endl;
-        delba_entry.close();
-
-        if (delba_entry.fail()) {
-            LOG(ERROR) << "Failed to write to " << delba_path << ": " << strerror(errno);
-            return false;
-        }
-    }
-
-    // Next, we send a delba frame manually anyway in case the debugfs
-    // entry didn't work as expected.
-
-    // Create the MAC header that we will include as an attribute:
-    uint8_t tx_buffer[beerocks::message::MESSAGE_BUFFER_LENGTH];
-    ieee1905_1::CmduMessageTx cmdu_tx{tx_buffer, sizeof(tx_buffer)};
-
-    auto mac_header = std::make_shared<ieee802_11::sMacHeader>(tx_buffer, sizeof(tx_buffer));
-    if (!mac_header->isInitialized()) {
-        LOG(ERROR) << "Failed to create sMacHeader!";
-        return false;
-    }
-
-    mac_header->frame_control_b1().type = static_cast<uint8_t>(ieee802_11::sMacHeader::eType::MGMT);
-    mac_header->frame_control_b1().subtype =
-        static_cast<uint8_t>(ieee802_11::sMacHeader::eSubtypeMgmt::ACTION);
-    mac_header->addr1() = dst;
-    mac_header->addr2() = src;
-    mac_header->addr3() = bssid;
-
-    constexpr uint8_t action_fields[] = {
-        0x03, // Block ack
-        0x02, // Delba
-        0x80, // Initiator and TID
-        0x08, // Reserved
-        0x25, // Reason code (STA does not want to use the mechanism)
-        0x00  // Reason code
-    };
-
-    // Initialize frame_attr with the MAC header
-    std::vector<uint8_t> frame_attr = {cmdu_tx.getMessageBuff(),
-                                       cmdu_tx.getMessageBuff() + mac_header->getLen()};
-
-    // add the action fields:
-    frame_attr.insert(frame_attr.end(), std::begin(action_fields), std::end(action_fields));
-
-    LOG(DEBUG) << "Sending DELBA frame on interface '" << interface_name << "' to MAC '" << dst
-               << "' with source '" << src << "' bssid '" << bssid << "'";
-    return m_socket.get()->send_receive_msg(NL80211_CMD_FRAME, 0,
-                                            [&](struct nl_msg *msg) -> bool {
-                                                nla_put_u32(msg, NL80211_ATTR_IFINDEX, iface_index);
-                                                nla_put(msg, NL80211_ATTR_FRAME, frame_attr.size(),
-                                                        frame_attr.data());
-                                                return true;
-                                            },
-                                            [&](struct nl_msg *msg) {});
+    return false;
 }
 
 } // namespace bwl

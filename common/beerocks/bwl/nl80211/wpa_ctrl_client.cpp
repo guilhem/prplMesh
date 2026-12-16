@@ -7,6 +7,7 @@
  */
 
 #include "wpa_ctrl_client.h"
+#include "hostapd_control.h"
 
 #include <easylogging++.h>
 
@@ -66,6 +67,9 @@ bool wpa_ctrl_socket_cmd::disconnect(bool force)
 
 bool wpa_ctrl_socket_cmd::request(const std::string &cmd, char *buffer, size_t buff_size)
 {
+    if (!allowed_control_request(cmd)) {
+        return false;
+    }
     if (!m_ctx) {
         LOG(ERROR) << "Control socket not available!";
         return false;

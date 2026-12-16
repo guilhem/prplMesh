@@ -17,7 +17,8 @@ const outcomes = {
 	offered: _('Transition offered'),
 	declined: _('Declined'),
 	unconfirmed: _('Unconfirmed'),
-	'could not send opportunity': _('Request failed'),
+	'could not send steering request': _('Request failed'),
+	'no longer associated': _('Client left the source access point'),
 	'associated and traffic resumed': _('Traffic resumed'),
 	'returned to source': _('Returned to source')
 };
@@ -39,7 +40,7 @@ function breakdown(event) {
 	]);
 }
 
-function history() {
+function history(state) {
 	const table = new ui.Table([
 		_('Time'), _('Client'), _('Bands'), _('Target BSSID'), _('Current score'),
 		_('Target score'), _('Gain'), _('Rounds'), _('Decision')
@@ -47,18 +48,20 @@ function history() {
 
 	poll.add(async function() {
 		const reply = await L.resolveDefault(getDecisions(), null);
-		const rows = (reply?.events || []).reverse().map(e => {
-			const measured = e.score != null && e.result !== 'missing';
+		const rows = (reply?.events || []).slice().reverse().map(e => {
+			const measured = e.score != null && e.current != null && e.result !== 'missing';
 			const gain = e.score - e.current;
 			return [
 				[ e.time, new Date(e.time).toLocaleTimeString() ], E('span', {}, [ e.sta ]),
 				e.from ? e.from + ' → ' + e.to + ' GHz' : '–', E('span', {}, [ e.target || '–' ]),
 				measured ? e.current : '–', measured ? breakdown(e) : '–',
 				measured ? (gain > 0 ? '+' : '') + gain : '–',
-				e.hits != null ? e.hits + ' / 3' : '–', outcomes[e.result] || '–'
+				measured && e.hits != null ? e.hits + ' / 3' : '–', outcomes[e.result] || '–'
 			];
 		});
-		const empty = reply?.events ? _('No recent steering decisions') : _('Decision history unavailable');
+		const empty = !reply?.events ? _('Decision history unavailable')
+			: !state.steering_enabled ? _('Band steering is disabled. No recent decisions.')
+			: _('No recent decisions. The controller needs measurements from eligible clients and access points.');
 		table.update(rows, E('em', {}, [ empty ]));
 	}, 15);
 
@@ -103,30 +106,39 @@ return view.extend({
 	load: mesh.status,
 
 	async render(state) {
-		const controller = state.controller &&
-			[ 'Multi-AP-Controller', 'Multi-AP-Controller-and-Agent' ].includes(state.role);
+		const role = mesh.role(state);
+		const controller = role.controller && state.controller;
 		const missing = controller && !(state.traffic_stats && state.link_metrics);
-		const nodes = [
-			E('h2', {}, [ _('Band steering') ]),
-			E('p', { 'class': 'cbi-map-descr' }, [
-				_('The controller compares 2.4, 5 and 6 GHz access points on the same network. Each client decides whether to move.')
-			])
-		];
-		if (missing)
-			nodes.push(E('p', { 'class': 'alert-message warning' }, [
-				_('Enable client link metrics and traffic statistics in Settings before enabling steering.')
-			]));
+		const nodes = [ E('h2', {}, [ _('Band steering') ]) ];
+		if (!role.supported || !L.hasViewPermission())
+			this.handleSave = this.handleSaveApply = this.handleReset = null;
 
-		if (L.hasViewPermission()) {
+		if (!role.supported || missing) {
+			nodes.push(E('p', { 'class': 'alert-message warning' }, [
+				!role.supported ? _('Select a supported role in Settings to configure band steering.')
+					: _('Enable client link metrics and traffic statistics in Settings before enabling steering.'),
+				' ', E('a', { 'href': mesh.page('settings') }, [ _('Settings') ])
+			]));
+		}
+		if (role.supported) {
+			nodes.push(E('p', { 'class': 'cbi-map-descr' }, [
+				controller
+					? _('The controller compares access points across the mesh. Clients decide whether to move.')
+					: _('This agent can suggest a move to its clients when the controller requests one. Clients decide whether to move.')
+			]));
+		}
+
+		if (role.supported && L.hasViewPermission()) {
 			const m = new form.Map('prplmesh');
-			const s = m.section(form.NamedSection, 'config', 'prplmesh', _('Local device'));
+			const s = m.section(form.NamedSection, 'config', 'prplmesh', role.label);
 			if (controller) {
 				s.tab('steering', _('Steering'), _('Set each band preference from 0 to 100. Higher values favour that band.'));
 				s.tab('weights', _('Score weights'), _('Use relative weights from 0 to 100. A weight of zero ignores a criterion. The total can differ from 100.'));
 			}
 			const option = controller ? s.taboption.bind(s, 'steering') : s.option.bind(s);
-			const enabled = option(form.Flag, 'steering_enabled', _('Enable band steering'),
-				_('Enable this on the controller and every access point that can suggest a move.'));
+			const enabled = option(form.Flag, 'steering_enabled', _('Enable band steering'), controller
+				? _('Enable steering on each participating agent as well.')
+				: _('Set band preferences and review decisions on the controller.'));
 			enabled.default = '0';
 			enabled.rmempty = false;
 			enabled.validate = sid => !missing || enabled.formvalue(sid) !== '1' ||
@@ -135,14 +147,15 @@ return view.extend({
 				scoring(s);
 			nodes.push(mesh.notice(state), await m.render());
 		}
-		else {
-			this.handleSave = this.handleSaveApply = this.handleReset = null;
-			nodes.push(E('p', {}, [ _('Band steering'), ' · ', state.steering_enabled ? _('Yes') : _('No') ]));
+		else if (role.supported) {
+			nodes.push(E('p', {}, [ role.label, ' · ', _('Band steering'), ' · ', state.steering_enabled ? _('Yes') : _('No') ]));
+			if (!controller)
+				nodes.push(E('p', {}, [ _('Open the controller to see recent decisions.') ]));
 		}
+		if (role.supported)
+			nodes.push(E('p', {}, [ _('Use the same SSID and passphrase with SAE and CCMP on each participating access point in Network → Wireless.') ]));
 		if (controller)
-			nodes.push(history());
-		else
-			nodes.push(E('p', {}, [ _('Open the controller to see recent decisions.') ]));
+			nodes.push(history(state));
 		return E('div', {}, nodes);
 	}
 });

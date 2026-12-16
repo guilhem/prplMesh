@@ -68,6 +68,11 @@ jobs:
         run: |
           ./tools/openwrt/install-prerequisites.sh build-essential bison flex gawk gettext \
             libncurses-dev libssl-dev perl python3-setuptools rsync unzip zlib1g-dev zstd
+      - name: Check hostapd observation and steering commands
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -pedantic \
+            common/beerocks/bwl/unit_tests/openwrt_control_test.cpp -o "$RUNNER_TEMP/openwrt-control-test"
+          "$RUNNER_TEMP/openwrt-control-test"
       - name: Build LuCI and French translations once
         env:
           TMPDIR: ${{ runner.temp }}
@@ -138,11 +143,11 @@ jobs:
           pattern: unsigned-*
           merge-multiple: true
           path: ${{ runner.temp }}/input
-      - name: Check out the signed r7 baseline
+      - name: Check out the signed r8 baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: guilhem/prplMesh
-          ref: 06d42dabd5fbd674dd31fc184827d397d19666f8
+          ref: b3bd5c7550f039ae4e0585f0652c2e4fa6726731
           path: previous
           persist-credentials: false
       - name: Install packaging and emulation prerequisites

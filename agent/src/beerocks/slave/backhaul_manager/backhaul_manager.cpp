@@ -8,6 +8,7 @@
 
 #include "backhaul_manager.h"
 #include "../agent_db.h"
+#include "../gate/controller_discovery.h"
 #include "../agent_dm.h"
 
 #include "../tasks/capability_reporting_task.h"
@@ -40,12 +41,8 @@
 #include <tlvf/wfa_map/tlvBackhaulSteeringResponse.h>
 #include <tlvf/wfa_map/tlvProfile2AssociationStatusNotification.h>
 #include <tlvf/wfa_map/tlvProfile2MultiApProfile.h>
-#include <tlvf/wfa_map/tlvSearchedService.h>
-#include <tlvf/wfa_map/tlvSupportedService.h>
 
 #include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
-#include <tlvf/ieee_1905_1/tlvAutoconfigFreqBand.h>
-#include <tlvf/ieee_1905_1/tlvSearchedRole.h>
 
 // BPL Error Codes
 #include <bpl/bpl_cfg.h>
@@ -128,8 +125,7 @@ BackhaulManager::BackhaulManager(const config_file::sConfigSlave &config,
                                  int stop_on_failure_attempts_)
     : cmdu_tx(m_tx_buffer, sizeof(m_tx_buffer)),
       cert_cmdu_tx(m_cert_tx_buffer, sizeof(m_cert_tx_buffer)), slave_ap_ifaces(slave_ap_ifaces_),
-      slave_sta_ifaces(slave_sta_ifaces_), m_beerocks_temp_path(config.temp_path),
-      m_ucc_listener_port(string_utils::stoi(config.ucc_listener_port))
+      slave_sta_ifaces(slave_sta_ifaces_), m_beerocks_temp_path(config.temp_path)
 {
     configuration_stop_on_failure_attempts = stop_on_failure_attempts_;
     stop_on_failure_attempts               = stop_on_failure_attempts_;
@@ -147,17 +143,11 @@ BackhaulManager::BackhaulManager(const config_file::sConfigSlave &config,
         AgentDM::get()->dm_set_agent_mac(bridge_mac);
     }
 
-    bool is_dummy;
-    bool on_boot_scan;
-    int dwell_time;
     {
         auto db                           = AgentDB::get();
         db->device_conf.ucc_listener_port = string_utils::stoi(config.ucc_listener_port);
         db->device_conf.vendor            = config.vendor;
         db->device_conf.model             = config.model;
-        is_dummy                          = db->agent_is_dummy();
-        on_boot_scan                      = db->device_conf.on_boot_scan > 0;
-        dwell_time                        = db->device_conf.dwell_time;
     }
     m_eFSMState = EState::INIT;
 
@@ -182,22 +172,6 @@ BackhaulManager::BackhaulManager(const config_file::sConfigSlave &config,
         [] { return AgentDB::get()->bridge.mac; }, std::move(interface_provider), cmdu_tx,
         std::move(get_friendly_name)));
 
-    if (is_dummy) {
-
-        // TODO: DHCP management is handled in ApAutoConfigurationTask for MaxLinear platforms (PPM-1777)
-        LOG(INFO) << "Agent is dummy (management_mode="
-                  << AgentDB::get()->device_conf.management_mode << "). Do not run any tasks!";
-        return;
-    }
-
-    // Agent tasks
-    m_task_pool.add_task(std::make_shared<ChannelSelectionTask>(*this, cmdu_tx));
-    m_task_pool.add_task(
-        std::make_shared<ChannelScanTask>(*this, cmdu_tx, on_boot_scan, dwell_time));
-    m_task_pool.add_task(
-        std::make_shared<switch_channel::SwitchChannelTask>(m_task_pool, *this, cmdu_tx));
-    m_task_pool.add_task(
-        std::make_shared<coordinated_cac::CoordinatedCacTask>(m_task_pool, *this, cmdu_tx));
 }
 
 BackhaulManager::~BackhaulManager()
@@ -242,23 +216,6 @@ bool BackhaulManager::thread_init()
             },
     };
     m_cmdu_server->set_handlers(cmdu_server_handlers);
-
-    // UCC server must be created if all the three following conditions are met:
-    // - Device has been configured to work in certification mode
-    // - A valid TCP port has been set
-    // - The controller is not running in this device
-    bool certification_mode = beerocks::bpl::cfg_get_certification_mode();
-    bool local_controller   = beerocks::bpl::cfg_is_master();
-    if (certification_mode && (m_ucc_listener_port != 0) && (!local_controller)) {
-
-        LOG(INFO) << "Certification mode enabled (listening on port " << m_ucc_listener_port << ")";
-
-        // Create server to exchange UCC commands and replies with clients connected through the
-        // socket
-        m_ucc_server =
-            beerocks::UccServerFactory::create_instance(m_ucc_listener_port, m_event_loop);
-        LOG_IF(!m_ucc_server, FATAL) << "Unable to create UCC server!";
-    }
 
     // Create UDS address where the server socket will listen for incoming connection requests.
     std::string platform_manager_uds_path =
@@ -371,17 +328,10 @@ bool BackhaulManager::thread_init()
     if (!m_broker_client->subscribe(std::set<ieee1905_1::eMessageType>{
             ieee1905_1::eMessageType::ACK_MESSAGE,
             ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE,
-            ieee1905_1::eMessageType::BACKHAUL_STEERING_REQUEST_MESSAGE,
-            ieee1905_1::eMessageType::CAC_REQUEST_MESSAGE,
-            ieee1905_1::eMessageType::CAC_TERMINATION_MESSAGE,
-            ieee1905_1::eMessageType::CHANNEL_PREFERENCE_QUERY_MESSAGE,
-            ieee1905_1::eMessageType::CHANNEL_SCAN_REQUEST_MESSAGE,
-            ieee1905_1::eMessageType::CHANNEL_SELECTION_REQUEST_MESSAGE,
             ieee1905_1::eMessageType::HIGHER_LAYER_DATA_MESSAGE,
             ieee1905_1::eMessageType::HIGHER_LAYER_QUERY_MESSAGE,
             ieee1905_1::eMessageType::TOPOLOGY_DISCOVERY_MESSAGE,
             ieee1905_1::eMessageType::TOPOLOGY_QUERY_MESSAGE,
-            ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE,
             ieee1905_1::eMessageType::UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE,
         })) {
         LOG(ERROR) << "Failed subscribing to the Bus";
@@ -821,107 +771,10 @@ bool BackhaulManager::send_wired_controller_probe_search(const std::string &radi
         return false;
     }
 
-    ieee1905_1::tlvAutoconfigFreqBand::eValue freq_band =
-        ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_2_4_GHZ;
-    if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_24G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_2_4_GHZ;
-    } else if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_5G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_5_GHZ;
-    } else if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_6G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_6_GHZ;
-    } else {
-        LOG(DEBUG) << "Skipping wired controller probe on unsupported radio freq_type="
-                   << int(radio->wifi_channel.get_freq_type()) << ", iface=" << radio_iface;
+    if (!gate::controller_search(cmdu_tx, 0, db->bridge.mac, radio->wifi_channel.get_freq_type(),
+                                 db->device_conf.local_controller)) {
         return false;
     }
-
-    if (!cmdu_tx.create(0, ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_SEARCH_MESSAGE)) {
-        LOG(ERROR) << "cmdu creation of type AP_AUTOCONFIGURATION_SEARCH_MESSAGE has failed";
-        return false;
-    }
-
-    auto tlv_al_mac_address = cmdu_tx.addClass<ieee1905_1::tlvAlMacAddress>();
-    if (!tlv_al_mac_address) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvAlMacAddress failed";
-        return false;
-    }
-    tlv_al_mac_address->mac() = db->bridge.mac;
-
-    auto tlv_searched_role = cmdu_tx.addClass<ieee1905_1::tlvSearchedRole>();
-    if (!tlv_searched_role) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvSearchedRole failed";
-        return false;
-    }
-    tlv_searched_role->value() = ieee1905_1::tlvSearchedRole::REGISTRAR;
-
-    auto tlv_autoconfig_freq_band = cmdu_tx.addClass<ieee1905_1::tlvAutoconfigFreqBand>();
-    if (!tlv_autoconfig_freq_band) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvAutoconfigFreqBand failed";
-        return false;
-    }
-    tlv_autoconfig_freq_band->value() = freq_band;
-
-    auto tlv_supported_service = cmdu_tx.addClass<wfa_map::tlvSupportedService>();
-    if (!tlv_supported_service) {
-        LOG(ERROR) << "addClass wfa_map::tlvSupportedService failed";
-        return false;
-    }
-
-    const uint8_t supported_services_count = db->device_conf.certification_mode ? 1 : 2;
-    if (!tlv_supported_service->alloc_supported_service_list(supported_services_count)) {
-        LOG(ERROR) << "alloc_supported_service_list failed";
-        return false;
-    }
-
-    for (int service_id = 0; service_id < tlv_supported_service->supported_service_list_length();
-         service_id++) {
-        auto supported_service = tlv_supported_service->supported_service_list(service_id);
-        if (!std::get<0>(supported_service)) {
-            LOG(ERROR) << "Invalid tlvSupportedService";
-            return false;
-        }
-
-        std::get<1>(supported_service) =
-            service_id == 0 ? wfa_map::tlvSupportedService::eSupportedService::MULTI_AP_AGENT
-                            : wfa_map::tlvSupportedService::eSupportedService::EM_AP_AGENT;
-    }
-
-    auto tlv_searched_service = cmdu_tx.addClass<wfa_map::tlvSearchedService>();
-    if (!tlv_searched_service) {
-        LOG(ERROR) << "addClass wfa_map::tlvSearchedService failed";
-        return false;
-    }
-    if (!tlv_searched_service->alloc_searched_service_list()) {
-        LOG(ERROR) << "alloc_searched_service_list failed";
-        return false;
-    }
-
-    auto searched_service = tlv_searched_service->searched_service_list(0);
-    if (!std::get<0>(searched_service)) {
-        LOG(ERROR) << "Failed accessing searched_service_list";
-        return false;
-    }
-    std::get<1>(searched_service) =
-        wfa_map::tlvSearchedService::eSearchedService::MULTI_AP_CONTROLLER;
-
-    const bool include_profile_tlv =
-        (db->device_conf.multi_ap_profile >
-         wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1) ||
-        db->device_conf.is_multiap_profile_1_as_of_r4;
-    if (include_profile_tlv) {
-        auto tlv_profile2_multi_ap_profile = cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
-        if (!tlv_profile2_multi_ap_profile) {
-            LOG(ERROR) << "addClass wfa_map::tlvProfile2MultiApProfile failed";
-            return false;
-        }
-        tlv_profile2_multi_ap_profile->profile() = db->device_conf.multi_ap_profile;
-    }
-
-    LOG(DEBUG) << "Sending wired controller probe AP-Autoconfiguration Search, radio_iface="
-               << radio_iface << ", wired_iface=" << wired_iface
-               << ", bridge_mac=" << db->bridge.mac
-               << ", multi_ap_profile=" << db->device_conf.multi_ap_profile
-               << (include_profile_tlv ? " with Profile TLV" : " without Profile TLV");
 
     // This probe is intentionally sent through the broker/transport only to discover whether the
     // controller is reachable on one of the wired candidates. A response restarts BackhaulManager
@@ -1077,35 +930,6 @@ void BackhaulManager::handle_wan_monitor_event(const wan_monitor::LinkEvent &eve
     }
 }
 
-bool BackhaulManager::remove_wireless_backhaul_ifaces_from_bridge()
-{
-    auto db      = AgentDB::get();
-    bool success = true;
-
-    for (const auto &radio_info : m_radios_info) {
-        if (!radio_info || radio_info->sta_iface.empty()) {
-            continue;
-        }
-
-        const auto &iface_name = radio_info->sta_iface;
-        const auto &bridge     = db->bridge.iface_name;
-        if (beerocks::net::network_utils::linux_iface_get_host_bridge(iface_name) != bridge) {
-            continue;
-        }
-
-        LOG(INFO) << "Removing wireless backhaul iface " << iface_name << " from bridge " << bridge
-                  << " before switching to wired backhaul";
-
-        if (!beerocks::net::network_utils::linux_remove_iface_from_bridge(bridge, iface_name)) {
-            LOG(ERROR) << "Failed to remove wireless backhaul iface " << iface_name
-                       << " from bridge " << bridge;
-            success = false;
-        }
-    }
-
-    return success;
-}
-
 bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
 {
     // Transport uses index 0 for local-bus-originated messages. A real wired controller response
@@ -1121,30 +945,6 @@ bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
         return false;
     }
 
-    auto iface_info = classify_loop_iface(iface_index);
-    if (iface_info.iface_type == eLoopIfaceType::WirelessEndpoint) {
-        if (db->backhaul.connection_type == AgentDB::sBackhaul::eConnectionType::Wired) {
-            LOG(INFO) << "Controller AP-Autoconfiguration Response received on wireless "
-                         "backhaul iface "
-                      << iface_name
-                      << " while selected wired backhaul iface=" << db->backhaul.selected_iface_name
-                      << ". Correcting active backhaul type to wireless.";
-
-            db->backhaul.connection_type     = AgentDB::sBackhaul::eConnectionType::Wireless;
-            db->backhaul.selected_iface_name = iface_name;
-
-            if (auto iface_hal = get_wireless_hal(iface_name)) {
-                db->backhaul.backhaul_bssid = tlvf::mac_from_string(iface_hal->get_bssid());
-            }
-        } else {
-            LOG(DEBUG) << "Controller AP-Autoconfiguration Response received on wireless "
-                          "backhaul iface "
-                       << iface_name;
-        }
-
-        return false;
-    }
-
     AgentDB::sEthernetPort candidate;
     if (!find_wired_candidate(iface_name, candidate)) {
         LOG(WARNING) << "Controller detected on non-candidate interface " << iface_name
@@ -1156,12 +956,6 @@ bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
     if (!wired_candidate_is_available(iface_name)) {
         LOG(DEBUG) << "Ignoring AP-Autoconfiguration Response on wired candidate " << iface_name
                    << ": candidate is no longer up and bridged";
-        return false;
-    }
-
-    if (!remove_wireless_backhaul_ifaces_from_bridge()) {
-        LOG(ERROR) << "Refusing wired backhaul switch on iface " << iface_name
-                   << " because a wireless backhaul iface could not be removed from bridge";
         return false;
     }
 
@@ -1196,8 +990,6 @@ bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
     // The response proves that the controller is reachable through this wired candidate. Clear the
     // previous wired-failure guard and remember the responding interface so ENABLED selects it on
     // the next pass instead of falling back to the first configured candidate.
-    m_skip_wired_backhaul              = false;
-    m_teardown_fronthaul_on_disconnect = false;
     m_preferred_wired_candidate_iface  = std::move(iface_name);
     db->ethernet.wan                   = std::move(candidate);
 
@@ -1211,8 +1003,7 @@ bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
 bool BackhaulManager::handle_wired_autoconfiguration_response(uint32_t iface_index,
                                                               ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    if (cmdu_rx.getMessageType() !=
-        ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE) {
+    if (gate::controller_response_band(cmdu_rx) == FREQ_UNKNOWN) {
         return false;
     }
 
@@ -1515,7 +1306,6 @@ bool BackhaulManager::handle_backhaul_connect()
     // completes that attempt, but does not prove Controller recovery. ControllerConnectivityTask
     // keeps its own absolute recovery deadline and sends an authoritative disconnect command if
     // Controller discovery does not succeed before that deadline.
-    m_teardown_fronthaul_on_disconnect = false;
 
     // Build the notification message
     auto notification =
@@ -1637,12 +1427,8 @@ bool BackhaulManager::handle_backhaul_disconnect()
 
     notification->stopped() =
         static_cast<uint8_t>(configuration_stop_on_failure_attempts && !stop_on_failure_attempts);
-    notification->teardown_fronthaul() = static_cast<uint8_t>(m_teardown_fronthaul_on_disconnect);
-
-    LOG(DEBUG) << "Sending DISCONNECTED notification, teardown_fronthaul="
-               << m_teardown_fronthaul_on_disconnect;
+    notification->teardown_fronthaul() = 0;
     send_cmdu(m_agent_fd, cmdu_tx);
-    m_teardown_fronthaul_on_disconnect = false;
     return true;
 }
 
@@ -1804,12 +1590,7 @@ bool BackhaulManager::backhaul_fsm_main(bool &skip_select)
         }
 
         bool wired_backhaul_selected = false;
-        const bool allow_wired_backhaul_selection =
-            !m_skip_wired_backhaul || !m_preferred_wired_candidate_iface.empty();
-
-        // Keep selected_backhaul behavior
-        if ((m_selected_backhaul.empty() || m_selected_backhaul == DEV_SET_ETH) &&
-            allow_wired_backhaul_selection) {
+        {
             if (!m_preferred_wired_candidate_iface.empty()) {
                 LOG(DEBUG) << "Trying preferred wired backhaul candidate "
                            << m_preferred_wired_candidate_iface
@@ -1859,50 +1640,14 @@ bool BackhaulManager::backhaul_fsm_main(bool &skip_select)
                 break;
             }
 
-            if (!wired_backhaul_selected && !m_preferred_wired_candidate_iface.empty()) {
-                LOG(WARNING) << "Preferred wired backhaul candidate "
-                             << m_preferred_wired_candidate_iface
-                             << " is no longer usable. Continuing with wireless fallback.";
-                m_preferred_wired_candidate_iface.clear();
-            }
-        } else if (!allow_wired_backhaul_selection) {
-            LOG(DEBUG) << "Skipping wired backhaul selection after previous wired onboarding "
-                          "failure. Wired candidate monitoring remains active.";
         }
         if (!wired_backhaul_selected) {
-            // If no wired backhaul is configured, or it is down, we get into this else branch.
-
-            // If selected backhaul is not empty, it's because we are in certification mode and
-            // it was given with "dev_set_config".
-            // If the RUID of the selected backhaul is null, then restart instead of continuing
-            // with the preferred backhaul.
-            if (!m_selected_backhaul.empty()) {
-                auto selected_ruid = db->get_radio_by_mac(
-                    tlvf::mac_from_string(m_selected_backhaul), AgentDB::eMacType::RADIO);
-
-                if (!selected_ruid) {
-                    LOG(ERROR) << "UCC configured backhaul RUID which is not enabled";
-                    // Restart state will update the onboarding status to failure.
-                    FSM_MOVE_STATE(RESTART);
-                    break;
-                }
-
-                // Override backhaul_preferred_radio_band if UCC set it
-                db->device_conf.back_radio.backhaul_preferred_radio_band =
-                    selected_ruid->wifi_channel.get_freq_type();
-            }
-
-            // Mark the connection as WIRELESS
-            db->backhaul.connection_type = AgentDB::sBackhaul::eConnectionType::Wireless;
+            // Let netifd restore the uplink. Never repurpose a client-facing
+            // radio or change bridge membership when the wired link is down.
+            m_preferred_wired_candidate_iface.clear();
+            break;
         }
-
-        // Move to the next state immediately
-        if (db->backhaul.connection_type == AgentDB::sBackhaul::eConnectionType::Wireless) {
-            FSM_MOVE_STATE(INIT_HAL);
-        } else { // EType::Wired
-            FSM_MOVE_STATE(CONNECTED);
-        }
-
+        FSM_MOVE_STATE(CONNECTED);
         skip_select = true;
         break;
     }
@@ -2760,13 +2505,6 @@ bool BackhaulManager::handle_slave_backhaul_message(int fd, ieee1905_1::CmduMess
             radio_info->radio_mac = radio->front.iface_mac;
         }
 
-        // Notify channel scan task that all ap_manager processes have joined.
-        m_task_pool.send_event(eTaskType::CHANNEL_SCAN,
-                               ChannelScanTask::eEvent::BACKHAUL_MANAGER_ENABLE);
-
-        if (m_eFSMState >= EState::CONNECTED) {
-        }
-
         // If we're already connected, send a notification to the slave
         if (FSM_IS_IN_STATE(OPERATIONAL)) {
 
@@ -2779,26 +2517,6 @@ bool BackhaulManager::handle_slave_backhaul_message(int fd, ieee1905_1::CmduMess
             FSM_MOVE_STATE(ENABLED);
             break;
         }
-
-        if (db->device_conf.back_radio.backhaul_preferred_radio_band ==
-            beerocks::eFreqType::FREQ_UNKNOWN) {
-            LOG(DEBUG) << "Unknown backhaul preferred radio band, setting to auto";
-            m_sConfig.backhaul_preferred_radio_band = beerocks::eFreqType::FREQ_AUTO;
-        } else {
-            m_sConfig.backhaul_preferred_radio_band =
-                db->device_conf.back_radio.backhaul_preferred_radio_band;
-        }
-
-        // Change mixed state to WPA2
-        if (db->device_conf.back_radio.security_type == bwl::WiFiSec::WPA_WPA2_PSK) {
-            db->device_conf.back_radio.security_type = bwl::WiFiSec::WPA2_PSK;
-        }
-
-        LOG(DEBUG) << "Agent is ready, proceeding" << std::endl
-                   << "SSID: " << db->device_conf.back_radio.ssid << ", Pass: ****"
-                   << ", Security: " << db->device_conf.back_radio.security_type
-                   << ", Bridge: " << db->bridge.iface_name
-                   << ", Wired: " << db->ethernet.wan.iface_name;
 
         FSM_MOVE_STATE(ENABLED);
         break;
@@ -2900,9 +2618,6 @@ bool BackhaulManager::handle_slave_backhaul_message(int fd, ieee1905_1::CmduMess
 
         m_radios_info.erase(removed_it, m_radios_info.end());
 
-        // Notify channel selection task on zwdfs radio re-connect
-        m_task_pool.send_event(eTaskType::CHANNEL_SELECTION,
-                               ChannelSelectionTask::eEvent::AP_ENABLED, &front_iface_name);
 
         break;
     }
@@ -2914,12 +2629,6 @@ bool BackhaulManager::handle_slave_backhaul_message(int fd, ieee1905_1::CmduMess
             return false;
         }
 
-        // TODO: Remove when moving channel selection task to Agent context as part of PPM-1680.
-        auto front_iface_name = msg_in->iface_str();
-        // notify channel selection task on radio disconnect
-        m_task_pool.send_event(eTaskType::CHANNEL_SELECTION,
-                               ChannelSelectionTask::eEvent::AP_DISABLED, &front_iface_name);
-
         break;
     }
     case beerocks_message::ACTION_BACKHAUL_DISCONNECT_COMMAND: {
@@ -2927,141 +2636,15 @@ bool BackhaulManager::handle_slave_backhaul_message(int fd, ieee1905_1::CmduMess
         LOG(DEBUG) << "ACTION_BACKHAUL_DISCONNECT_COMMAND is received, when active state is "
                    << FSM_CURR_STATE_STR;
 
-        // ControllerConnectivityTask sends this command after Controller recovery has failed. It
-        // is authoritative in every Backhaul FSM state, including STOPPED. Enter RESTART so the
-        // Agent receives a disconnected notification with fronthaul teardown requested; the
-        // normal retry policy may return the Backhaul Manager to STOPPED afterward.
-        m_teardown_fronthaul_on_disconnect = true;
+        // Reset the 1905 connection without touching any AP.
         if (!FSM_IS_IN_STATE(RESTART)) {
             FSM_MOVE_STATE(RESTART);
         }
         break;
     }
 
-    case beerocks_message::ACTION_BACKHAUL_RECONNECT_COMMAND: {
-        LOG(DEBUG) << "ACTION_BACKHAUL_RECONNECT_COMMAND is received, when active state is "
-                   << FSM_CURR_STATE_STR;
-
-        auto db = AgentDB::get();
-
-        // ControllerConnectivityTask sends this after Controller connectivity over the current
-        // backhaul has timed out and a stored wireless link is available. Keep the fronthaul up
-        // during the bounded recovery attempt. A link association clears this per-attempt flag,
-        // while ControllerConnectivityTask keeps the recovery deadline until Controller discovery.
-        m_teardown_fronthaul_on_disconnect = true;
-
-        if (db->backhaul.connection_type == AgentDB::sBackhaul::eConnectionType::Wireless) {
-            FSM_MOVE_STATE(INIT_HAL);
-        } else {
-            FSM_MOVE_STATE(RESTART);
-        }
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST: {
-        LOG(TRACE) << "received ACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST";
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST>();
-        if (!request) {
-            LOG(ERROR) << "addClass ACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST failed";
-            return false;
-        }
-
-        const sMacAddr &radio_mac = request->radio_mac();
-
-        LOG(DEBUG) << "handle cACTION_BACKHAUL_WIFI_CREDENTIALS_UPDATE_REQUEST for bsta "
-                   << radio_mac;
-        auto sta_wlan_hal = get_wireless_hal(radio_mac);
-        if (!sta_wlan_hal) {
-            return false;
-        }
-
-        son::wireless_utils::sBssInfoConf bss_info_conf;
-        auto config_data = request->wifi_credentials();
-        if (!config_data) {
-            LOG(ERROR) << "getting config data entry has failed!";
-            return false;
-        }
-
-        bwl::WiFiSec sec = wsc_to_bwl_authentication(config_data->authentication_type_attr().data);
-        if (sec == bwl::WiFiSec::Invalid) {
-            LOG(ERROR) << "Failed to get a valid WiFi security protocol";
-            return false;
-        }
-
-        // This parameter is unused in connect function for a STA, which is our case.
-        // We just create a valid parameter for compilation purpose.
-        std::pair<uint8_t, beerocks::eFreqType> channel =
-            std::make_pair(0, beerocks::eFreqType::FREQ_24G);
-        sta_wlan_hal->connect(config_data->ssid_str(), config_data->network_key_str(), sec, false,
-                              tlvf::mac_to_string(config_data->bssid_attr().data), channel, false);
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_MLD_UPDATE_REQUEST: {
-        auto request =
-            beerocks_header->addClass<beerocks_message::cACTION_BACKHAUL_MLD_UPDATE_REQUEST>();
-        if (!request) {
-            LOG(ERROR) << "addClass ACTION_BACKHAUL_MLD_UPDATE_REQUEST failed";
-            return false;
-        }
-
-        const sMacAddr &radio_mac = request->radio_mac();
-
-        LOG(DEBUG) << "handle ACTION_BACKHAUL_MLD_UPDATE_REQUEST for bsta on radio " << radio_mac;
-        auto sta_wlan_hal = get_wireless_hal(radio_mac);
-        if (!sta_wlan_hal) {
-            LOG(ERROR) << "Failed to get wireless hal for radio " << radio_mac;
-            return false;
-        }
-
-        if (!sta_wlan_hal->update_mld_unit(request->mld_unit())) {
-            LOG(ERROR) << "Failed to update MLD Unit";
-            return false;
-        }
-
-        // Only update mode if unit update succeeded
-        if (!sta_wlan_hal->update_mld_mode(request->mld_mode())) {
-            LOG(ERROR) << "Failed to update MLD Mode";
-            return false;
-        }
-
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT: {
-        LOG(TRACE) << "received ACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT";
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT>();
-        if (!request) {
-            LOG(ERROR) << "addClass ACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT failed";
-            return false;
-        }
-
-        const sMacAddr &radio_mac = request->radio_mac();
-
-        LOG(DEBUG) << "handle ACTION_BACKHAUL_WIFI_ENABLE_DISABLE_ENDPOINT for bsta on radio "
-                   << radio_mac;
-        auto sta_wlan_hal = get_wireless_hal(radio_mac);
-        if (!sta_wlan_hal) {
-            LOG(ERROR) << "Failed to get wireless hal for radio " << radio_mac;
-            return false;
-        }
-
-        sta_wlan_hal->enable_disable_ep(static_cast<bool>(request->enable()));
-
-        break;
-    }
     case beerocks_message::ACTION_BACKHAUL_WIRED_ONBOARDING_FAILED: {
-        LOG(WARNING) << "Wired onboarding failed, falling back to wireless backhaul";
-
-        // Keep this flag set across the BackhaulManager restart so ENABLED falls through to the
-        // wireless path instead of selecting the same wired candidate again.
-        m_skip_wired_backhaul = true;
-
-        if (FSM_IS_IN_STATE(CONNECTED) || FSM_IS_IN_STATE(OPERATIONAL)) {
-            FSM_MOVE_STATE(RESTART);
-        }
-
+        LOG(WARNING) << "Wired controller discovery timed out. Retrying on the existing bridge.";
         break;
     }
     case beerocks_message::ACTION_BACKHAUL_WIRED_CONTROLLER_DETECTED: {
@@ -3105,27 +2688,9 @@ bool BackhaulManager::handle_1905_1_message(ieee1905_1::CmduMessageRx &cmdu_rx,
      * false if the message needs to be forwarded by the calling function
      */
     switch (cmdu_rx.getMessageType()) {
-    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE: {
-        auto db = AgentDB::get();
-        if (src_mac != db->controller_info.bridge_mac) {
-            LOG(INFO) << "current controller_bridge_mac=" << db->controller_info.bridge_mac
-                      << " but renew came from src_mac=" << src_mac << ", ignoring";
-            return true;
-        }
-        // According to IEEE 1905.1, there should be a separate renew per frequency band. However,
-        // Multi-AP overrides this and says that all radios have to restart WSC when a renew is
-        // received. The actual handling is done in the slaves, so forward it to the slaves by
-        // returning false.
-        return false;
-    }
-    case ieee1905_1::eMessageType::BACKHAUL_STEERING_REQUEST_MESSAGE: {
-        return handle_backhaul_steering_request(cmdu_rx, src_mac, iface_index);
-    }
-    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE: {
-        // We should not handle vendor specific messages here, return false so the message will
-        // be forwarded and will not be passed to the task_pool.
-        return false;
-    }
+    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE:
+    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE:
+        return true;
     default: {
         // TODO add a warning once all vendor specific flows are replaced with EasyMesh
         // flows, since we won't expect a 1905 message not handled in this function
@@ -3451,7 +3016,6 @@ bool BackhaulManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t even
         } else if (FSM_IS_IN_STATE(WIRELESS_WAIT_FOR_RECONNECT)) {
             LOG(DEBUG) << "reconnected successfully, continuing";
 
-            m_teardown_fronthaul_on_disconnect = false;
 
             // Finish an interrupted CONNECTED state before becoming operational. Otherwise a
             // quick reconnect can skip the notification that starts Agent AP autoconfiguration.
@@ -3498,7 +3062,6 @@ bool BackhaulManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t even
                 // Record the loss of an established backhaul before entering the reconnect grace
                 // state. A successful reconnect clears this flag, while any hard failure or
                 // restart during the grace period propagates the teardown request to the Agent.
-                m_teardown_fronthaul_on_disconnect = true;
                 FSM_MOVE_STATE(WIRELESS_WAIT_FOR_RECONNECT);
             } else if (FSM_IS_IN_STATE(WIRELESS_ASSOCIATE_4ADDR_WAIT)) {
                 if (!data) {
@@ -3542,7 +3105,6 @@ bool BackhaulManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t even
                               "wpa_supplicant terminated");
         stop_on_failure_attempts--;
         if (FSM_IS_IN_STATE(OPERATIONAL) || FSM_IS_IN_STATE(CONNECTED)) {
-            m_teardown_fronthaul_on_disconnect = true;
         }
         FSM_MOVE_STATE(RESTART);
 

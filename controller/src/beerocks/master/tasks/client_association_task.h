@@ -31,7 +31,7 @@ private:
     task_pool &m_tasks;
 
     /**
-     * @brief If STA associate first time send Client Capability Query message.
+     * @brief Record a new station association.
      * Save mac address and timestamp of associated STA.
      * 
      * @param src_mac MAC address of Agent which reported new client association.
@@ -39,16 +39,6 @@ private:
      * @return True if client's associated first time, false otherwise.
      */
     bool verify_sta_association(const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Fill up Client Info TLV with all needed information, add this TLV
-     * to the Client Capability Query Message, send this message to the Agent.
-     * 
-     * @param src_mac MAC address of Agent which reported new client association.
-     * @param cmdu_rx TOPOLOGY_NOTIFICATION_MESSAGE.
-     * @return True if message was successfully sent, false otherwise.
-     */
-    bool send_sta_capability_query(const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx);
 
     bool handle_cmdu_1905_client_capability_report_message(const sMacAddr &src_mac,
                                                            ieee1905_1::CmduMessageRx &cmdu_rx);

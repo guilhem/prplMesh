@@ -229,34 +229,9 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
     }
 
     // platform settings
-    master_conf.certification_mode = beerocks::bpl::cfg_get_certification_mode();
-    char load_steer_on_vaps[BPL_LOAD_STEER_ON_VAPS_LEN] = {0};
-    if (beerocks::bpl::cfg_get_load_steer_on_vaps(beerocks::MAX_RADIOS_PER_AGENT,
-                                                  load_steer_on_vaps) < 0) {
-        master_conf.load_steer_on_vaps = std::string();
-    } else {
-        master_conf.load_steer_on_vaps = std::string(load_steer_on_vaps);
-    }
-
-    beerocks::bpl::BPL_WLAN_IFACE interfaces[beerocks::MAX_RADIOS_PER_AGENT] = {0};
-    int num_of_interfaces = beerocks::MAX_RADIOS_PER_AGENT;
-    if (beerocks::bpl::cfg_get_all_prplmesh_wifi_interfaces(interfaces, &num_of_interfaces)) {
-        std::cout << "ERROR: Failed to read interfaces map" << std::endl;
-    } else
-        for (int index = 0; index < num_of_interfaces; index++) {
-            auto it = std::find_if(
-                std::begin(interfaces), std::end(interfaces),
-                [index](beerocks::bpl::BPL_WLAN_IFACE iface) { return iface.radio_num == index; });
-            if (!it) {
-                continue;
-            }
-            char radio_channel_pool[BPL_LOAD_STEER_ON_VAPS_LEN] = {0};
-            if (beerocks::bpl::cfg_get_dcs_channel_pool(*it, radio_channel_pool) < 0) {
-                master_conf.default_channel_pools[it->ifname] = std::string();
-            } else {
-                master_conf.default_channel_pools[it->ifname] = std::string(radio_channel_pool);
-            }
-        }
+    // Interface selection is local to each agent. Never start the UCC server
+    // or load radio/channel policies from a preserved pre-r9 configuration.
+    master_conf.certification_mode = false;
 
     if (!beerocks::bpl::cfg_get_persistent_db_enable(master_conf.persistent_db)) {
         LOG(DEBUG) << "Failed to read persistent db enable, setting to default value: "
@@ -331,54 +306,20 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
     master_conf.dhcp_monitor_interval_seconds =
         beerocks::bpl::DEFAULT_DHCP_MONITOR_INTERVAL_VALUE_SEC;
 
-    if (!beerocks::bpl::cfg_get_band_steering(master_conf.load_client_band_steering)) {
-        LOG(DEBUG) << "Failed to read band_steering, setting to default value: "
-                   << beerocks::bpl::DEFAULT_BAND_STEERING;
-
-        master_conf.load_client_band_steering = beerocks::bpl::DEFAULT_BAND_STEERING;
-    }
-
-    if (!beerocks::bpl::cfg_get_client_11k_roaming(master_conf.load_client_11k_roaming)) {
-        LOG(DEBUG) << "Failed to read client_11k_roaming, setting to default value: "
-                   << beerocks::bpl::DEFAULT_11K_ROAMING;
-        master_conf.load_client_11k_roaming = beerocks::bpl::DEFAULT_11K_ROAMING;
-    }
-
-    if (!beerocks::bpl::cfg_get_channel_select_task(master_conf.load_channel_select_task)) {
-        LOG(DEBUG) << "Failed to read channel_select_task, setting to default value: "
-                   << beerocks::bpl::DEFAULT_CHANNEL_SELECT_TASK;
-        master_conf.load_channel_select_task = beerocks::bpl::DEFAULT_CHANNEL_SELECT_TASK;
-    }
-
-    if (!beerocks::bpl::cfg_get_dfs_task(master_conf.load_dynamic_channel_select_task)) {
-        LOG(DEBUG) << "Failed to read dfs_task, setting to default value: "
-                   << beerocks::bpl::DEFAULT_DYNAMIC_CHANNEL_SELECT_TASK;
-        master_conf.load_dynamic_channel_select_task =
-            beerocks::bpl::DEFAULT_DYNAMIC_CHANNEL_SELECT_TASK;
-    }
+    // The voluntary policy is the only steering engine, even on upgrades.
+    master_conf.load_client_band_steering        = false;
+    master_conf.load_client_11k_roaming          = false;
+    master_conf.load_client_optimal_path_roaming = false;
+    master_conf.load_channel_select_task         = false;
+    master_conf.load_dynamic_channel_select_task = false;
+    master_conf.load_ire_roaming                 = false;
+    master_conf.load_load_balancing              = false;
+    master_conf.load_dfs_reentry                 = false;
 
     if (!beerocks::bpl::cfg_get_health_check(master_conf.load_health_check)) {
         LOG(DEBUG) << "Failed to read health_check, setting to default value: "
                    << beerocks::bpl::DEFAULT_HEALTH_CHECK;
         master_conf.load_health_check = beerocks::bpl::DEFAULT_HEALTH_CHECK;
-    }
-
-    if (!beerocks::bpl::cfg_get_ire_roaming(master_conf.load_ire_roaming)) {
-        LOG(DEBUG) << "Failed to read ire_roaming, setting to default value: "
-                   << beerocks::bpl::DEFAULT_IRE_ROAMING;
-        master_conf.load_ire_roaming = beerocks::bpl::DEFAULT_IRE_ROAMING;
-    }
-
-    if (!beerocks::bpl::cfg_get_load_balancing(master_conf.load_load_balancing)) {
-        LOG(DEBUG) << "Failed to read load_balancing, setting to default value: "
-                   << beerocks::bpl::DEFAULT_LOAD_BALANCING;
-        master_conf.load_load_balancing = beerocks::bpl::DEFAULT_LOAD_BALANCING;
-    }
-
-    if (!beerocks::bpl::cfg_get_dfs_reentry(master_conf.load_dfs_reentry)) {
-        LOG(DEBUG) << "Failed to read dfs_reentry, setting to default value: "
-                   << beerocks::bpl::DEFAULT_DFS_REENTRY;
-        master_conf.load_dfs_reentry = beerocks::bpl::DEFAULT_DFS_REENTRY;
     }
 
     if (!beerocks::bpl::cfg_get_diagnostics_measurements(
@@ -395,13 +336,6 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
                    << beerocks::bpl::DEFAULT_DIAGNOSTICS_POLLING_RATE_SEC;
         master_conf.diagnostics_measurements_polling_rate_sec =
             beerocks::bpl::DEFAULT_DIAGNOSTICS_POLLING_RATE_SEC;
-    }
-
-    if (!beerocks::bpl::cfg_get_client_roaming(master_conf.load_client_optimal_path_roaming)) {
-        LOG(DEBUG) << "Failed to read client_roaming, setting to default value: "
-                   << beerocks::bpl::DEFAULT_CLIENT_ROAMING;
-
-        master_conf.load_client_optimal_path_roaming = beerocks::bpl::DEFAULT_CLIENT_ROAMING;
     }
 
     if (!beerocks::bpl::cfg_get_optimal_path_prefer_signal_strenght(
@@ -787,50 +721,6 @@ int main(int argc, char *argv[])
 
 #ifdef ENABLE_NBAPI
     prplmesh::controller::actions::g_database = &master_db;
-#endif
-
-    // The prplMesh controller needs to be configured with the SSIDs and credentials that have to
-    // be configured on the agents. Even though NBAPI exists to configure this, there is a lot of
-    // existing software out there that doesn't use it. Therefore, prplMesh should also read the
-    // configuration out of the legacy wireless settings.
-    if (!master_conf.use_dataelements_vap_configs) {
-        std::list<son::wireless_utils::sBssInfoConf> wireless_settings;
-        if (beerocks::bpl::bpl_cfg_get_wireless_settings(wireless_settings)) {
-            for (const auto &configuration : wireless_settings) {
-                master_db.add_bss_info_configuration(configuration);
-                if (configuration.mld_id.empty() ||
-                    configuration.mld_id == std::to_string(beerocks::DISABLED_MLDUNIT)) {
-                    continue;
-                }
-
-                son::wireless_utils::sMldInfoConf mld_config;
-                if (!beerocks::bpl::bpl_cfg_get_mld_info_config(
-                        configuration.ssid, std::stoi(configuration.mld_id), mld_config)) {
-                    LOG(ERROR) << "Failed to read MLD configuration for mld_id: "
-                               << configuration.mld_id << ", using default settings instead";
-                    beerocks::bpl::bpl_cfg_get_default_mld_info_config(configuration.ssid,
-                                                                       mld_config);
-                }
-                master_db.add_mld_info_configuration(mld_config, configuration.mld_id);
-            }
-        } else {
-            LOG(DEBUG) << "failed to read wireless settings";
-        }
-    }
-
-#ifdef USE_PRPLMESH_WHM
-    std::shared_ptr<prplmesh::controller::whm::WifiManager> wifi_manager = nullptr;
-    if (master_conf.use_dataelements_vap_configs) {
-        LOG(INFO) << "use dataelements input as vap config";
-    } else {
-        LOG(INFO) << "legacy behavior: use Device.Wifi.";
-
-        wifi_manager =
-            std::make_shared<prplmesh::controller::whm::WifiManager>(event_loop, &master_db);
-        LOG_IF(!wifi_manager, FATAL) << "Unable to create controller WifiManager!";
-
-        wifi_manager->subscribe_to_bss_info_config_change();
-    }
 #endif
 
     // diagnostics_thread diagnostics(master_db);

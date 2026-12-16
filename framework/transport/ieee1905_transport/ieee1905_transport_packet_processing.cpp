@@ -80,28 +80,13 @@ void Ieee1905Transport::update_neighbours(const Packet &packet)
 
 void Ieee1905Transport::handle_packet(Packet &packet)
 {
-    if (!verify_packet(packet)) {
-        // Silently drop packets that failed verification
+    if (packet.ether_type != ETH_P_1905_1 || !verify_packet(packet)) {
         return;
     }
-
-    MAPF_DBG("handling packet:" << std::endl << packet);
-
-    if (packet.ether_type != ETH_P_1905_1) {
-        // Silently ignore non IEEE 1905.1 packets
-        return;
-    }
-
-    update_neighbours(packet);
-
-    if (!de_duplicate_packet(packet)) {
-        MAPF_DBG("packet is duplicate (will not be forwarded)");
-        return;
-    }
-
-    if (!forward_packet(packet)) {
-        MAPF_ERR("packet forwarding failed.");
-        remove_packet_from_de_duplication_map(packet);
+    if (packet.src_if_type == CmduRxMessage::IF_TYPE_NET) {
+        receive_network_packet(packet);
+    } else if (packet.src_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS) {
+        transmit_local_packet(packet);
     }
 }
 
@@ -162,7 +147,9 @@ void Ieee1905Transport::remove_packet_from_de_duplication_map(const Packet &pack
     // search for entry matching packet
     DeDuplicationKey key;
     key.src         = packet.src;
-    key.dst         = packet.dst;
+    key.dst = packet.src_if_type == CmduRxMessage::IF_TYPE_NET && packet.is_reliable_multicast()
+                  ? ieee1905_multicast_addr
+                  : packet.dst;
     key.messageType = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->messageType;
     key.messageId   = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->messageId;
     key.fragmentId  = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->fragmentId;
@@ -212,30 +199,15 @@ bool Ieee1905Transport::de_duplicate_packet(Packet &packet)
     // search for entry matching packet
     DeDuplicationKey key;
     key.src         = packet.src;
-    key.dst         = packet.dst;
+    key.dst = packet.src_if_type == CmduRxMessage::IF_TYPE_NET && packet.is_reliable_multicast()
+                  ? ieee1905_multicast_addr
+                  : packet.dst;
     key.messageType = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->messageType;
     key.messageId   = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->messageId;
     key.fragmentId  = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base)->fragmentId;
 
     auto it           = de_duplication_map_.find(key);
     bool is_duplicate = (it != de_duplication_map_.end());
-
-    // On reliable multicast messages, we receive the same message twice, one with multicast
-    // destination address, and a second one with a unicast destination address.
-    // If we receive one of them first, treat the other one as a duplicate.
-    if (!is_duplicate && packet.src_if_type == CmduRxMessage::IF_TYPE_NET &&
-        packet.is_reliable_multicast()) {
-        // If the destination address is al_mac, replace with multicast address
-        if (ETHER_IS_SAME(al_mac_addr_, key.dst.oct)) {
-            key.dst = Ieee1905Transport::ieee1905_multicast_addr;
-        }
-        // If the destination address is multicast, replace with al_mac address
-        else if (ETHER_IS_SAME(Ieee1905Transport::ieee1905_multicast_addr.oct, key.dst.oct)) {
-            memcpy(key.dst.oct, al_mac_addr_, ETH_ALEN);
-        }
-        it           = de_duplication_map_.find(key);
-        is_duplicate = (it != de_duplication_map_.end());
-    }
 
     if (is_duplicate) {
         // this is a duplicate packet - update timestamp
@@ -311,13 +283,12 @@ bool Ieee1905Transport::de_fragment_packet(Packet &packet)
 bool Ieee1905Transport::fragment_and_send_packet_to_network_interface(unsigned int if_index,
                                                                       Packet &packet)
 {
-    // only fragment IEEE1905 packets longer than the threashold, that originate from the local device
+    // Fragment only after protection, including when relaying a reassembled group CMDU.
     LOG(DEBUG) << "send_packet_to_network_interface: packet.ether_type=" << std::hex
                << packet.ether_type << std::dec
                << ", packet.src_if_type=" << int(packet.src_if_type);
     if (packet.ether_type != ETH_P_1905_1 ||
-        packet.payload.iov_len <= kIeee1905FragmentationThreashold + sizeof(Ieee1905CmduHeader) ||
-        packet.src_if_type != CmduRxMessage::IF_TYPE_LOCAL_BUS) {
+        packet.payload.iov_len <= kIeee1905FragmentationThreashold + sizeof(Ieee1905CmduHeader)) {
         return send_packet_to_network_interface(if_index, packet);
     }
 
@@ -333,253 +304,155 @@ bool Ieee1905Transport::fragment_and_send_packet_to_network_interface(unsigned i
         });
 }
 
-// IEEE1905 or Multi-AP Packet Forwarding Rules (if no interface is specified):
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-// Origin       Packet Type                   Forward To                                                      Comments
-//                                            Local Bus   Bridge Interface    Individual Network Interfaces
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-// Local Bus    Multicast                     +           -                   + (all)
-// Network      Multicast && relay==1         +           -                   + (all but originating intf)
-// Network      Multicast && relay==0         +           -                   -
-// Network      Unicast not to local device   -           -                   -                               will be forwarded by linux bridge interface
-// Local Bus    Unicast not to local device   -           +                   -
-// Any          Unicast to local device       +           -                   -                               send to bridge - packet will loopback to all interfaces ???
-//
-// In addition any (Multicast && relay==1 && msgType==0x0001) packet should be *first* sent as a unicast packet to each known neighbor
-// (this is called "reliable multicast"). Such a packet should only be published once on the local bus (de duplicated). - we can use
-// cmdu.tx for that (with original src address)
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-//
-// Futuristic Notes About an Alternative Transport:
-//   - A "cmdu.tx" marked for alternative transport - will only go the alternative transport
-//   - A received alternative transport packet will only be relayed as a "cmdu.rx" on the local bus.
-//
-// Notes:
-//  - A packet is considered "unicast to local device" if its destination address is either the local AL MAC address or the receicing
-//    local interface's MAC address.
-//  - Unicast packets will be transmitted via the specified bridge interface, taking advantage of the standard linux bridge implementation
-//    and learning algorithms (to decide on which interface(s) to send the packet on). This is also true for locally generated multicast
-//    packets (which should flood all the bridges ports anyway).
-//  - IEEE1905 multicast packet forwarding *should be disabled in the linux bridge* (using an ebtables rule).
-//  - IEEE1905 multicast packet forwarding *should be disabled in any switching hardware acceleration engine* (if such exists).
-//
-// LLDP Packet Forwarding Rules (if no interface is specified):
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-// Origin       Packet Type                   Forward To                                                      Comments
-//                                            Local Bus   Bridge Interface    Individual Network Interfaces
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-// Local Bus    Multicast                     +           -                   + (all)
-// Network      Multicast                     +           -                   -                               will be forwarded by linux bridge interface
-// ------------------------------------------------------------------------------------------------------------------------------------------------------
-//
-bool Ieee1905Transport::forward_packet_single(Packet &packet)
+static mesh_dpp::Mac as_mac(const uint8_t *address)
 {
-    if (packet.dst_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS) {
-        MAPF_DBG("forwarding packet to broker.");
-        if (!send_packet_to_broker(packet)) {
-            return false;
-        }
-    } else if (packet.dst_if_type == CmduRxMessage::IF_TYPE_NET && packet.dst_if_index != 0) {
-        std::string ifname = if_index2name(packet.dst_if_index);
-        if (ifname.empty()) {
-            MAPF_ERR("Couldn't find ifname for index " << packet.dst_if_index);
-            return false;
-        }
-        MAPF_DBG("forwarding packet to interface " << ifname << ".");
-        if (network_interfaces_.count(ifname) == 0) {
-            MAPF_ERR("un-tracked interface " << ifname << ".");
-            return false;
-        }
-        if (!fragment_and_send_packet_to_network_interface(packet.dst_if_index, packet)) {
-            return false;
-        }
-    } else { // no dst interface is specified
-        bool forward_to_broker             = false;
-        bool forward_to_bridge             = false;
-        bool forward_to_network_interfaces = false;
-
-        //
-        // Step 1: decide on forwarding sink(s)
-        //
-        if (ETHER_IS_MULTICAST(packet.dst.oct)) {
-            forward_to_broker = true;
-
-            // Note: IEEE1905 multicast packets have special treatment due to the conditional forwarding logic (based on the
-            // relayIndicator field)
-            if (packet.ether_type == ETH_P_1905_1) {
-                // only forward locally generated packets or "relayed multicast" packets (IEEE1905 packets comming from the network
-                // will be not be forwarded by the linux bridge due to an ebtables rule)
-                if (packet.src_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS) {
-                    forward_to_network_interfaces = true;
-                }
-
-                Ieee1905CmduHeader *ch =
-                    reinterpret_cast<Ieee1905CmduHeader *>(packet.payload.iov_base);
-                if (ch->GetRelayIndicator()) {
-                    forward_to_network_interfaces = true;
-                }
-            } else {
-                // only forward locally generated packets (packets comming from the network will be forwarded by the linux bridge)
-                if (packet.src_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS) {
-                    forward_to_network_interfaces = true;
-                }
-            }
-        } else {
-            // find if unicast address matches any of the local device's addresses
-            // Note to developer: maybe it is possible to just send the packet to the bridge - will it then "come back" on the interfaces?
-            bool addressed_to_this_device = false;
-            if (ETHER_IS_SAME(al_mac_addr_, packet.dst.oct)) {
-                addressed_to_this_device = true;
-            } else {
-                for (auto it = network_interfaces_.begin(); it != network_interfaces_.end(); ++it) {
-                    auto &network_interface = it->second;
-
-                    if (ETHER_IS_SAME(network_interface.addr, packet.dst.oct)) {
-                        addressed_to_this_device = true;
-                        break;
-                    }
-                }
-            }
-            if (addressed_to_this_device) {
-                forward_to_broker = true;
-            } else if (packet.src_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS) {
-                forward_to_bridge = true;
-            }
-        }
-
-        //
-        // Step 2: forward to sink(s) decided in Step 1
-        //
-        if (forward_to_broker || forward_to_bridge || forward_to_network_interfaces) {
-            MAPF_DBG("forwarding packet to"
-                     << (forward_to_broker ? " broker," : "")
-                     << (forward_to_bridge ? " bridge," : "")
-                     << (forward_to_network_interfaces ? " network interfaces" : ""));
-        } else {
-            MAPF_ERR("dropping packet: " << std::endl << packet);
-            return false;
-        }
-        if (forward_to_broker) {
-            Packet defragmented_packet =
-                packet; // create a copy because de_fragment_packet may modify Packet.
-            if (de_fragment_packet(defragmented_packet)) {
-                if (!send_packet_to_broker(defragmented_packet)) {
-                    MAPF_ERR("cannot forward packet to broker.");
-                    return false;
-                }
-            }
-        }
-
-        LOG(DEBUG) << "forwarding to bridge=" << forward_to_bridge
-                   << ", to net_ifaces=" << forward_to_network_interfaces;
-        if (forward_to_network_interfaces || forward_to_bridge) {
-            for (auto it = network_interfaces_.begin(); it != network_interfaces_.end(); ++it) {
-                auto &network_interface = it->second;
-                auto &ifname            = it->second.ifname;
-                unsigned int if_index   = if_nametoindex(ifname.c_str());
-                LOG(DEBUG) << "Candidate if=" << ifname
-                           << ", is_bridge=" << network_interface.is_bridge
-                           << ", fd_null=" << !network_interface.fd << ", if_index=" << if_index
-                           << ", packet.src_if_type=" << int(packet.src_if_type)
-                           << ", packet.src_if_index=" << int(packet.src_if_index);
-
-                if (((forward_to_bridge && network_interface.is_bridge) ||
-                     (forward_to_network_interfaces && !network_interface.is_bridge)) &&
-                    (network_interface.fd) &&
-                    (packet.dst_if_index == 0 || packet.dst_if_index == if_index) &&
-                    !(packet.src_if_type == CmduRxMessage::IF_TYPE_NET &&
-                      packet.src_if_index == if_index)) { /* avoid loop-back */
-                    LOG(DEBUG) << "Forwarding the packet on " << ifname;
-                    if (!fragment_and_send_packet_to_network_interface(if_index, packet)) {
-                        MAPF_ERR("cannot forward packet to network inteface " << ifname << ".");
-                        return false;
-                    }
-                }
-
-                // Assuming there is only one bridge, and the bridge is the first on
-                // 'network_interfaces_' list, breaking the loop for optimization in case that
-                // forwarding is only required to the bridge.
-                if (network_interface.is_bridge && forward_to_bridge &&
-                    !forward_to_network_interfaces) {
-                    break;
-                }
-            }
-        }
-    }
-
-    return true;
+    mesh_dpp::Mac mac{};
+    std::copy_n(address, ETH_ALEN, mac.begin());
+    return mac;
 }
 
-/**
- * @brief forward a 1905.1 packet.
- *
- * Basically a wrapper to forward_packet_single, which also takes into account the reliable
- * multicast procedure - according to section 15.1 in the Multi-AP specification, a reliable multicast
- * transmission includes sending the packet with the relay bit set to a multicast address once,
- * and once for each discovered Multi-AP agent in the network as unicast
- * with the same MID and the relay bit unset.
- *
- * @param packet packet to forward
- * @return true on success
- * @return false on failure (one or more packets failed in transmission)
- */
-bool Ieee1905Transport::forward_packet(Packet &packet)
+void Ieee1905Transport::tick()
 {
-    // only try to forward IEEE1905 packets
-    if (packet.ether_type != ETH_P_1905_1) {
-        MAPF_WARN("Ignoring non-1905 packet");
-        return false;
+    auto now = std::chrono::steady_clock::now();
+    if (link_ && !network_interfaces_.empty() && now >= next_tick_) {
+        next_tick_ = now + std::chrono::milliseconds(500);
+        link_->tick(send_dpp_);
     }
-    // First, forward the packet as is.
-    MAPF_DBG("First forward_packet_single");
-    bool success = forward_packet_single(packet);
-    if (!success) {
-        MAPF_DBG("Failed to forward packet " << packet);
-        return false;
-    }
+}
 
-    // Check if this packet should also go through reliable multicast, return if not:
-    // 1. Destination is multicast
-    LOG(DEBUG) << "ETHER_IS_MULTICAST=" << std::hex << std::boolalpha
-               << bool(ETHER_IS_MULTICAST(packet.dst.oct));
-    if (!ETHER_IS_MULTICAST(packet.dst.oct)) {
-        return true;
+// Link owns the handshake and has already applied the protection policy.
+void Ieee1905Transport::send_dpp(const mesh_dpp::Mac &dst, const mesh_dpp::Bytes &cmdu)
+{
+    if (cmdu.size() < sizeof(Ieee1905CmduHeader) + 3 || cmdu.size() > UINT16_MAX ||
+        dst == as_mac(al_mac_addr_)) {
+        return;
     }
-    // 2. Message is relayed multicast
-    Ieee1905CmduHeader *ch = reinterpret_cast<Ieee1905CmduHeader *>(packet.payload.iov_base);
-    LOG(DEBUG) << "GetRelayIndicator=" << ch->GetRelayIndicator();
-    if (!ch->GetRelayIndicator()) {
-        return true;
-    }
-    // 3. If Message type is a reliable multicast according to the EasyMesh specification (See EasyMesh
-    //    specification Table 5) need to send it also as unicast. Otherwise stop handling.
-    if (!packet.is_reliable_multicast()) {
-        return true;
-    }
+    Packet wire;
+    wire.src_if_type = CmduRxMessage::IF_TYPE_LOCAL_BUS;
+    wire.ether_type  = ETH_P_1905_1;
+    wire.src         = tlvf::mac_from_array(al_mac_addr_);
+    wire.dst         = tlvf::mac_from_array(dst.data());
+    // writev uses mutable iovecs but does not modify the supplied data.
+    wire.payload = {const_cast<uint8_t *>(cmdu.data()), cmdu.size()};
+    send_wire_packet(wire);
+}
 
-    // 4. Message is locally generated - the spec says to duplicate the message as part
-    // of the transmission procedure (section 7.3 of 1905.1) while relaying is part of
-    // the reception procedure (section 7.6 of 1905.1).
-    LOG(DEBUG) << "packet.src_if_type=" << packet.src_if_type;
-    if (packet.src_if_type != CmduRxMessage::IF_TYPE_LOCAL_BUS) {
-        return true;
-    }
-
-    // Reliable multicast - send to all known neighbors.
-    // Note - we are reusing the same packet, so this part has to come
-    // after the original packet (relayed multicast) has been sent.
-    // Change the packet destination each time to the neighbor AL MAC
-    MAPF_DBG("Second forward_packet_single");
-    ch->SetRelayIndicator(false);
-    for (const auto &neigh : neighbors_map_) {
-        packet.dst = neigh.second.al_mac;
-        if (!forward_packet_single(packet)) {
-            MAPF_ERR("Reliable multicast failed, dropped packet: " << packet);
-            success = false;
+bool Ieee1905Transport::send_wire_packet(Packet &packet)
+{
+    const bool group = packet.dst == ieee1905_multicast_addr;
+    // Topology Discovery can select a member by index with IF_TYPE_NONE.
+    const bool specified = packet.dst_if_index != 0;
+    bool sent = false;
+    for (const auto &entry : network_interfaces_) {
+        const auto &iface = entry.second;
+        // Let the bridge deliver unicast. Multicast uses individual member
+        // ports so a relayed CMDU never goes back out over the ingress port.
+        if (!iface.fd || (!specified && iface.is_bridge == group)) {
+            continue;
+        }
+        auto index = if_nametoindex(iface.ifname.c_str());
+        if (!index || (specified && index != packet.dst_if_index) ||
+            (packet.src_if_type == CmduRxMessage::IF_TYPE_NET && packet.src_if_index == index)) {
+            continue;
+        }
+        if (fragment_and_send_packet_to_network_interface(index, packet)) {
+            sent = true;
         }
     }
+    return sent;
+}
 
-    return success;
+void Ieee1905Transport::receive_network_packet(Packet &packet)
+{
+    const bool group = packet.dst == ieee1905_multicast_addr;
+    if (!link_ || ETHER_IS_SAME(al_mac_addr_, packet.src.oct) ||
+        (!group && !ETHER_IS_SAME(al_mac_addr_, packet.dst.oct))) {
+        return;
+    }
+    const size_t last_length = packet.payload.iov_len;
+    if (!de_fragment_packet(packet)) {
+        return;
+    }
+
+    auto *data = static_cast<uint8_t *>(packet.payload.iov_base);
+    if (!ieee1905_trim_padding(data, packet.payload.iov_len, last_length)) {
+        return;
+    }
+    mesh_dpp::Bytes plain(data, data + packet.payload.iov_len);
+    if (!link_->receive(as_mac(packet.src.oct), as_mac(packet.dst.oct), plain, send_dpp_) ||
+        plain.size() > Message::kMaxCmduLength || !de_duplicate_packet(packet)) {
+        return;
+    }
+
+    // The AP-Autoconfiguration Response is a plaintext exception (§13.3.2).
+    // Only authenticated messages may add or refresh a neighbor.
+    auto *header = static_cast<Ieee1905CmduHeader *>(packet.payload.iov_base);
+    if (ntohs(header->messageType) !=
+        static_cast<uint16_t>(ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE)) {
+        update_neighbours(packet);
+    }
+    if (group && header->GetRelayIndicator()) {
+        // Preserve the original sender, MIC and group counter.
+        send_wire_packet(packet);
+    }
+    Packet local = packet;
+    local.payload = {plain.data(), plain.size()};
+    if (!send_packet_to_broker(local)) {
+        remove_packet_from_de_duplication_map(packet);
+    }
+}
+
+void Ieee1905Transport::transmit_local_packet(Packet &packet)
+{
+    if (!de_duplicate_packet(packet)) {
+        return;
+    }
+    const bool group = packet.dst == ieee1905_multicast_addr;
+    const bool local = packet.dst_if_type == CmduRxMessage::IF_TYPE_LOCAL_BUS ||
+                       ETHER_IS_SAME(al_mac_addr_, packet.dst.oct) ||
+                       std::any_of(network_interfaces_.begin(), network_interfaces_.end(),
+                                   [&](const auto &entry) {
+                                       return ETHER_IS_SAME(entry.second.addr, packet.dst.oct);
+                                   });
+    // The co-located controller and agent exchange CMDUs on the broker.
+    // Send a separate, protected copy of a group CMDU to the network.
+    const bool directed = packet.dst_if_type == CmduRxMessage::IF_TYPE_NET && packet.dst_if_index;
+    if (local || (group && !directed)) {
+        if (!send_packet_to_broker(packet)) {
+            remove_packet_from_de_duplication_map(packet);
+        }
+    }
+    if (local || !link_) {
+        return;
+    }
+    const auto *data = static_cast<const uint8_t *>(packet.payload.iov_base);
+    mesh_dpp::Bytes protected_cmdu(data, data + packet.payload.iov_len);
+    if (group && packet.is_reliable_multicast()) {
+        reinterpret_cast<Ieee1905CmduHeader *>(protected_cmdu.data())->SetRelayIndicator(true);
+    }
+    if (!link_->transmit(as_mac(al_mac_addr_), as_mac(packet.dst.oct), protected_cmdu)) {
+        remove_packet_from_de_duplication_map(packet);
+        return;
+    }
+    Packet wire = packet;
+    wire.src = tlvf::mac_from_array(al_mac_addr_);
+    wire.payload = {protected_cmdu.data(), protected_cmdu.size()};
+    bool sent = send_wire_packet(wire);
+
+    // EasyMesh §15.1: reliable copies use the same MID and group MIC.
+    auto *header = static_cast<Ieee1905CmduHeader *>(wire.payload.iov_base);
+    if (group && header->GetRelayIndicator() && wire.is_reliable_multicast()) {
+        header->SetRelayIndicator(false);
+        wire.dst_if_type = CmduRxMessage::IF_TYPE_NONE;
+        wire.dst_if_index = 0;
+        for (const auto &neighbor : neighbors_map_) {
+            wire.dst = neighbor.second.al_mac;
+            sent |= send_wire_packet(wire);
+        }
+    }
+    if (!sent) {
+        remove_packet_from_de_duplication_map(packet);
+    }
 }
 
 std::ostream &Ieee1905Transport::Packet::print(std::ostream &os) const

@@ -7,6 +7,7 @@
  */
 
 #include "base_wlan_hal_nl80211.h"
+#include "hostapd_control.h"
 
 #include "wpa_ctrl_client.h"
 #include <bcl/beerocks_string_utils.h>
@@ -79,49 +80,6 @@ std::ostream &operator<<(std::ostream &out, const nl80211_fsm_event &value)
     return out;
 }
 
-static void map_obj_parser(std::stringstream &ss_in, std::list<char> delimiter_list,
-                           base_wlan_hal_nl80211::parsed_obj_map_t &map_obj)
-{
-    if (delimiter_list.empty())
-        return;
-
-    std::string str_storage, key;
-    bool kv = true; // '1'=key, '0'=val;
-    while (std::getline(ss_in, str_storage, delimiter_list.front())) {
-        if (delimiter_list.size() == 1) {
-            if (kv) {
-                key = str_storage; // save key
-            } else {
-                map_obj[key] = str_storage; // save val
-            }
-            kv = !kv;
-
-        } else {
-            auto delimiter_list_out(delimiter_list);
-            delimiter_list_out.erase(delimiter_list_out.begin()); // delete first delimiter
-            std::stringstream ss_out(str_storage);
-            map_obj_parser(ss_out, delimiter_list_out, map_obj);
-        }
-    }
-}
-
-static void listed_map_obj_parser(std::stringstream &ss_in, std::list<char> delimiter_list,
-                                  base_wlan_hal_nl80211::parsed_obj_listed_map_t &listed_map_obj)
-{
-    if (delimiter_list.empty())
-        return;
-
-    std::string str_storage;
-    while (std::getline(ss_in, str_storage, delimiter_list.front())) {
-        auto delimiter_list_out(delimiter_list);
-        delimiter_list_out.erase(delimiter_list_out.begin()); // delete first delimiter
-        std::stringstream ss_out(str_storage);
-        base_wlan_hal_nl80211::parsed_obj_map_t map_obj;
-        map_obj_parser(ss_out, delimiter_list_out, map_obj);
-        listed_map_obj.push_back(map_obj);
-    }
-}
-
 static void map_event_obj_parser(std::string event_str,
                                  base_wlan_hal_nl80211::parsed_obj_map_t &map_obj)
 {
@@ -159,42 +117,6 @@ static void map_event_obj_parser(std::string event_str,
     }
 }
 
-#if 0
-
-static void parsed_obj_debug(base_wlan_hal_nl80211::parsed_obj_map_t &obj)
-{
-    LOG(TRACE) << "parsed_obj_debug:";
-    std::stringstream ss_obj;
-    ss_obj << std::endl << "parsed_obj_debug: " << std::endl;
-    for (auto element : obj) {
-        LOG(TRACE) << "key: " << element.first << ", value: " << element.second;
-        ss_obj << "key: " << element.first << ", value: " << element.second << std::endl;
-    }
-
-    LOG(DEBUG) << ss_obj.str();
-}
-
-static void parsed_obj_debug(base_wlan_hal_nl80211::parsed_obj_listed_map_t &obj)
-{
-    LOG(TRACE) << "parsed_obj_debug:";
-    std::stringstream ss_obj;
-    ss_obj << std::endl << "parsed_obj_debug: " << std::endl;
-    int element_num = 0;
-    for (auto list_element : obj) {
-        LOG(TRACE) << "vector element: " << element_num;
-        ss_obj << "vector element: " << element_num << std::endl;
-        for (auto map_element : list_element) {
-            LOG(TRACE) << "key: " << map_element.first << ", value: " << map_element.second;
-            ss_obj << "key: " << map_element.first << ", value: " << map_element.second
-                   << std::endl;
-        }
-        element_num++;
-    }
-    LOG(DEBUG) << ss_obj.str();
-}
-
-#endif
-
 //////////////////////////////////////////////////////////////////////////////
 /////////////////////////////// Implementation ///////////////////////////////
 //////////////////////////////////////////////////////////////////////////////
@@ -217,7 +139,6 @@ base_wlan_hal_nl80211::base_wlan_hal_nl80211(HALType type, const std::string &if
         });
     }
 
-    register_wpa_ctrl_interface(global_iface);
     register_wpa_ctrl_interface(iface_name);
 
     // Initialize the FSM
@@ -316,19 +237,6 @@ bool base_wlan_hal_nl80211::fsm_setup()
                 if (wpa_ctrl_cmd->connect()) {
                     if (get_type() != HALType::Station) {
                         transition.change_destination(nl80211_fsm_state::GetRadioInfo);
-                    }
-                    // Open the global control interface.
-                    auto wpa_global_ctrl_cmd = m_wpa_ctrl_client.get_socket_cmd(global_iface);
-                    if (!wpa_global_ctrl_cmd) {
-                        LOG(ERROR) << "wpa_ctrl socket not found for interface " << global_iface;
-                        return false;
-                    }
-                    if (wpa_global_ctrl_cmd->connect()) {
-                        return true;
-                    } else {
-                        LOG(DEBUG)
-                            << "fail to open a wpa_ctrl_cmd sock to global hostapd interface:"
-                            << wpa_global_ctrl_cmd->path();
                     }
                     return true;
                 } else {
@@ -458,9 +366,6 @@ bool base_wlan_hal_nl80211::fsm_setup()
             // Init ext event FDS queue
             m_fds_ext_events = {-1};
 
-            // Re-register the global interface and the primary vap
-            // entry to be ready for new FSM Attach
-            register_wpa_ctrl_interface(global_iface);
             register_wpa_ctrl_interface(get_iface_name());
 
             return true;
@@ -525,8 +430,7 @@ bool base_wlan_hal_nl80211::detach()
 
 bool base_wlan_hal_nl80211::set(const std::string &param, const std::string &value, int vap_id)
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED!";
-    return true;
+    return false;
 }
 
 bool base_wlan_hal_nl80211::ping()
@@ -540,7 +444,7 @@ bool base_wlan_hal_nl80211::ping()
     return true;
 }
 
-bool base_wlan_hal_nl80211::reassociate() { return wpa_ctrl_send_msg("REASSOCIATE"); }
+bool base_wlan_hal_nl80211::reassociate() { return false; }
 
 bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, const std::string &ifname)
 {
@@ -565,7 +469,6 @@ bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, const std:
 
     if ((!strncmp(buffer, "FAIL", 4)) || (!strncmp(buffer, "UNKNOWN", 7))) {
         LOG(DEBUG) << std::endl << "cmd failed: " << cmd;
-        LOG(WARNING) << std::endl << "reply: " << buffer;
         return false;
     }
 
@@ -579,36 +482,22 @@ bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, parsed_obj
         return false;
     }
 
-    if (strncmp(m_wpa_ctrl_buffer.get(), "", 1)) {
-        // if reply is not empty
-        std::stringstream ss_in(m_wpa_ctrl_buffer.get());
-        map_obj_parser(ss_in, {'\n', '='}, reply);
+    // Split each field once so SSIDs containing '=' survive a status refresh.
+    std::istringstream input(m_wpa_ctrl_buffer.get());
+    std::string line;
+    while (std::getline(input, line)) {
+        auto sep = line.find('=');
+        if (sep != std::string::npos) {
+            reply[line.substr(0, sep)] = line.substr(sep + 1);
+        }
     }
-
-    return true;
-}
-
-bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd,
-                                              parsed_obj_listed_map_t &reply,
-                                              const std::string &ifname)
-{
-    if (!wpa_ctrl_send_msg(cmd, ifname)) {
-        return false;
-    }
-
-    if (strncmp(m_wpa_ctrl_buffer.get(), "", 1)) {
-        // if reply is not empty
-        std::stringstream ss_in(m_wpa_ctrl_buffer.get());
-        listed_map_obj_parser(ss_in, {'\n', ' ', '='}, reply);
-    }
-
     return true;
 }
 
 bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, char **reply,
                                               const std::string &ifname)
 {
-    if (!reply || !(*reply)) {
+    if (!reply) {
         LOG(ERROR) << "Invalid reply pointer!";
         return false;
     }
@@ -633,12 +522,11 @@ bool base_wlan_hal_nl80211::refresh_radio_info()
     parsed_obj_map_t reply;
 
     if (!wpa_ctrl_send_msg("STATUS", reply)) {
-        LOG(ERROR) << __func__ << " failed";
+        for (auto &vap : m_radio_info.available_vaps) {
+            vap.second.sae_mode = 0;
+        }
         return false;
     }
-
-    // LOG(DEBUG) << "*** refresh_radio_info ***";
-    // parsed_obj_debug(reply);
 
     // Station HAL
     if (get_type() == HALType::Station) {
@@ -675,7 +563,7 @@ bool base_wlan_hal_nl80211::refresh_radio_info()
         auto iter = reply.find("vht_oper_chwidth");
         if (iter != reply.end()) {
             vht_oper_chwidth  = beerocks::string_utils::stoi(iter->second);
-            secondary_channel = beerocks::string_utils::stoi(iter->second);
+            secondary_channel = beerocks::string_utils::stoi(reply["secondary_channel"]);
         } else if (m_nl80211_client->get_interface_info(get_iface_name(), if_info)) {
             switch (if_info.bandwidth) {
             case 40:
@@ -690,7 +578,6 @@ bool base_wlan_hal_nl80211::refresh_radio_info()
             default:
                 break;
             }
-            m_radio_info.vht_center_freq = if_info.frequency_center1;
         }
 
         switch (vht_oper_chwidth) {
@@ -714,58 +601,39 @@ bool base_wlan_hal_nl80211::refresh_radio_info()
             m_radio_info.bandwidth = beerocks::eWiFiBandwidth::BANDWIDTH_160;
         }
 
-        //center freq = 5 GHz + (5 * index)
-        iter = reply.find("vht_oper_centr_freq_seg0_idx");
-        if (iter != reply.end()) {
-            auto freq_idx = beerocks::string_utils::stoi(iter->second);
-            if (freq_idx > 0) {
-                m_radio_info.vht_center_freq = 5000 + (freq_idx * 5);
-            }
-        }
-
         LOG(DEBUG) << "radio " << m_radio_info.iface_name << " bandwidth: "
                    << beerocks::utils::convert_bandwidth_to_string(m_radio_info.bandwidth);
 
         // State
         auto state = reply["state"];
-        if (state == "ENABLED") {
-            m_radio_info.wifi_ctrl_enabled = 2; // Assume Operational
-            m_radio_info.tx_enabled        = 1;
-        }
+        m_radio_info.wifi_ctrl_enabled = state == "ENABLED" ? 2 : 0;
+        m_radio_info.tx_enabled        = state == "ENABLED";
 
         m_radio_info.radio_state = radio_state_from_string(state);
 
         // Channel
         m_radio_info.channel = beerocks::string_utils::stoi(reply["channel"]);
 
-        m_radio_info.is_5ghz = (son::wireless_utils::which_freq_type(
-                                    m_radio_info.vht_center_freq) == beerocks::eFreqType::FREQ_5G);
-
-        if (m_radio_info.frequency_band == beerocks::eFreqType::FREQ_UNKNOWN ||
-            m_radio_info.vht_center_freq == 0) {
-            iter = reply.find("freq");
-            if (iter != reply.end()) {
-                m_radio_info.frequency_band = son::wireless_utils::which_freq_type(
-                    beerocks::string_utils::stoi(iter->second));
-                m_radio_info.vht_center_freq = son::wireless_utils::channel_to_vht_center_freq(
-                    m_radio_info.channel, m_radio_info.frequency_band, m_radio_info.bandwidth,
-                    m_radio_info.channel_ext_above);
-            } else {
-                LOG(ERROR) << "Failed to find freq value in reply";
+        const auto freq             = beerocks::string_utils::stoi(reply["freq"]);
+        m_radio_info.frequency_band = son::wireless_utils::which_freq_type(freq);
+        if (m_radio_info.frequency_band == beerocks::eFreqType::FREQ_UNKNOWN) {
+            for (auto &vap : m_radio_info.available_vaps) {
+                vap.second.sae_mode = 0;
             }
+            LOG(ERROR) << "Missing active frequency for " << get_iface_name();
+            return false;
         }
-
-        // If the VAPs map is empty, refresh it as well
-        // TODO: update on every refresh?
-        if (!m_radio_info.available_vaps.size()) {
-            if (!refresh_vaps_info(beerocks::IFACE_RADIO_ID)) {
-                return false;
-            }
-        }
+        m_radio_info.is_5ghz = m_radio_info.frequency_band == beerocks::eFreqType::FREQ_5G;
+        m_radio_info.vht_center_freq = if_info.frequency_center1
+            ? if_info.frequency_center1
+            : son::wireless_utils::channel_to_vht_center_freq(
+                  m_radio_info.channel, m_radio_info.frequency_band, m_radio_info.bandwidth,
+                  m_radio_info.channel_ext_above);
+        return update_vaps(beerocks::IFACE_RADIO_ID, reply);
     }
 
     return true;
-} // namespace nl80211
+}
 
 bool base_wlan_hal_nl80211::get_vap_status(
     const std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list)
@@ -779,129 +647,61 @@ bool base_wlan_hal_nl80211::update_mld_status(
 }
 bool base_wlan_hal_nl80211::refresh_vaps_info(int id)
 {
-    LOG(TRACE) << __func__ << " - id = " << id;
-
     parsed_obj_map_t reply;
-
-    // Read the radio status
     if (!wpa_ctrl_send_msg("STATUS", reply)) {
-        LOG(ERROR) << __func__ << " failed";
+        for (auto &vap : m_radio_info.available_vaps) {
+            vap.second.sae_mode = 0;
+        }
         return false;
     }
+    return update_vaps(id, reply);
+}
 
-    auto fill_bss_info = [&](uint16_t vap_id) {
-        VAPElement vap_element;
-
-        // Try reading values of the requested VAP
-        vap_element.bss  = reply["bss[" + std::to_string(vap_id) + "]"];
-        vap_element.mac  = reply["bssid[" + std::to_string(vap_id) + "]"];
-        vap_element.ssid = reply["ssid[" + std::to_string(vap_id) + "]"];
-
-        // VAP does not exists
-        if (vap_element.mac.empty()) {
-            if (m_radio_info.available_vaps.find(vap_id) != m_radio_info.available_vaps.end()) {
-
-                LOG(DEBUG) << "Removing non-existent vap with id " << vap_id;
-                // clean wpa_ctrl_sockets which relative BSS is more valid (null mac)
-                auto &ifname = m_radio_info.available_vaps.at(vap_id).bss;
-                m_wpa_ctrl_client.del_interface(ifname);
-                m_iface_index.erase(ifname);
-                m_radio_info.available_vaps.erase(vap_id);
-            }
-
-            return false;
+bool base_wlan_hal_nl80211::update_vaps(int id, const parsed_obj_map_t &status)
+{
+    auto &vaps = m_radio_info.available_vaps;
+    for (int vap_id = beerocks::IFACE_VAP_ID_MIN; vap_id <= beerocks::IFACE_VAP_ID_MAX; ++vap_id) {
+        if (id != beerocks::IFACE_RADIO_ID && id != vap_id) {
+            continue;
+        }
+        const auto suffix = "[" + std::to_string(vap_id) + "]";
+        const auto name   = status.find("bss" + suffix);
+        const auto mac    = status.find("bssid" + suffix);
+        const auto ssid   = status.find("ssid" + suffix);
+        const bool present = name != status.end() && !name->second.empty() &&
+                             mac != status.end() && !mac->second.empty() && ssid != status.end();
+        auto old = vaps.find(vap_id);
+        if (old != vaps.end() && (!present || old->second.bss != name->second)) {
+            m_wpa_ctrl_client.del_interface(old->second.bss);
+            m_iface_index.erase(old->second.bss);
+            vaps.erase(old);
+        }
+        if (!present) {
+            continue;
+        }
+        if (add_interface(name->second) < 0) {
+            // An unmonitored secondary BSS is also deliberately skipped here.
+            vaps.erase(vap_id);
+            continue;
         }
 
-        // Store the VAP element
-        LOG(DEBUG) << "Detected VAP ID (" << vap_id << ") - MAC: " << vap_element.mac
-                   << ", SSID: " << vap_element.ssid << ", BSS: " << vap_element.bss;
-
-        // Since some of the required information is not exist on the "STATUS" command reply, it
-        // was pre-inserted when configured the BSSs. Therefore, not overriding the whole struct at
-        // the mapped value of "available_vaps[vap_id]", instead copy the struct members one by one,
-        // if possible.
-
-        // Secondary BSSs are detected in STATUS reply.
-        // At that time, the relative wpa_ctrl socket files are created.
-        // Only refresh primary BSS or those BSSs to be monitored.
-
-        if (add_interface(vap_element.bss) < 0) {
-            LOG(INFO) << "Failed to add interface for " << vap_element.bss
-                      << ". Is it not monitored?";
-            // unfortunately register_wpa_ctrl_interface() both returns
-            // false for failures and for the allowed case where a
-            // monitor interface is not in the list of interfaces, so we
-            // still have to return true;
-            return true;
+        // Do not cache security by SSID. OpenWrt may have changed the AKM
+        // without changing the SSID, BSSID or interface name.
+        bss_profile profile;
+        if (status.count("state") && status.at("state") == "ENABLED" &&
+            wpa_ctrl_send_msg("GET_CONFIG", name->second)) {
+            profile = read_bss_profile(m_wpa_ctrl_buffer.get(), mac->second, ssid->second);
         }
-
-        // Read network configuration
-        NetworkConfiguration network_configuration;
-        if (!get_config(network_configuration, vap_element.bss)) {
-            LOG(ERROR) << "Failed to get network configuration for iface: " << vap_element.bss;
-            return false;
-        }
-
-        switch (network_configuration.multi_ap) {
-        case beerocks::eBssType::BSS_TYPE_BACKHAUL:
-            vap_element.fronthaul = false;
-            vap_element.backhaul  = true;
-            break;
-        case beerocks::eBssType::BSS_TYPE_FRONTHAUL:
-            vap_element.fronthaul = true;
-            vap_element.backhaul  = false;
-            break;
-        case beerocks::eBssType::BSS_TYPE_BACK_FRONTHAUL:
-            vap_element.fronthaul = true;
-            vap_element.backhaul  = true;
-            break;
-        default:
-            LOG(ERROR) << "Multi AP configuration value is unrecognized "
-                       << network_configuration.multi_ap << ", assign as only fronthaul support";
-            vap_element.fronthaul = true;
-            vap_element.backhaul  = false;
-            break;
-        }
-
-        auto &mapped_vap_element = m_radio_info.available_vaps[vap_id];
-        if (mapped_vap_element.bss.empty()) {
-            LOG(WARNING) << "BSS " << vap_element.bss << " is not preconfigured!"
-                         << " Overriding VAP element.";
-
-            mapped_vap_element = vap_element;
-            return true;
-
-        } else if (mapped_vap_element.bss != vap_element.bss) {
-            LOG(ERROR) << "bss mismatch! vap_element.bss=" << vap_element.bss
-                       << ", mapped_vap_element.bss=" << mapped_vap_element.bss;
-            return false;
-        } else if (mapped_vap_element.ssid != vap_element.ssid) {
-            LOG(DEBUG) << "SSID changed from " << mapped_vap_element.ssid << ", to "
-                       << vap_element.ssid << ". Overriding VAP element.";
-            mapped_vap_element = vap_element;
-            return true;
-        }
-
-        // If reached here, assume that the BSS information is already exist on the container,
-        // therefore there is no need to update the information except the BSS mac that is not
-        // preset.
-        mapped_vap_element.mac = vap_element.mac;
-
-        return true;
-    };
-
-    // If the ID is the radio ID, read all VAPS.
-    if (id == beerocks::IFACE_RADIO_ID) {
-        for (uint16_t vap_id = beerocks::IFACE_VAP_ID_MIN; vap_id <= beerocks::IFACE_VAP_ID_MAX;
-             vap_id++) {
-            if (!fill_bss_info(vap_id)) {
-                break;
-            }
-        }
-    } else {
-        fill_bss_info(id);
+        explicit_bzero(m_wpa_ctrl_buffer.get(), m_wpa_ctrl_buffer_size);
+        auto &vap     = vaps[vap_id];
+        vap.bss       = name->second;
+        vap.mac       = mac->second;
+        vap.ssid      = ssid->second;
+        vap.sae_mode  = profile.sae_mode;
+        vap.fronthaul = profile.multi_ap != beerocks::BSS_TYPE_BACKHAUL;
+        vap.backhaul  = profile.multi_ap == beerocks::BSS_TYPE_BACKHAUL ||
+                        profile.multi_ap == beerocks::BSS_TYPE_BACK_FRONTHAUL;
     }
-
     return true;
 }
 
@@ -937,8 +737,6 @@ bool base_wlan_hal_nl80211::process_ext_events(int fd)
     // append interface name if missing
     event_obj.emplace(bwl::EVENT_KEYLESS_PARAM_IFACE, interface);
 
-    // parsed_obj_debug(event_obj);
-
     // Process the event
     if (!process_nl80211_event(event_obj)) {
         // LOG(ERROR) << "Failed processing NL80211 event: " << event_obj[WAV_EVENT_KEYLESS_PARAM_OPCODE];
@@ -970,35 +768,15 @@ sMacAddr base_wlan_hal_nl80211::get_ap_mld_mac()
     return beerocks::net::network_utils::ZERO_MAC;
 }
 
-void base_wlan_hal_nl80211::send_ctrl_iface_cmd(std::string cmd)
-{
-    parsed_obj_map_t obj1;
-    parsed_obj_listed_map_t obj2;
-
-    auto last_char = cmd.back();
-
-    LOG(DEBUG) << "last char: '" << last_char << "'";
-
-    if (last_char == '1' || last_char == '2') {
-        cmd.pop_back();
-    }
-    cmd = beerocks::string_utils::trimmed_substr(cmd);
-
-    if (last_char == '1') {
-        wpa_ctrl_send_msg(cmd, obj1);
-    } else if (last_char == '2') {
-        wpa_ctrl_send_msg(cmd, obj2);
-    } else {
-        wpa_ctrl_send_msg(cmd);
-    }
-}
-
 bool base_wlan_hal_nl80211::send_nl80211_msg(uint8_t command, int flags,
                                              std::function<bool(struct nl_msg *msg)> msg_create,
                                              std::function<bool(struct nl_msg *msg)> msg_handle,
                                              const std::string &ifName)
 {
 
+    if (command != NL80211_CMD_GET_STATION) {
+        return false;
+    }
     std::string iface_name = ifName;
     if (ifName.empty()) {
         iface_name = get_iface_name();
@@ -1158,46 +936,6 @@ bool base_wlan_hal_nl80211::register_wpa_ctrl_interface(const std::string &inter
     if (!m_wpa_ctrl_client.add_interface(interface, wpa_ctrl_path, m_fds_ext_events)) {
         return false;
     }
-    return true;
-}
-
-bool base_wlan_hal_nl80211::get_config(NetworkConfiguration &network_configuration)
-{
-    return get_config(network_configuration, get_iface_name());
-}
-
-bool base_wlan_hal_nl80211::get_config(NetworkConfiguration &network_configuration,
-                                       const std::string &ifname)
-{
-    std::string iface_name = ifname;
-    if (ifname.empty()) {
-        iface_name = get_iface_name();
-    }
-
-    LOG(TRACE) << __func__ << " entered for " << iface_name;
-
-    const char *cmd = "GET_CONFIG";
-    parsed_obj_map_t reply;
-    if (!wpa_ctrl_send_msg(cmd, reply, iface_name)) {
-        LOG(ERROR) << "GET_CONFIG for " << iface_name << " failed";
-        return false;
-    }
-
-    network_configuration.bssid                  = reply["bssid"];
-    network_configuration.ssid                   = reply["ssid"];
-    network_configuration.wps_state              = reply["wps_state"];
-    network_configuration.multi_ap               = beerocks::string_utils::stoi(reply["multi_ap"]);
-    network_configuration.multi_ap_backhaul_ssid = reply["multi_ap_backhaul_ssid"];
-
-    std::string reply_str;
-    for (const auto &entry : reply) {
-        if (!reply_str.empty()) {
-            reply_str += "\n";
-        }
-        reply_str += entry.first + "=" + entry.second;
-    }
-    LOG(TRACE) << "GET_CONFIG reply for " << iface_name << " = \n" << reply_str;
-
     return true;
 }
 

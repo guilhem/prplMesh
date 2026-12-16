@@ -1,10 +1,17 @@
 --- a/files/prplmesh.init
 +++ b/files/prplmesh.init
-@@ -20 +20,13 @@
+@@ -20 +20,20 @@
 -	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	case "$name" in
++	transport)
++		procd_set_param file /etc/config/prplmesh /etc/prplmesh/dpp/key /etc/prplmesh/dpp/peers
++		;;
 +	agent|controller)
++		procd_set_param file /etc/config/prplmesh
++		if [ "$name" = agent ]; then
++			procd_append_param file /etc/config/wireless /etc/config/network
++		fi
 +		procd_append_param env "PRPLMESH_STEERING=$(uci -q get prplmesh.config.steering_enabled)"
 +		;;
 +	esac
@@ -15,3 +22,9 @@
 +			procd_append_param env "PRPLMESH_STEERING_$key=$value"
 +		done
 +	fi
+--- a/Makefile
++++ b/Makefile
+@@ -65 +65,2 @@
+-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/libexec/prplmesh/bin/* $(1)/usr/libexec/prplmesh/bin/
++	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/libexec/prplmesh/bin/* $(1)/usr/libexec/prplmesh/bin/
++	$(LN) ieee1905_transport $(1)/usr/libexec/prplmesh/bin/prplmesh-dpp

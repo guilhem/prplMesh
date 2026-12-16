@@ -33,20 +33,6 @@ static constexpr uint8_t INDIRECT_TIMEOUT_MULTIPLIER{3};
         m_task_state = eState::new_state;                                                          \
     })
 
-bwl::WiFiSec wsc_to_bwl_authentication(WSC::eWscAuth authtype)
-{
-    switch (authtype) {
-    case WSC::eWscAuth::WSC_AUTH_INVALID:
-        return bwl::WiFiSec::Invalid;
-    case WSC::eWscAuth::WSC_AUTH_WPAPSK:
-        return bwl::WiFiSec::WPA_PSK;
-    case WSC::eWscAuth::WSC_AUTH_WPA2PSK:
-        return bwl::WiFiSec::WPA2_PSK;
-    default:
-        return bwl::WiFiSec::Invalid;
-    }
-}
-
 const std::string ControllerConnectivityTask::fsm_state_to_string(eState status)
 {
     switch (status) {
@@ -62,10 +48,6 @@ const std::string ControllerConnectivityTask::fsm_state_to_string(eState status)
         return "CONNECTION_TIMEOUT";
     case eState::BACKHAUL_LINK_DISCONNECTED:
         return "BACKHAUL_LINK_DISCONNECTED";
-    case eState::RECONNECTION:
-        return "RECONNECTION";
-    case eState::WAIT_FOR_RECONNECT:
-        return "WAIT_FOR_RECONNECT";
     default:
         LOG(ERROR) << "state argument doesn't have an enum";
         break;
@@ -83,32 +65,6 @@ void ControllerConnectivityTask::work()
 {
     if (!m_task_is_active) {
         return;
-    }
-
-    const auto now = std::chrono::steady_clock::now();
-
-    // controller_connected records verified reachability, while a non-default reconnect_timeout
-    // records that a confirmed Controller connectivity failure is in its bounded recovery window.
-    // A Backhaul Manager connection alone must not extend or complete this recovery window.
-    if (reconnect_timeout != std::chrono::steady_clock::time_point{} && now >= reconnect_timeout &&
-        !FSM_IS_IN_STATE(BACKHAUL_LINK_DISCONNECTED)) {
-        bool controller_connected;
-        {
-            auto db              = AgentDB::get();
-            controller_connected = db->statuses.controller_connected;
-        }
-        if (!controller_connected) {
-            LOG(WARNING) << "Controller recovery deadline expired; forcing backhaul restart with "
-                            "fronthaul teardown";
-            if (send_disconnect_to_backhaul_manager()) {
-                // Keep the deadline until the Backhaul Manager confirms that the disconnect is
-                // being handed to the fronthaul teardown/reset flow. This prevents a routine Agent
-                // reset between command transmission and notification from losing the teardown
-                // obligation.
-                FSM_MOVE_STATE(BACKHAUL_LINK_DISCONNECTED);
-            }
-            return;
-        }
     }
 
     switch (m_task_state) {
@@ -146,79 +102,13 @@ void ControllerConnectivityTask::work()
         break;
     }
     case eState::CONNECTION_TIMEOUT: {
-        bool reconnect_wireless = false;
-        {
-            auto db                           = AgentDB::get();
-            db->statuses.controller_connected = false;
-
-            auto it = find_if(
-                db->backhaul.backhaul_links.begin(), db->backhaul.backhaul_links.end(),
-                [&](const AgentDB::sBackhaul::sBackhaulLink &c) {
-                    return c.connection_type == AgentDB::sBackhaul::eConnectionType::Wireless &&
-                           !c.credentials.empty();
-                });
-            // Try to reconnect to wireless using the existing credentials.
-            if (it != db->backhaul.backhaul_links.end()) {
-                reconnect_wireless = true;
-
-                // Debug log
-                for (auto &link : db->backhaul.backhaul_links) {
-                    LOG(DEBUG) << "Existing BH interfaces: " << std::endl
-                               << "type: " << int(link.connection_type) << std::endl
-                               << "iface_name: " << link.iface_name << std::endl
-                               << "iface_mac: " << link.iface_mac << std::endl;
-                    for (auto &cred : link.credentials) {
-                        LOG(DEBUG)
-                            << "Credentials: " << std::endl
-                            << "ssid: " << cred.ssid << std::endl
-                            << "bssid: " << cred.bssid << std::endl
-                            << "bss_type: " << cred.bss_type << std::endl
-                            << "auth_type: " << WSC::eWscAuth_str(cred.auth_type) << std::endl
-                            << "encr_type: " << WSC::eWscEncr_str(cred.encr_type) << std::endl
-                            << "network_key: " << cred.network_key << std::endl;
-                    }
-                }
-
-                db->backhaul.connection_type     = AgentDB::sBackhaul::eConnectionType::Wireless;
-                db->backhaul.selected_iface_name = it->iface_name;
-
-                // Fill credentials for the future backhaul connection.
-                db->device_conf.back_radio.ssid = it->credentials.front().ssid;
-                db->device_conf.back_radio.pass = it->credentials.front().network_key;
-                db->device_conf.back_radio.security_type =
-                    wsc_to_bwl_authentication(it->credentials.front().auth_type);
-            }
-        }
-
-        if (reconnect_wireless) {
-            // Start one absolute recovery deadline for this Controller outage. Repeated wireless
-            // associations and Controller discovery retries must not extend it.
-            if (reconnect_timeout == std::chrono::steady_clock::time_point{}) {
-                reconnect_timeout = now + std::chrono::seconds(RECONNECT_TIMEOUT_SEC);
-                LOG(INFO) << "Starting bounded Controller recovery window of "
-                          << RECONNECT_TIMEOUT_SEC << " seconds";
-            }
-            FSM_MOVE_STATE(RECONNECTION);
-            break;
-        }
-
+        AgentDB::get()->statuses.controller_connected = false;
         if (send_disconnect_to_backhaul_manager()) {
             FSM_MOVE_STATE(BACKHAUL_LINK_DISCONNECTED);
         }
         break;
     }
     case eState::BACKHAUL_LINK_DISCONNECTED: {
-        break;
-    }
-    case eState::RECONNECTION: {
-        LOG(DEBUG) << "state RECONNECTION";
-        send_reconnect_to_backhaul_manager();
-        FSM_MOVE_STATE(WAIT_FOR_RECONNECT);
-        break;
-    }
-    case eState::WAIT_FOR_RECONNECT: {
-        // Backhaul events drive the next state. The absolute Controller recovery deadline is
-        // checked before the FSM switch so it also applies while associating or discovering.
         break;
     }
     default:
@@ -233,11 +123,6 @@ void ControllerConnectivityTask::handle_event(uint8_t event_enum_value, const vo
         init_task_configuration();
         auto db                           = AgentDB::get();
         db->statuses.controller_connected = false;
-        // INIT_TASK is also sent during routine Agent resets. A default-constructed task already
-        // has no deadline on cold startup, so preserve any active Controller recovery window here.
-        if (reconnect_timeout != std::chrono::steady_clock::time_point{}) {
-            LOG(INFO) << "Preserving Controller recovery deadline across Agent reinitialization";
-        }
         LOG(DEBUG) << "INIT_TASK is received and task activity: " << m_task_is_active;
         break;
     }
@@ -249,65 +134,20 @@ void ControllerConnectivityTask::handle_event(uint8_t event_enum_value, const vo
         auto db                           = AgentDB::get();
         db->statuses.controller_connected = false;
 
-        // BACKHAUL_LINK_DISCONNECTED with an active deadline means that the terminal disconnect
-        // command was already sent and is waiting for a teardown-confirming notification. Do not
-        // accept a new link as recovery before that handoff completes.
-        if (FSM_IS_IN_STATE(BACKHAUL_LINK_DISCONNECTED) &&
-            reconnect_timeout != std::chrono::steady_clock::time_point{}) {
-            LOG(WARNING) << "Ignoring Backhaul connected notification while waiting for "
-                            "fronthaul teardown handoff";
-            break;
-        }
-
         m_direct_link_to_controller                   = false;
         db->controller_info.direct_link_to_controller = false;
         m_backhaul_connected_time                     = std::chrono::steady_clock::now();
-        if (reconnect_timeout != std::chrono::steady_clock::time_point{}) {
-            LOG(INFO) << "Backhaul connected during Controller recovery; waiting for verified "
-                         "Controller discovery without extending the recovery deadline";
-        }
         FSM_MOVE_STATE(WAIT_FOR_CONTROLLER_DISCOVERY);
         break;
     }
     case BACKHAUL_DISCONNECTED_NOTIFICATION: {
         LOG(DEBUG) << "BACKHAUL_DISCONNECTED_NOTIFICATION is received";
-        const auto *disconnect_event  = static_cast<const sBackhaulDisconnectedEvent *>(event_obj);
-        const bool teardown_fronthaul = disconnect_event && disconnect_event->teardown_fronthaul;
-
-        auto db                           = AgentDB::get();
-        db->statuses.controller_connected = false;
-
-        if (teardown_fronthaul) {
-            // The outstanding Controller outage is now owned by the asynchronous fronthaul
-            // teardown/reset flow. It is safe to retire the recovery deadline.
-            reconnect_timeout = {};
-            FSM_MOVE_STATE(BACKHAUL_LINK_DISCONNECTED);
-        } else if (reconnect_timeout != std::chrono::steady_clock::time_point{}) {
-            // Routine Backhaul Manager restarts do not prove Controller recovery and do not tear
-            // down the fronthaul. Keep the original absolute deadline across the Agent reset.
-            LOG(INFO) << "Preserving Controller recovery deadline across Backhaul Manager restart";
-            FSM_MOVE_STATE(WAIT_FOR_RECONNECT);
-        } else {
-            FSM_MOVE_STATE(BACKHAUL_LINK_DISCONNECTED);
-        }
+        AgentDB::get()->statuses.controller_connected = false;
+        FSM_MOVE_STATE(BACKHAUL_LINK_DISCONNECTED);
         break;
     }
     case CONTROLLER_DISCOVERED: {
-        LOG(DEBUG) << "CONTROLLER_DISCOVERED is received";
-        const bool recovery_deadline_expired =
-            reconnect_timeout != std::chrono::steady_clock::time_point{} &&
-            std::chrono::steady_clock::now() >= reconnect_timeout;
-        if (FSM_IS_IN_STATE(BACKHAUL_LINK_DISCONNECTED) || recovery_deadline_expired) {
-            LOG(WARNING) << "Ignoring Controller discovery after the recovery deadline expired or "
-                            "a backhaul disconnect was requested";
-            break;
-        }
-        auto db                           = AgentDB::get();
-        db->statuses.controller_connected = true;
-        if (reconnect_timeout != std::chrono::steady_clock::time_point{}) {
-            LOG(INFO) << "Controller connectivity restored; clearing recovery deadline";
-            reconnect_timeout = {};
-        }
+        // Only the completed radio inventory marks the joined agent connected.
         FSM_MOVE_STATE(CONTROLLER_MONITORING);
         break;
     }
@@ -442,24 +282,6 @@ bool ControllerConnectivityTask::send_hle_to_controller()
         return false;
     }
     return m_btl_ctx.send_cmdu_to_controller({}, m_cmdu_tx);
-}
-
-bool ControllerConnectivityTask::send_reconnect_to_backhaul_manager()
-{
-    auto bh_reconnect_cmd =
-        message_com::create_vs_message<beerocks_message::cACTION_BACKHAUL_RECONNECT_COMMAND>(
-            m_cmdu_tx);
-    if (!bh_reconnect_cmd) {
-        LOG(ERROR) << "Failed building message ACTION_BACKHAUL_DISCONNECT_COMMAND!";
-        return false;
-    }
-    auto backhaul_manager_cmdu_client = m_btl_ctx.get_backhaul_manager_cmdu_client();
-    if (!backhaul_manager_cmdu_client) {
-        LOG(ERROR) << "Failed to get backhaul manager cmdu client";
-        return false;
-    }
-    LOG(ERROR) << "Sending ACTION_BACKHAUL_RECONNECT_COMMAND to BH manager";
-    return backhaul_manager_cmdu_client->send_cmdu(m_cmdu_tx);
 }
 
 bool ControllerConnectivityTask::send_disconnect_to_backhaul_manager()

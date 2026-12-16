@@ -47,20 +47,6 @@ constexpr std::chrono::milliseconds check_wlan_params_changed_timer_interval(500
 //////////////////////////////////////////////////////////////////////////////
 /////////////////////////// Local Module Functions ///////////////////////////
 //////////////////////////////////////////////////////////////////////////////
-static std::string get_sta_iface(const std::string &hostap_iface)
-{
-    std::string sta_iface;
-    if (bpl::cfg_get_sta_iface(hostap_iface, sta_iface) < 0) {
-        LOG(DEBUG) << "failed to read sta_iface for slave ";
-        return std::string();
-    }
-    if (!beerocks::net::network_utils::linux_iface_exists(sta_iface)) {
-        LOG(DEBUG) << "sta iface " << sta_iface << " does not exist, clearing it from config";
-        return std::string();
-    }
-    return sta_iface;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 /////////////////////////////// Implementation ///////////////////////////////
 //////////////////////////////////////////////////////////////////////////////
@@ -162,10 +148,8 @@ bool PlatformManager::start()
     }
     transaction.add_rollback_action([&]() { bpl::bpl_close(); });
 
-    int i = 0;
-    for (int slave_num = 0; slave_num < MAX_RADIOS_PER_AGENT && i < BPL_NUM_OF_INTERFACES;
-         ++slave_num) {
-
+    for (int slave_num = 0; slave_num < MAX_RADIOS_PER_AGENT; ++slave_num) {
+        config.sta_iface[slave_num].clear();
         auto hostap_iface_elm = interfaces_map.find(slave_num);
         if (hostap_iface_elm == interfaces_map.end() || hostap_iface_elm->second.empty())
             continue;
@@ -180,12 +164,6 @@ bool PlatformManager::start()
             bpl_iface_wlan_params_map[hostap_iface] = std::move(params_ptr);
         }
 
-        config.sta_iface[slave_num] = get_sta_iface(hostap_iface_elm->second);
-
-        if (config.sta_iface[slave_num].empty())
-            continue;
-
-        i++;
     }
 
     // Bridge & Backhaul interface
@@ -622,134 +600,6 @@ bool PlatformManager::handle_cmdu(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
         // Sent with unsafe because BML is reachable only on platform thread
         send_cmdu(fd, m_cmdu_tx);
 
-    } break;
-
-    case beerocks_message::ACTION_PLATFORM_WIFI_CREDENTIALS_GET_REQUEST: {
-        // Request message
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_PLATFORM_WIFI_CREDENTIALS_GET_REQUEST>();
-        if (request == nullptr) {
-            LOG(ERROR) << "addClass cACTION_PLATFORM_WIFI_CREDENTIALS_GET_REQUEST failed";
-            break;
-        }
-
-        // TODO use vap_id, for now assume vap_id == MAIN_VAP
-        LOG(TRACE) << "ACTION_PLATFORM_WIFI_CREDENTIALS_GET_REQUEST, vap_id="
-                   << int(request->vap_id());
-
-        auto response = message_com::create_vs_message<
-            beerocks_message::cACTION_PLATFORM_WIFI_CREDENTIALS_GET_RESPONSE>(m_cmdu_tx);
-
-        if (response == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            break;
-        }
-
-        auto fill_credentials_msg = [](const int radio_dir, char *msg_ssid, char *msg_pass,
-                                       uint8_t &msg_sec) -> bool {
-            memset(msg_ssid, 0, message::WIFI_SSID_MAX_LENGTH);
-            memset(msg_pass, 0, message::WIFI_PASS_MAX_LENGTH);
-
-            char ssid[BPL_SSID_LEN];
-            char pass[BPL_PASS_LEN];
-            char sec[BPL_SEC_LEN];
-
-            if (bpl::cfg_get_beerocks_credentials(radio_dir, ssid, pass, sec) < 0) {
-                LOG(ERROR) << "Failed reading Wi-Fi credentials!";
-                return false;
-            } else {
-                std::string sec_string(sec);
-                if (sec_string == BPL_WLAN_SEC_NONE_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_None;
-                } else if (sec_string == BPL_WLAN_SEC_WEP64_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WEP64;
-                } else if (sec_string == BPL_WLAN_SEC_WEP128_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WEP128;
-                } else if (sec_string == BPL_WLAN_SEC_WPA_PSK_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WPA_PSK;
-                } else if (sec_string == BPL_WLAN_SEC_WPA2_PSK_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WPA2_PSK;
-                } else if (sec_string == BPL_WLAN_SEC_WPA_WPA2_PSK_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WPA_WPA2_PSK;
-                } else if (sec_string == BPL_WLAN_SEC_WPA2_WPA3_PSK_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WPA2_WPA3_PSK;
-                } else if (sec_string == BPL_WLAN_SEC_WPA3_PSK_STR) {
-                    msg_sec = beerocks_message::eWiFiSec_WPA3_PSK;
-                } else {
-                    msg_sec = beerocks_message::eWiFiSec_None;
-                    LOG(WARNING) << "Unsupported Wi-Fi Security: " << sec_string;
-                    return (false);
-                }
-            }
-
-            string_utils::copy_string(msg_ssid, ssid, message::WIFI_SSID_MAX_LENGTH);
-            string_utils::copy_string(msg_pass, pass, message::WIFI_PASS_MAX_LENGTH);
-
-            // clear the pwd in the memory
-            memset(&pass, 0, sizeof(pass));
-
-            // deepcode ignore CopyPasteError: <memset might be optimized and compiler might not
-            // set it 0 if its not used after memset>
-            *(volatile char *)pass = *(volatile char *)pass;
-
-            return true;
-        };
-
-        response->result() =
-            fill_credentials_msg(BPL_RADIO_FRONT, response->front_params().ssid,
-                                 response->front_params().pass, response->front_params().sec);
-        response->result() =
-            fill_credentials_msg(BPL_RADIO_BACK, response->front_params().ssid,
-                                 response->front_params().pass, response->front_params().sec);
-
-        LOG(INFO) << "fSSID: " << response->front_params().ssid
-                  << " fPASS: " << response->front_params().pass
-                  << " fSEC: " << response->front_params().sec;
-        LOG(INFO) << "bSSID: " << response->front_params().ssid
-                  << " bPASS: " << response->front_params().pass
-                  << " bSEC: " << response->front_params().sec;
-
-        // Sent with unsafe because BML is reachable only on platform thread
-        send_cmdu(fd, m_cmdu_tx);
-
-    } break;
-
-    case beerocks_message::ACTION_PLATFORM_ONBOARD_SET_REQUEST: {
-        LOG(TRACE) << "ACTION_PLATFORM_ONBOARD_SET_REQUEST";
-        // Request message
-        auto request =
-            beerocks_header->addClass<beerocks_message::cACTION_PLATFORM_ONBOARD_SET_REQUEST>();
-        if (request == nullptr) {
-            LOG(ERROR) << "addClass cACTION_PLATFORM_ONBOARD_SET_REQUEST failed";
-            break;
-        }
-
-        LOG(INFO) << "Set onboarding to " << std::to_string(request->params().onboarding);
-        bpl::cfg_set_onboarding(int(request->params().onboarding));
-
-        LOG(INFO) << "Success onboarding " << std::to_string(bpl::cfg_is_onboarding());
-        // No response message is needed
-    } break;
-
-    case beerocks_message::ACTION_PLATFORM_WPS_ONBOARDING_REQUEST: {
-        LOG(TRACE) << "ACTION_PLATFORM_WPS_ONBOARDING_REQUEST";
-
-        auto request =
-            beerocks_header->addClass<beerocks_message::cACTION_PLATFORM_WPS_ONBOARDING_REQUEST>();
-        if (request == nullptr) {
-            LOG(ERROR) << "addClass ACTION_PLATFORM_WPS_ONBOARDING_REQUEST failed";
-            break;
-        }
-
-        std::string iface = request->iface_name(message::IFACE_NAME_LENGTH);
-
-        work_queue.enqueue<void>(
-            [this](std::string iface) {
-                bpl::cfg_notify_onboarding_completed("SSID", "PASSWORD", "SECURITY", iface.c_str(),
-                                                     0);
-            },
-            iface);
     } break;
 
     case beerocks_message::ACTION_PLATFORM_ERROR_NOTIFICATION: {

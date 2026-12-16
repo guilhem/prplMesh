@@ -12,6 +12,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 #include <bcl/beerocks_defines.h>
 #include <bcl/beerocks_mac_map.h>
@@ -83,7 +84,7 @@ public:
     bool prioritization_support;
 
     // DPP Onboarding procedure support
-    bool dpp_onboarding_support;
+    bool dpp_onboarding_support = false;
 
     // 802.1Q C-TAG Traffic Separation support
     bool traffic_separation_support = false;
@@ -139,8 +140,15 @@ public:
     std::string name;
     std::string ipv4;
 
-    /** Flag indicating whether this agent has pending M1-triggered requests and queries to be launched. */
-    bool is_m1_task_pending = false;
+    enum class Onboarding { UNKNOWN, DISCOVERED, WAIT_RESULT, OPERATIONAL };
+    Onboarding onboarding = Onboarding::UNKNOWN;
+    std::unordered_set<sMacAddr> pending_radios;
+    bool inventory_pending = false;
+
+    bool operational() const
+    {
+        return onboarding == Onboarding::OPERATIONAL && state == beerocks::STATE_CONNECTED;
+    }
 
     /**
      * Transient state used to clear a disabled controller Traffic Separation override. A sent

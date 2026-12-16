@@ -16,6 +16,7 @@
 #include <bcl/network/bridge_state_manager.h>
 #include <bcl/network/interface_state_manager.h>
 
+#include "dpp/link.h"
 #include "ieee1905_fragmentation.h"
 #include "ieee1905_transport_broker.h"
 
@@ -89,6 +90,9 @@ public:
      */
     bool stop();
 
+    // Drive DPP retries even on an otherwise idle Ethernet segment.
+    void tick();
+
 private:
     /**
      * Interface state manager to read and detect changes (transitions to and from the
@@ -148,6 +152,12 @@ private:
 
     // Bridge name that the transport monitors
     std::string bridge_name_;
+    std::unique_ptr<mesh_dpp::Link> link_;
+    std::chrono::steady_clock::time_point next_tick_{};
+    const mesh_dpp::Link::Send send_dpp_ = [this](const mesh_dpp::Mac &dst,
+                                                 const mesh_dpp::Bytes &cmdu) {
+        send_dpp(dst, cmdu);
+    };
 
     // IEEE 802.1Q Protocol Identifier
     static constexpr uint16_t ieee_8021q_protocol_id = 0x8100;
@@ -207,7 +217,7 @@ private:
         virtual std::ostream &print(std::ostream &os) const;
 
         static const std::set<uint16_t> reliable_multicast_msg_types;
-        bool is_reliable_multicast()
+        bool is_reliable_multicast() const
         {
             return reliable_multicast_msg_types.find(
                        ntohs(static_cast<Ieee1905CmduHeader *>(payload.iov_base)->messageType)) !=
@@ -340,8 +350,10 @@ private:
     void remove_packet_from_de_duplication_map(const Packet &packet);
     bool de_fragment_packet(Packet &packet);
     bool fragment_and_send_packet_to_network_interface(unsigned int if_index, Packet &packet);
-    bool forward_packet_single(Packet &packet);
-    bool forward_packet(Packet &Packet);
+    bool send_wire_packet(Packet &packet);
+    void send_dpp(const mesh_dpp::Mac &dst, const mesh_dpp::Bytes &cmdu);
+    void receive_network_packet(Packet &packet);
+    void transmit_local_packet(Packet &packet);
 };
 
 inline std::ostream &operator<<(std::ostream &os, const Ieee1905Transport::Packet &m)

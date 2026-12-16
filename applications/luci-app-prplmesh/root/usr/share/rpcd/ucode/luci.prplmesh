@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 'use strict';
 
-import { access, readlink, stat } from 'fs';
+import { access, readlink, readfile, stat } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import { init_enabled } from 'luci.sys';
@@ -10,7 +10,84 @@ const bus = connect();
 const bin = '/usr/libexec/prplmesh/bin/';
 const cli = bin + 'beerocks_cli';
 
-function processes() {
+// Older transports start the daemon on unknown options. Only the matching
+// native package installs this dedicated command entry point.
+const transport = bin + 'prplmesh-dpp';
+const directory = '/etc/prplmesh/dpp/';
+const controllerRole = 'Multi-AP-Controller-and-Agent';
+const agentRole = 'Multi-AP-Agent';
+
+function isController() {
+	const role = cursor().get('prplmesh', 'config', 'management_mode');
+	return (role == controllerRole || role == 'Multi-AP-Controller') &&
+		!!access(bin + 'beerocks_controller', 'x');
+}
+
+function validMac(value) {
+	return type(value) == 'string' && length(value) == 17 &&
+		match(value, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) &&
+		value != '00:00:00:00:00:00' && !(int(substr(value, 0, 2), 16) & 1);
+}
+
+function bridgeAddress(name) {
+	if (type(name) != 'string' || !match(name, /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}$/))
+		return null;
+	const address = trim(readfile('/sys/class/net/' + name + '/address', 32) || '');
+	return validMac(address) ? address : null;
+}
+
+// Only the native transport parses the key. Restrict UI exchange to public QR URIs.
+function publicURI(value) {
+	return type(value) == 'string' && length(value) <= 1024 &&
+		!match(value, /[^A-Za-z0-9+:;=\/]/) && match(value, /^DPP:(V:2;)?K:[A-Za-z0-9+\/]+=*;;$/);
+}
+
+function peerState(address, pid, details) {
+	const file = directory + 'peers', meta = stat(file);
+	const result = { identity: !!stat(directory + 'key'), peers: [] };
+	if (!meta)
+		return result;
+
+	const content = meta.type == 'file' && meta.size <= 65536 ? readfile(file, 65537) : null;
+	if (content == null || length(content) != meta.size)
+		return { ...result, error: 'inventory' };
+
+	// Only trust the current process, bridge and peer file. A saved pin alone
+	// does not prove that the two transports have completed authentication.
+	const live = split(trim(readfile('/var/run/prplmesh-dpp.state', 65536) || ''), '\n');
+	const header = split(shift(live) || '', ' ');
+	const current = pid && address && header[0] == '' + pid && header[1] == address &&
+		header[2] == '' + meta.inode;
+	const now = int(split(readfile('/proc/uptime', 64) || '', ' ')[0]);
+	const contacts = {};
+	if (current) {
+		for (let line in live) {
+			const entry = split(line, ' ');
+			if (validMac(entry[0]) && match(entry[1] || '', /^[0-9]+$/)) {
+				const age = now - int(entry[1]);
+				if (age >= 0 && age < 180)
+					contacts[entry[0]] = age;
+			}
+		}
+	}
+
+	for (let line in split(content, '\n')) {
+		line = trim(line);
+		if (!length(line) || substr(line, 0, 1) == '#')
+			continue;
+		const parts = split(line, /[[:space:]]+/);
+		const mac = lc(parts[0]);
+		if (length(parts) != 2 || !validMac(mac) || !publicURI(parts[1]))
+			return { identity: result.identity, peers: [], error: 'inventory' };
+		const peer = { mac, age: contacts[mac] ?? null };
+		if (details)
+			peer.uri = parts[1];
+		push(result.peers, peer);
+	}
+	return result;
+}
+
+function processes(runtime) {
 	const service = bus.call('service', 'list', { name: 'prplmesh' });
 	if (!service)
 		return null;
@@ -20,12 +97,14 @@ function processes() {
 		const instance = service.prplmesh?.instances?.[name];
 		// procd starts a shell until all mandatory hostapd sockets exist.
 		const exe = instance?.running ? readlink('/proc/' + instance.pid + '/exe') : null;
+		if (runtime && name == 'transport' && exe == bin + program)
+			runtime.pid = instance.pid;
 		result[name] = !instance?.running ? 'stopped' : exe == bin + program ? 'running' : 'starting';
 	}
 	return result;
 }
 
-function status() {
+function status(details) {
 	const uci = cursor();
 	const radios = [];
 	// Never return the entire UCI section, environment or procd command line.
@@ -37,19 +116,100 @@ function status() {
 		});
 	});
 
+	const role = uci.get('prplmesh', 'config', 'management_mode');
+	const bridge = uci.get('prplmesh', 'config', 'backhaul_wire_iface');
+	const address = bridgeAddress(bridge);
+	const runtime = {};
+	const services = processes(runtime);
 	return {
-		role: uci.get('prplmesh', 'config', 'management_mode'),
+		role, bridge, address, dpp: !!access(transport, 'x'),
+		canPair: !!address && (role == agentRole || (role == controllerRole && isController())),
+		pairing: peerState(address, runtime.pid, details === true),
 		enabled: uci.get('prplmesh', 'config', 'enabled') == '1',
 		boot: init_enabled('prplmesh'),
-		bridge: uci.get('prplmesh', 'config', 'backhaul_wire_iface'),
 		steering_enabled: uci.get('prplmesh', 'config', 'steering_enabled') == '1',
 		link_metrics: (uci.get('prplmesh', 'config', 'assoc_sta_link_metrics_inclusion_policy') ?? '1') == '1',
 		traffic_stats: (uci.get('prplmesh', 'config', 'assoc_sta_traffic_stats_inclusion_policy') ?? '1') == '1',
 		controller: !!access(bin + 'beerocks_controller', 'x'),
 		cli: !!access(cli, 'x'),
-		processes: processes(),
+		processes: services,
 		radios
 	};
+}
+
+// Keep the update and any required restart in one server-side operation.
+// The browser may close immediately after submitting the new peer list.
+let operation = null;
+function execute(req, args, change) {
+	if (!access(transport, 'x'))
+		return { error: 'upgrade' };
+	if (operation)
+		return { error: 'busy' };
+	function finish(result) {
+		operation = null;
+		req.reply(result);
+	}
+	operation = bus.defer('file', 'exec', {
+		command: '/usr/libexec/timeout-coreutils',
+		params: [ '-s', 'KILL', '3', transport, ...args ]
+	}, function(rc, reply) {
+		const failed = rc || reply?.code != 0;
+		if (!change) {
+			const uri = trim(reply?.stdout || '');
+			if (failed || !publicURI(uri))
+				return finish({ error: 'identity' });
+			const state = status(true);
+			return finish({ state, uri });
+		}
+
+		// Directory sync can fail after rename. Reload a changed file even
+		// if the command timed out and durability could not be confirmed.
+		const after = stat(directory + 'peers')?.inode;
+		if (failed && (!after || after == change.inode))
+			return finish({ error: 'rejected' });
+		const result = { saved: true, uncertain: !!failed };
+		if (!change.restart)
+			return finish(result);
+
+		operation = bus.defer('file', 'exec', {
+			command: '/usr/libexec/timeout-coreutils',
+			params: [ '-s', 'KILL', '8', '/etc/init.d/prplmesh', 'restart' ]
+		}, function(rc, reply) {
+			finish({ ...result, restarted: !rc && reply?.code == 0 });
+		});
+		if (!operation)
+			finish({ ...result, restarted: false });
+	});
+	return operation || { error: 'unavailable' };
+}
+
+function identity(req, create) {
+	const state = status(true);
+	if (!access(transport, 'x'))
+		return { error: 'upgrade' };
+	if (!state.pairing.identity && !create)
+		return { state };
+	if (create && !state.canPair)
+		return { error: 'setup' };
+	return execute(req, [ create ? '--dpp-uri' : '--dpp-public' ]);
+}
+
+function updatePeer(req) {
+	const state = status(false), a = req.args;
+	if (!state.canPair || state.pairing.error || state.role !== a.role || state.address !== a.local)
+		return { error: 'setup' };
+	if (!validMac(a.mac) || !publicURI(a.uri) ||
+	    (a.action != 'add' && a.action != 'remove' && a.action != 'replace') ||
+	    (a.action == 'replace' ? !publicURI(a.previous) : a.previous != '-'))
+		return { error: 'invalid' };
+	// Use argv throughout. Link validates the keys and the complete peer set
+	// under a lock before replacing the sole authoritative file.
+	const active = state.processes?.transport;
+	if (!active || (active != 'stopped' && !state.enabled))
+		return { error: 'setup' };
+	return execute(req, [ '--dpp-peer', state.role == agentRole ? 'agent' : 'controller',
+		state.address, a.action, a.mac, a.uri, a.previous ],
+		{ inode: stat(directory + 'peers')?.inode, restart: active != 'stopped' });
 }
 
 // The BML CLI can spin for 120 seconds. Run only a fixed, bounded query on
@@ -58,7 +218,7 @@ let pending = false;
 function topology(req) {
 	if (pending)
 		return { error: 'busy' };
-	if (!access(cli, 'x') || processes()?.controller != 'running')
+	if (!isController() || !access(cli, 'x') || processes()?.controller != 'running')
 		return { error: 'offline' };
 
 	pending = true;
@@ -90,6 +250,8 @@ function topology(req) {
 // Only export known messages from voluntary_steering_task.cpp. Filtering
 // here keeps unrelated system logs outside the LuCI session's ACL.
 function decisions(req) {
+	if (!isController())
+		return { error: 'offline' };
 	return bus.defer('log', 'read', { lines: 250, stream: false, oneshot: true }, function(rc, reply) {
 		if (rc || type(reply?.log) != 'array')
 			return req.reply({ error: 'unavailable' });
@@ -101,7 +263,7 @@ function decisions(req) {
 				continue;
 			const m = match(task[1], /^sta=([0-9a-fA-F:]{17}) target=([0-9a-fA-F:]{17}) from=(2\.4|5|6) to=(2\.4|5|6) current=([0-9]{1,3}) score=([0-9]{1,3}) capacity=([0-9]{1,3}) airtime=([0-9]{1,3}) signal=([0-9]{1,3}) band=([0-9]{1,3}) backhaul=([0-9]{1,3}) history=([0-9]{1,3}) consecutive=([0-3]) result=(better|stay|missing|weak|candidate)$/);
 			const offer = match(task[1], /^offered ([0-9a-fA-F:]{17}) to ([0-9a-fA-F:]{17})$/);
-			const end = match(task[1], /^([0-9a-fA-F:]{17}) (declined|unconfirmed|could not send opportunity|associated and traffic resumed|returned to source), successes=[0-9]+, cooldown=300s$/);
+			const end = match(task[1], /^([0-9a-fA-F:]{17}) (declined|unconfirmed|could not send steering request|no longer associated|associated and traffic resumed|returned to source), successes=[0-9]+, cooldown=300s$/);
 			if (m)
 				push(events, {
 					time: entry.time, sta: m[1], target: m[2], from: m[3], to: m[4],
@@ -120,7 +282,13 @@ function decisions(req) {
 
 return {
 	'luci.prplmesh': {
-		status: { call: status },
+		status: { call: function() { return status(false); } },
+		pairing: { call: function(req) { return identity(req, false); } },
+		createIdentity: { call: function(req) { return identity(req, true); } },
+		updatePeer: {
+			args: { role: '', local: '', action: '', mac: '', uri: '', previous: '' },
+			call: updatePeer
+		},
 		topology: { call: topology },
 		decisions: { call: decisions }
 	}

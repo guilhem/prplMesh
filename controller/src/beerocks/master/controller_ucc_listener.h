@@ -29,7 +29,6 @@ public:
 private:
     std::string fill_version_reply_string() override;
     bool clear_configuration();
-    bool clear_configuration(const sMacAddr &al_mac);
     bool send_cmdu_to_destination(ieee1905_1::CmduMessageTx &cmdu_tx,
                                   const std::string &dest_mac = std::string()) override;
     bool handle_start_wps_registration(const std::string &band, std::string &err_string) override;
@@ -53,12 +52,7 @@ private:
     bool handle_dev_send_1905_internally(const std::unordered_map<std::string, std::string> &params,
                                          uint16_t m_id) override;
 
-    static std::string parse_bss_info(const std::string &bss_info_str,
-                                      son::wireless_utils::sBssInfoConf &bss_info_conf,
-                                      std::string &err_string);
-
     db &m_database;
-    std::unordered_set<sMacAddr> m_bss_info_cleared_mac;
 
 private:
     /**

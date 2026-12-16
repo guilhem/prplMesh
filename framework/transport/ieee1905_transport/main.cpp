@@ -7,6 +7,7 @@
  */
 
 #include "ieee1905_transport.h"
+#include "dpp/link.h"
 
 #include <bcl/beerocks_backport.h>
 #include <bcl/beerocks_defines.h>
@@ -79,7 +80,7 @@ static void init_signals()
 static std::shared_ptr<EventLoop> create_event_loop()
 {
     // Create application event loop to wait for blocking I/O operations.
-    return std::make_shared<EventLoopImpl>();
+    return std::make_shared<EventLoopImpl>(std::chrono::milliseconds(500));
 }
 
 static std::shared_ptr<broker::BrokerServer>
@@ -157,6 +158,23 @@ create_bridge_state_manager(std::shared_ptr<NetlinkEventListener> netlink_event_
 
 int main(int argc, char *argv[])
 {
+    const std::string action = argc > 1 ? argv[1] : "";
+    if (action.compare(0, 6, "--dpp-") == 0) {
+        const std::string path = "/etc/prplmesh/dpp";
+        if (argc == 2 && (action == "--dpp-uri" || action == "--dpp-public")) {
+            auto uri = mesh_dpp::bootstrap_uri(path, action == "--dpp-uri");
+            if (uri.empty()) {
+                return 1;
+            }
+            std::cout << uri << std::endl;
+            return 0;
+        }
+        if (argc == 8 && action == "--dpp-peer") {
+            return mesh_dpp::update_peer(path, argv[2], argv[3], argv[4], argv[5], argv[6],
+                                         argv[7]) ? 0 : 1;
+        }
+        return 2;
+    }
     std::cout << "IEEE1905 Transport Process Start" << std::endl;
 
     ELPP_INITIALIZE_SYSLOG("prplmesh", 0, LOG_USER);
@@ -219,6 +237,7 @@ int main(int argc, char *argv[])
             continue;
         }
 
+        ieee1905_transport.tick();
         if (event_loop->run() < 0) {
             LOG(ERROR) << "Broker event loop failure!";
             break;

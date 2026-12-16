@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "../dpp/protection.h"
 #include "../ieee1905_fragmentation.h"
 
 #include <arpa/inet.h>
@@ -132,6 +133,67 @@ protected:
     Ieee1905Defragmenter m_defragmenter;
     std::vector<std::vector<uint8_t>> m_fragments;
 };
+
+TEST_F(Ieee1905TransportFragmentationTest, protected_wire_round_trip_with_ethernet_padding)
+{
+    // A single encrypted TLV spans several Ethernet frames. The last three
+    // octets of the encrypted TLV and the EOM may each occupy a short frame.
+    mesh_dpp::Mac src{2, 0, 0, 0, 0, 1}, dst{2, 0, 0, 0, 0, 2};
+    mesh_dpp::Protection sender, receiver;
+    sender.install(dst, {1}, {2}, 1);
+    receiver.install(src, {1}, {2}, 1);
+    sMacAddr sender_mac = tlvf::mac_from_array(src.data());
+    for (size_t size : {kThreshold - 41, kThreshold, 2 * kThreshold + 13}) {
+        mesh_dpp::Bytes plain;
+        write_cmdu_header(plain, 0x8002, 7, 0, true);
+        append_tlv(plain, 0x85, size, 0);
+        append_eom(plain);
+        auto wire = plain;
+        ASSERT_TRUE(sender.seal(src, dst, wire));
+        ASSERT_TRUE(fragment(wire));
+        ASSERT_GT(m_fragments.size(), 1U);
+        for (auto &frame : m_fragments) {
+            if (frame.size() < ETH_ZLEN - ETH_HLEN) {
+                frame.resize(ETH_ZLEN - ETH_HLEN);
+            }
+        }
+        mesh_dpp::Bytes received;
+        ASSERT_TRUE(reassemble_fragments(m_fragments, sender_mac, received));
+        size_t length = received.size();
+        ASSERT_TRUE(ieee1905_trim_padding(received.data(), length, m_fragments.back().size()));
+        received.resize(length);
+        ASSERT_EQ(wire, received);
+        auto damaged = received;
+        damaged[received.size() - 4] ^= 1;
+        EXPECT_FALSE(receiver.open(src, dst, damaged));
+        ASSERT_TRUE(receiver.open(src, dst, received));
+        EXPECT_EQ(plain, received);
+        EXPECT_FALSE(receiver.open(src, dst, wire));
+    }
+}
+
+TEST_F(Ieee1905TransportFragmentationTest, padding_is_only_valid_after_a_complete_eom)
+{
+    std::vector<uint8_t> cmd;
+    write_cmdu_header(cmd, 0x0008, 8, 0, true);
+    append_tlv(cmd, 0x01, 6, 0);
+    append_eom(cmd);
+    const auto expected = cmd.size();
+    cmd.resize(ETH_ZLEN - ETH_HLEN, 0);
+    size_t length = cmd.size();
+    ASSERT_TRUE(ieee1905_trim_padding(cmd.data(), length, cmd.size()));
+    ASSERT_EQ(expected, length);
+    length = cmd.size();
+    EXPECT_FALSE(ieee1905_trim_padding(cmd.data(), length, 11));
+    cmd[expected - 1] = 1;
+    EXPECT_FALSE(ieee1905_trim_padding(cmd.data(), length, cmd.size()));
+    cmd[expected - 1] = 0;
+    cmd.push_back(0);
+    length = cmd.size();
+    EXPECT_FALSE(ieee1905_trim_padding(cmd.data(), length, cmd.size()));
+    cmd[10] = 0xff;
+    EXPECT_FALSE(ieee1905_trim_padding(cmd.data(), length, cmd.size()));
+}
 
 TEST_F(Ieee1905TransportFragmentationTest, non_fragmented_packet_passes_defragmentation)
 {

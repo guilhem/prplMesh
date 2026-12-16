@@ -57,17 +57,98 @@ the split or the complete installation and leave service activation unchanged.
 
 ## Band steering
 
-Starting with **6.2.0-r8**, the controller can suggest a different band to
-a client on 2.4, 5 or 6 GHz. Radios can belong to the same agent or to
-different agents. The feature is **off by default**. When enabled it owns
-automatic client band selection and replaces the older optimal path and
-load balancing decisions for clients. The client can decline every offer.
+With **6.2.0-r9**, OpenWrt owns every Wi-Fi setting. Configure SSIDs,
+security, channels, transmit power, bridges and VLANs in **Network →
+Wireless** and the OpenWrt network settings on each access point. prplMesh
+observes live APs and can suggest a different band on the local or a remote
+agent. Steering starts disabled. Clients can decline every suggestion.
+
+### Pair the wired nodes with DPP
+
+Use one controller with a local agent and wired remote agents on the same
+LAN. Set the roles and local AP bindings before starting the service. This
+procedure targets the two-node installation. A standalone controller without
+an agent does not register its bridge with the transport.
+
+Use [Pairing in LuCI](luci.md#pair-two-devices) or the commands below.
+
+On each device, as root, print its **own bridge address and public DPP URI**.
+Replace `br-lan` if the mesh uses another bridge.
+
+```sh
+cat /sys/class/net/br-lan/address
+/usr/libexec/prplmesh/bin/ieee1905_transport --dpp-uri
+```
+
+The first invocation creates a private P-256 identity on that device in
+`/etc/prplmesh/dpp/key` with mode 0600. Repeating the command prints the same
+URI. Keep the key on its device. Exchange the printed address and URI over a
+trusted administrative channel and verify them before pairing.
+
+On **each** device, run the following for an initial pairing. Enter the
+**other device's** address and complete public URI when prompted. On the
+controller, repeat for each remote agent. Skip the co-located agent.
+
+```sh
+role=agent  # Set role=controller on the combined controller and agent.
+local_mac=$(cat /sys/class/net/br-lan/address)
+printf 'Peer bridge MAC > '
+read -r mac
+printf 'Peer public DPP URI > '
+read -r uri
+/usr/libexec/prplmesh/bin/prplmesh-dpp --dpp-peer "$role" "$local_mac" add "$mac" "$uri" -
+```
+
+Each line pins one unique bridge address and URI. The remote agent accepts
+exactly one controller. The command checks the inventory and updates it
+atomically. For a key change, use `replace "$mac" "$new_uri" "$uri"` in
+place of `add "$mac" "$uri" -`. To remove the pin, use `remove "$mac" "$uri" -`.
+Keep this directory private when backing up OpenWrt and verify it after
+a firmware upgrade.
+
+When both nodes are configured and paired, run these commands on each.
+
+```sh
+uci set prplmesh.config.enabled='1'
+uci commit prplmesh
+/etc/init.d/prplmesh restart
+```
+
+Restart prplMesh after any further manual changes to the peer list.
+Verify the link in **Network → prplMesh → Pairing** on both ends.
+
+The transport rejects missing, malformed or writable-by-others peer files.
+If pairing fails, local Wi-Fi keeps operating. Check the bridge addresses,
+file permissions, peer URIs and `logread`. After startup, look for the
+remote agent's radios and associated stations on the controller. A running
+transport alone does not establish that the devices have paired.
+
+The wired exchange uses the DPP paths in [EasyMesh 6.1, sections 5.3.5
+through 5.3.8](https://www.wi-fi.org/system/files/Wi-Fi%20EasyMesh%20Specification%20v6.1.pdf).
+Each pair uses mutual QR bootstrap keys, ephemeral connectors and a 1905
+four-way handshake. BSS responses carry a null SSID and the radio identifier
+only. The agent checks the exact JSON emitted by this fork, rejecting an
+added BSSID, credentials, VLAN settings or other configuration. It advertises
+only eligible local APs. A returning agent triggers rotation of the group
+key. Other remote agents must pair again automatically after the timeout.
+
+This DPP-only implementation deliberately retries DPP on timeout instead of
+the WSC fallback in section 5.3.5. It supports neither wireless onboarding
+nor independent in-session group rekey. Use matching builds on the two nodes.
+Interoperability with third-party controllers and EasyMesh certification
+have not been established.
 
 ### Prepare the network
 
-* Use the same release on all nodes. Configure matching fronthaul profiles
-  with the same SSID and passphrase, AES and SAE. A mixed WPA2/SAE profile
-  on 2.4 or 5 GHz works for clients that negotiated SAE. Use SAE on 6 GHz.
+* Use one controller and connect the agents over a trusted wired LAN.
+  Stop prplMesh on all nodes before updating. Upgrade all participants to
+  this fork's r9, then [pair the wired nodes with DPP](#pair-the-wired-nodes-with-dpp).
+  See [Upgrading from r8](luci.md#upgrading-from-r8)
+  to remove obsolete settings preserved by APK.
+* Use the same network, SSID and passphrase with SAE and CCMP on each
+  participating AP. prplMesh checks live AP capabilities and cannot check
+  passphrase equality. Mixed WPA2/SAE on 2.4 or 5 GHz works for clients
+  that negotiated SAE. Use SAE only on 6 GHz.
 * Use a non-MLO client with active 802.11k measurements and 802.11v.
   The source needs full hostapd or wpad with RRM, BSS transition support,
   management frame notifications and the `STA` control interface. The live
@@ -76,16 +157,17 @@ load balancing decisions for clients. The client can decline every offer.
   `assoc_sta_link_metrics_inclusion_policy` and
   `assoc_sta_traffic_stats_inclusion_policy` on the controller. Without
   these the controller cannot compare signals and confirm transitions.
-* If the controller has a steering list, its combined `hostap_iface_steer_vaps`
-  entries must include both ends, including remote interfaces. Check the
-  names advertised by the agents.
+* In **/etc/config/prplmesh**, bind each radio to its local primary AP.
+  Match `mandatory_interfaces` to those APs. A single-radio node using
+  `phy0-ap0` needs only the `radio0` binding and that single mandatory
+  interface. A radio's optional `hostap_iface_steer_vaps` lists eligible
+  local APs on that radio. Omitting it selects only the primary AP.
 * On each access point, use `iw dev` to find the interface and frequency.
   Run `iw dev phy1-ap0 survey dump` twice a few seconds apart, substituting
   the actual interface. Check for `[in use]` and advancing channel time
   on the active frequency. Check that busy time advances under traffic.
 
-Review Wi-Fi profiles first and keep a wired recovery path. Restarting
-prplMesh can reconfigure Wi-Fi. Use [Band steering in LuCI](luci.md#band-steering)
+Use [Band steering in LuCI](luci.md#band-steering)
 or run these commands on each potential source agent, then on the controller.
 Enable all agents for moves in both directions.
 
@@ -129,8 +211,8 @@ uci commit prplmesh
 
 Use whole numbers from 0 to 100, a positive minimum gain and at least one
 positive weight. Invalid settings prevent automatic steering. To stop the
-policy, set `steering_enabled` to `0`, commit and restart. Review the
-older roaming options before disabling this policy.
+policy, set `steering_enabled` to `0`, commit and restart. Measurements can continue
+with steering disabled.
 
 ### Inspect a decision
 
@@ -263,7 +345,10 @@ extension and dummy vendor handlers stay out of the OpenWrt binaries.
 Upgrade all installed roles together. The internal C++ ABI has changed.
 The stock OpenWrt build of `libbml` exports the `bml_*` C interface.
 Rebuild external C++ consumers and use the public API for management.
-Source builds require OpenSSL 3 and use its Crypto component.
+Source builds require OpenSSL 3.5.5 or later with AES-128-SIV in libcrypto.
+At startup the transport verifies that the active provider can encrypt and
+authenticate an ACK with no payload. If this check fails, network CMDUs
+stay disabled. OpenSSL 3.0.13 drops these ACKs even when AES-SIV is present.
 
 The APK build enables `PRPLMESH_COMPACT_LOGS`. It keeps INFO, WARNING, ERROR
 and FATAL logging, including the 6 GHz decision log, and shortens the function

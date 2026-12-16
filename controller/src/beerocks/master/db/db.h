@@ -698,6 +698,7 @@ public:
     // Reserve only the station currently being measured or awaiting a transition.
     // Keep recent offers by MAC, since reassociation can replace a Station object.
     sMacAddr m_steering_candidate{};
+    uint16_t m_scoring_mid = 0;
     bool is_steering_candidate(const sMacAddr &mac) const
     {
         return mac != beerocks::net::network_utils::ZERO_MAC && mac == m_steering_candidate;

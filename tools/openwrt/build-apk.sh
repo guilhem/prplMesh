@@ -53,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=8
+revision=9
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -75,6 +75,10 @@ unpack() {
 }
 
 build() (
+    export PRPLMESH_HOSTAP_ARCHIVE="$work/wpa_supplicant-2.11.tar.gz"
+    if [[ ! -f $PRPLMESH_HOSTAP_ARCHIVE ]]; then
+        curl -fsSL --retry 3 https://w1.fi/releases/wpa_supplicant-2.11.tar.gz -o "$PRPLMESH_HOSTAP_ARCHIVE"
+    fi
     cd "$work/$1"
     cp -a ../next/net/prplmesh package/
     cp "$work/prplMesh-fork.tar.gz" dl/
@@ -85,6 +89,8 @@ build() (
         -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
         -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DPRPLMESH_COMPACT_LOGS=ON -DBUILD_AGENT=ON/' \
         -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
+    # CMake checks the pinned digest before extracting this archive.
+    sed -i "/^include .*cmake.mk/a CMAKE_OPTIONS += -DPRPLMESH_HOSTAP_ARCHIVE=$PRPLMESH_HOSTAP_ARCHIVE" package/prplmesh/Makefile
     echo "src-link base $work/base/package" >feeds.conf
     ./scripts/feeds update base
     ./scripts/feeds install -p base libubox libubus libuci libopenssl libnl-core libnl-genl libnl-route libjson-c getopt
@@ -129,7 +135,19 @@ sign_and_test() (
         "${install[@]}" --initdb "$choice=$version"
         bin=$root/usr/libexec/prplmesh/bin
         test -x "$bin/beerocks_agent"
-        grep -Eq "^[[:space:]]*option enabled '0'$" "$root/etc/config/prplmesh"
+        test "$(readlink "$bin/prplmesh-dpp")" = ieee1905_transport
+        "$here/../../tests/openwrt/test_init.sh" "$root/etc/init.d/prplmesh"
+        config=$root/etc/config/prplmesh
+        grep -Eq "^[[:space:]]*option enabled '0'$" "$config"
+        grep -Eq "^[[:space:]]*option steering_enabled '0'$" "$config"
+        if grep -Eq '^[[:space:]]*(config bss_profile|option (ssid|key_passphrase|mode_enabled|use_explicit_bss_profiles))([[:space:]]|$)' "$config"; then
+            echo "Wi-Fi profiles must stay in OpenWrt" >&2
+            exit 1
+        fi
+        if compgen -G "$root/usr/lib/libprplmesh_hostapd.so*" >/dev/null; then
+            echo "Unexpected hostapd configuration library" >&2
+            exit 1
+        fi
         if [[ $choice == prplmesh-agent ]]; then
             grep -q "option management_mode 'Multi-AP-Agent'" "$root/etc/config/prplmesh"
             test ! -e "$bin/beerocks_controller"
@@ -198,6 +216,10 @@ if [[ -z $source_feed ]]; then
             "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
         STAGING_DIR="${stage[0]}" "${cc[0]}" -std=gnu11 "${flags[@]}" \
             "$here/bml-probe.c" -lbml -o "$out/bml-probe-$compile_only"
+        # Exercise the actual installed transport, including its target OpenSSL provider.
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" -std=c++17 "${flags[@]}" \
+            "$here/../../framework/transport/ieee1905_transport/dpp/test_link.cpp" \
+            -lieee1905_transport_lib -o "$out/dpp-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

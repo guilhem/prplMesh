@@ -94,7 +94,7 @@ inline std::ostream &operator<<(std::ostream &out, eClientsMeasurementMode value
 /* Platform Information */
 #define BPL_USER_PASS_LEN (64 + 1)           /* Maximal length of USER_PASS */
 #define BPL_SERIAL_NUMBER_LEN (64 + 1)       /* Maximal length of SERIAL_NUMBER */
-#define BPL_LOAD_STEER_ON_VAPS_LEN (127 + 1) /* Maximal length of LOAD_STEER_ON_VAPS string */
+#define BPL_LOAD_STEER_ON_VAPS_LEN (16 * IFNAMSIZ) /* 16 local names with delimiters */
 #define BPL_COUNTRY_CODE_LEN (2 + 1)         /* Maximal length of "2 letters country code" */
 
 /* Platform notification types */
@@ -173,7 +173,7 @@ constexpr int DEFAULT_BEST_CHANNEL_RANKING_TH = 0;
 constexpr uint16_t DEFAULT_MULTI_CHAN_BCN_REQ_DURATION = 20;
 
 // Default Multi-AP Profile is R2
-constexpr int DEFAULT_MULTI_AP_PROFILE = 2;
+constexpr int DEFAULT_MULTI_AP_PROFILE = 3;
 
 // Link metrics tasks send request with this interval.
 constexpr std::chrono::seconds DEFAULT_LINK_METRICS_REQUEST_INTERVAL_VALUE_SEC{60};
@@ -432,11 +432,15 @@ int cfg_get_management_mode_agent_info(std::string &mode);
  */
 int cfg_get_certification_mode();
 
+/** Read one agent-local radio's comma-separated list of steering interfaces. */
+int cfg_get_hostap_iface_steer_vaps(int32_t radio_num,
+                                    char hostap_iface_steer_vaps[BPL_LOAD_STEER_ON_VAPS_LEN]);
+
 /**
  * Returns the comma-separated list of VAPs to steer on.
  *
  * @param [int] num_of_interfaces Max num of interfaces.
- * @param [out] load_steer_on_vaps VAPs to steer on (up to 128 bytes in length).
+ * @param [out] load_steer_on_vaps VAPs to steer on (BPL_LOAD_STEER_ON_VAPS_LEN bytes).
  *
  * @return 0 Success.
  * @return -1 Error.

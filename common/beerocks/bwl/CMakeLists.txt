@@ -149,8 +149,6 @@ elseif(BWL_TYPE STREQUAL "NL80211")
         ${PLATFORM_STAGING_DIR}/usr/lib
     )
 
-    list(APPEND BWL_LIBS prplmesh_hostapd)
-
 elseif(BWL_TYPE STREQUAL "DUMMY")
 
     set(bwl_platform_sources
@@ -269,7 +267,7 @@ if (BUILD_TESTS)
             target_link_options(${TEST_PROJECT_NAME} PRIVATE -fsanitize=address)
         endif()
     endif()
-    target_link_libraries(${TEST_PROJECT_NAME} prplmesh_hostapd bcl elpp ${BWL_LIBS})
+    target_link_libraries(${TEST_PROJECT_NAME} bcl elpp ${BWL_LIBS})
     target_link_libraries(${TEST_PROJECT_NAME} gtest_main)
     install(TARGETS ${TEST_PROJECT_NAME} DESTINATION tests)
     add_test(NAME ${TEST_PROJECT_NAME} COMMAND $<TARGET_FILE:${TEST_PROJECT_NAME}>)
