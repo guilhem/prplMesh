@@ -75,6 +75,7 @@ for layout in full agent split; do
     diff -u <(printf '%s\n' '2432 81' '5220 128' '5975 131' '5975 133') "$work/channels.after"
 
     bin=$root/usr/libexec/prplmesh/bin
+    test "$(readlink "$bin/prplmesh-dpp")" = ieee1905_transport
     binaries=(beerocks_agent beerocks_fronthaul beerocks_vendor_message ieee1905_transport)
     versions=(beerocks_agent beerocks_fronthaul)
     if [[ $layout == agent ]]; then

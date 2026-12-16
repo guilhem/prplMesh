@@ -70,17 +70,31 @@ return view.extend({
 	handleReset: null,
 
 	async load() {
+		const state = await mesh.status();
+		const role = mesh.role(state);
+		if (!role.supported || !role.agent)
+			return { state };
+
 		const radios = await mesh.accessPoints();
-		if (!radios)
-			return null;
+		if (!radios?.length)
+			return { state, aps: radios };
 
 		const [ aps, hints ] = await Promise.all([
 			Promise.all(radios.map(getAP)), L.resolveDefault(getHints(), {})
 		]);
-		return { aps, hints };
+		return { state, aps, hints };
 	},
 
 	render(data) {
+		const role = mesh.role(data.state);
+		if (!role.supported || !role.agent) {
+			return E('div', { 'class': 'cbi-map' }, [
+				E('h2', {}, [ _('Clients') ]),
+				E('p', {}, [ _('This view requires a local agent. Open an access point to see its clients or select a supported role here.') ]),
+				E('a', { 'class': 'btn cbi-button', 'href': mesh.page('settings') }, [ _('Settings') ])
+			]);
+		}
+
 		const warning = E('p', { 'class': 'alert-message warning' });
 		const table = new ui.Table([
 			_('Client'), _('Access point'), _('Frequency'), _('Signal'),
@@ -102,18 +116,18 @@ return view.extend({
 
 			warning.hidden = !missing.length;
 			warning.textContent = _('Unable to read client data for %s.').format(missing.join(', '));
-			const empty = !snapshot || missing.length ? _('Client data unavailable')
-				: !snapshot.aps.length ? _('No local access points found')
-				: _('No clients connected');
+			const empty = !snapshot?.aps || missing.length ? _('Client data unavailable')
+				: !snapshot.aps.length ? _('No local access points found. Check Network → Wireless.')
+				: _('No clients are connected to this device.');
 			table.update(rows, E('em', {}, [ empty ]));
 		}
 
 		update(data);
-		poll.add(async () => update(await this.load()), 10);
+		poll.add(async () => update(await L.resolveDefault(this.load(), null)), 10);
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ _('Local Wi-Fi clients') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Only clients connected to this device are listed. Active beacon reports (802.11k) and BSS transition management (802.11v) do not guarantee 6 GHz support.')
+				_('Clients on all local access points are listed, including those outside prplMesh. Support for 802.11k and 802.11v does not guarantee 6 GHz support.')
 			]),
 			warning, E('div', { 'style': 'overflow-x: auto' }, [ table.render() ])
 		]);

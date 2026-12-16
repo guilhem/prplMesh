@@ -18,6 +18,7 @@ function view(name, overrides = {}) {
         baseclass: { extend: obj => obj },
         ...overrides
     };
+    bindings.L.url ??= (...parts) => parts.join('/');
     const lib = read('htdocs/luci-static/resources/prplmesh.js');
     bindings.mesh = new Function(...Object.keys(bindings), lib)(...Object.values(bindings));
     const source = read('htdocs/luci-static/resources/view/prplmesh/' + name + '.js');
@@ -33,14 +34,18 @@ test('all views load and read access is limited to telemetry and writes are scop
         'hostapd.*': ['get_clients'],
         'luci-rpc': ['getHostHints']
     });
-    assert.deepEqual(policy.write, { uci: { prplmesh: ['read', 'write'] } });
+    assert.deepEqual(policy.write, {
+        uci: { prplmesh: ['read', 'write'] },
+        ubus: { 'luci.prplmesh': ['pairing', 'createIdentity', 'updatePeer'] }
+    });
     for (const [path, { action, depends }] of Object.entries(json('luci/menu.d'))) {
         if (action.type !== 'view') continue;
         const name = path.split('/').pop();
         assert.equal(action.path, 'prplmesh/' + name);
         const page = view(name);
-        if (name === 'settings' || name === 'steering') {
+        if (['settings', 'steering', 'pairing'].includes(name))
             assert.deepEqual(depends.acl, ['luci-app-prplmesh']);
+        if (name === 'settings' || name === 'steering') {
             const state = { steering_enabled: false, controller: false };
             await page.render(name === 'settings' ? [state, null] : state);
         }
@@ -64,7 +69,7 @@ async function formOptions(page, values, controller = true, state = {}, aps = nu
                 return options[name] = { type,
                     value(key, label) { this.choices.push(key); this.labels.push(label); },
                     choices: [], labels: [],
-                    depends() {},
+                    depends(key, value) { this.dependency = [key, value]; },
                     formvalue: sid => values[sid + '.' + name],
                     cfgvalue: sid => values[sid + '.' + name]
                 };
@@ -88,7 +93,7 @@ async function formOptions(page, values, controller = true, state = {}, aps = nu
     const data = { controller, role: 'Multi-AP-Agent', ...state };
     const dom = await v.render(page === 'settings' ? [data, aps] : data);
     if (page === 'settings')
-        assert.match(JSON.stringify(dom), /admin\/network\/wireless/);
+        assert.equal(JSON.stringify(dom).includes('admin/network/wireless'), !!options.hostap_iface);
     return options;
 }
 
@@ -99,25 +104,33 @@ test('steering keeps scoring on controllers and requires both metrics policies',
     assert.equal(agent.steering_enabled.default, '0');
     assert.equal(agent.steering_enabled.rmempty, false);
     assert.equal(agent.steering_enabled.validate('config', '1'), true);
-    for (const role of ['Multi-AP-Controller', 'Multi-AP-Controller-and-Agent']) {
-        for (const [link_metrics, traffic_stats] of [[false, false], [true, false], [false, true], [true, true]]) {
-            // LuCI passes the checkbox's HTML value even when the box is unchecked.
-            const values = { 'config.steering_enabled': '0' };
-            const state = { role, traffic_stats, link_metrics };
-            const options = await formOptions('steering', values, true, state);
-            assert.equal(options.steering_enabled.validate('config', '1'), true);
-            values['config.steering_enabled'] = '1';
-            assert.equal(options.steering_enabled.validate('config', '1') === true, traffic_stats && link_metrics);
-            const settings = await formOptions('settings', values, true, state);
-            assert.equal(settings.assoc_sta_link_metrics_inclusion_policy.default, '1');
-            assert.equal(settings.assoc_sta_traffic_stats_inclusion_policy.default, '1');
-        }
+    const role = 'Multi-AP-Controller-and-Agent';
+    for (const [link_metrics, traffic_stats] of [[false, false], [true, false], [false, true], [true, true]]) {
+        // LuCI passes the checkbox's HTML value even when the box is unchecked.
+        const values = { 'config.steering_enabled': '0' };
+        const state = { role, traffic_stats, link_metrics };
+        const options = await formOptions('steering', values, true, state);
+        assert.equal(options.steering_enabled.validate('config', '1'), true);
+        values['config.steering_enabled'] = '1';
+        assert.equal(options.steering_enabled.validate('config', '1') === true, traffic_stats && link_metrics);
+    }
+    const values = {};
+    const settings = await formOptions('settings', values, true, { role, steering_enabled: true });
+    for (const name of ['assoc_sta_link_metrics_inclusion_policy', 'assoc_sta_traffic_stats_inclusion_policy']) {
+        const metric = settings[name];
+        assert.equal(metric.default, '1');
+        assert.equal(metric.retain, true);
+        assert.deepEqual(metric.dependency, ['management_mode', role]);
+        values['config.' + name] = '0';
+        assert.notEqual(metric.validate('config', '1'), true);
+        values['config.' + name] = '1';
+        assert.equal(metric.validate('config', '1'), true);
     }
 });
 
 test('scoring defaults, bounds and relative weights match the controller', async () => {
     const values = {};
-    const options = await formOptions('steering', values, true, { role: 'Multi-AP-Controller' });
+    const options = await formOptions('steering', values, true, { role: 'Multi-AP-Controller-and-Agent' });
     const defaults = {
         steering_min_gain: 5,
         steering_preference_2g: 20, steering_preference_5g: 60, steering_preference_6g: 100,
@@ -150,7 +163,10 @@ test('read-only steering displays the local setting and only polls on a controll
             poll: { add() { polls++; } }
         });
         const result = await page.render({ controller: true, role, steering_enabled: true, traffic_stats: true, link_metrics: true });
-        assert.match(JSON.stringify(result), /Band steering.*Yes/);
+        if (role === 'Multi-AP-Controller')
+            assert.match(JSON.stringify(result), /admin\/network\/prplmesh\/settings/);
+        else
+            assert.match(JSON.stringify(result), /Band steering.*Yes/);
         assert.equal(page.handleSaveApply, null);
         assert.equal(polls, role === 'Multi-AP-Agent' ? 0 : 1);
     }
@@ -163,14 +179,18 @@ test('decision history shows score components and hides unavailable measurements
         current: 60, score: 67, capacity: 75, airtime: 80, signal: 70, band: 60, backhaul: 0,
         history: 100, hits: 2, result: 'better'
     };
-    const events = [{ ...event, result: 'missing' }, { ...event, current: 70, result: 'stay' }, event];
+    const events = [
+        { time: 12344, sta: event.sta, result: 'no longer associated' },
+        { time: 12345, sta: event.sta, result: 'could not send steering request' },
+        { ...event, result: 'missing' }, { ...event, current: 70, result: 'stay' }, event
+    ];
     const page = view('steering', {
         poll: { add(fn) { refresh = fn; } },
         rpc: { declare: () => async () => ({ events }) },
         L: { hasViewPermission: () => false, resolveDefault: p => p },
         ui: { Table: class { update(data) { rows = data; } render() {} } }
     });
-    await page.render({ controller: true, role: 'Multi-AP-Controller' });
+    await page.render({ controller: true, role: 'Multi-AP-Controller-and-Agent' });
     await refresh();
     assert.equal(rows[0][2], '2.4 → 5 GHz');
     assert.equal(rows[0][3].children[0], event.target);
@@ -181,10 +201,14 @@ test('decision history shows score components and hides unavailable measurements
     assert.equal(rows[1][6], '-3');
     assert.deepEqual(rows[2].slice(4, 7), ['–', '–', '–']);
     assert.equal(rows[2][8], 'Incomplete measurements');
+    assert.equal(rows[3][8], 'Request failed');
+    assert.equal(rows[4][8], 'Client left the source access point');
+    assert.deepEqual(rows[3].slice(4, 8), ['–', '–', '–', '–']);
 });
 
 test('roles and radio renames keep related prplMesh options consistent', async () => {
     const values = {
+        'config.gateway': '0',
         'config.mandatory_interfaces': 'phy0-ap0,phy1-ap0',
         'radio0.hostap_iface': 'phy0-ap0',
         'radio0.hostap_iface_monitor_vaps': 'phy0-ap0,phy0-ap1,phy0-ap2',
@@ -199,8 +223,18 @@ test('roles and radio renames keep related prplMesh options consistent', async (
     assert.notEqual(agent.backhaul_wire_iface.validate('config', 'eth0,eth1'), true);
     assert.notEqual(agent.backhaul_wire_iface.validate('config', 'bridge0123456789'), true);
     const { management_mode: role, hostap_iface: ap } = await formOptions('settings', values);
-    role.write('config', 'Multi-AP-Controller');
+    assert.deepEqual(role.choices, ['Multi-AP-Agent', 'Multi-AP-Controller-and-Agent']);
+    assert.equal(role.forcewrite, true);
+    assert.notEqual(role.validate('config', 'Multi-AP-Controller'), true);
+    assert.notEqual(agent.management_mode.validate('config', 'Multi-AP-Controller-and-Agent'), true);
+    role.write('config', 'Multi-AP-Controller-and-Agent');
     assert.equal(values['config.master'], '1');
+    assert.equal(values['config.gateway'], '0');
+    values['config.gateway'] = '1';
+    role.write('config', 'Multi-AP-Agent');
+    assert.equal(values['config.master'], '0');
+    assert.equal(values['config.gateway'], '1');
+    values['config.master'] = '1';
     role.write('config', 'Multi-AP-Agent');
     assert.equal(values['config.master'], '0');
     assert.notEqual(ap.validate('radio0', 'phy1-ap0'), true);
@@ -272,6 +306,7 @@ test('steering interface selection is explicit and scoped to one local radio', a
 test('local APs distinguish missing capabilities from negative reports', async () => {
     const mac = '02:00:00:00:00:AB';
     const calls = {
+        'luci.prplmesh.status': { role: 'Multi-AP-Agent', controller: true },
         'iwinfo.devices': { devices: ['ap', 'sta'] },
         'iwinfo.info': dev => ({ mode: dev === 'ap' ? 'Master' : 'Client', ssid: '<b>test</b>' }),
         'iwinfo.assoclist': { results: [{ mac }, { mac: '02:00:00:00:00:02' }] },
@@ -301,4 +336,282 @@ test('local APs distinguish missing capabilities from negative reports', async (
     assert.equal(rows[1][1].children[0], '<b>test</b>');
     delete calls['iwinfo.assoclist'];
     assert.equal((await v.load()).aps[0].unavailable, true);
+});
+
+test('an installed controller package never gives an agent controller settings or history', async () => {
+    const state = { role: 'Multi-AP-Agent', controller: true, steering_enabled: true };
+    const settings = await formOptions('settings', {}, true, state);
+    assert.ok(settings.hostap_iface);
+    assert.ok(settings.clients_measurement_mode);
+    assert.equal(settings.assoc_sta_link_metrics_inclusion_policy, undefined);
+    assert.equal(settings.assoc_sta_traffic_stats_inclusion_policy, undefined);
+    for (const controller of [false, true]) {
+        const steering = await formOptions('steering', {}, controller, { ...state, controller });
+        assert.deepEqual(Object.keys(steering), ['steering_enabled']);
+    }
+    const page = view('steering', { poll: { add() { assert.fail('an agent cannot poll controller logs'); } } });
+    const output = JSON.stringify(await page.render(state));
+    assert.doesNotMatch(output, /Recent controller decisions|Score weights|Include client/);
+    assert.match(output, /Open the controller/);
+});
+
+test('unsupported roles have a repair path without local radio or steering controls', async () => {
+    for (const state of [
+        { role: 'Multi-AP-Controller', controller: true },
+        { role: 'Multi-AP-Controller-and-Agent', controller: false },
+        { role: 'Multi-AP-Controller', controller: false },
+        { role: 'unknown', controller: true },
+        { role: undefined, controller: false }
+    ]) {
+        const settings = await formOptions('settings', {}, state.controller, state);
+        assert.deepEqual(Object.keys(settings), ['management_mode']);
+        const role = settings.management_mode;
+        assert.notEqual(role.validate('config', ''), true);
+        assert.equal(role.validate('config', 'Multi-AP-Agent'), true);
+        assert.equal(role.choices.includes('Multi-AP-Controller-and-Agent'), state.controller);
+        assert.equal(role.choices.includes('Multi-AP-Controller'), false);
+        assert.deepEqual(await formOptions('steering', {}, state.controller, state), {});
+
+        for (const name of ['settings', 'clients']) {
+            const calls = [];
+            const page = view(name, {
+                L: { hasViewPermission: () => true },
+                rpc: { declare: ({ object, method }) => async () => {
+                    calls.push(object + '.' + method);
+                    return state;
+                } },
+                poll: { add() { assert.fail('no local polling on unsupported devices'); } }
+            });
+            const data = await page.load();
+            assert.deepEqual(calls, ['luci.prplmesh.status']);
+            if (name === 'clients') {
+                const output = JSON.stringify(page.render(data));
+                assert.match(output, /admin\/network\/prplmesh\/settings/);
+                assert.doesNotMatch(output, /Local Wi-Fi clients/);
+            }
+        }
+    }
+});
+
+test('read-only settings never load UCI or scan radios', async () => {
+    const page = view('settings', {
+        rpc: { declare: ({ method }) => async () => {
+            assert.equal(method, 'status');
+            return { role: 'Multi-AP-Agent', bridge: 'br-lan', controller: true };
+        } }
+    });
+    const output = JSON.stringify(await page.render(await page.load()));
+    assert.match(output, /Agent.*br-lan.*Administrator access/);
+    assert.equal(page.handleSave, null);
+    assert.equal(page.handleSaveApply, null);
+    assert.equal(page.handleReset, null);
+});
+
+test('saving edited steering interfaces with a renamed primary avoids stale names and duplicates', async () => {
+    const values = { 'radio0.hostap_iface': 'phy0-ap0' };
+    const options = await formOptions('settings', values);
+    options.hostap_iface.cfgvalue = () => 'phy0-ap0';
+    options.hostap_iface.formvalue = () => 'phy0-ap1';
+    options.hostap_iface.write('radio0', 'phy0-ap1');
+    options.hostap_iface_steer_vaps.write('radio0', ['phy0-ap0', 'phy0-ap2', 'phy0-ap1']);
+    assert.equal(values['radio0.hostap_iface_steer_vaps'], 'phy0-ap1,phy0-ap2');
+});
+
+test('client empty states distinguish unavailable radios from no APs and no stations', async () => {
+    for (const role of ['Multi-AP-Agent', 'Multi-AP-Controller-and-Agent']) {
+        const calls = [];
+        let empty;
+        const state = { role, controller: true };
+        const rpc = { declare: ({ method }) => async () => {
+            calls.push(method);
+            if (method === 'status') return state;
+            if (method === 'devices') return { devices: [] };
+            assert.fail('an empty AP list needs no additional queries');
+        } };
+        const page = view('clients', {
+            rpc,
+            ui: { Table: class { update(rows, node) { empty = node.children[0]; } render() {} } },
+            poll: { add() {} },
+            L: { resolveDefault: (p, fallback) => p.catch(() => fallback) },
+            _: s => s.includes('%s') ? { format: v => s.replace('%s', v) } : s
+        });
+        page.render(await page.load());
+        assert.deepEqual(calls, ['status', 'devices']);
+        assert.match(empty, /No local access points/);
+        page.render({ state, aps: null });
+        assert.equal(empty, 'Client data unavailable');
+        page.render({ state, aps: [{ device: 'phy0-ap0', stations: [] }] });
+        assert.match(empty, /No clients/);
+    }
+});
+
+function widget(tag, attrs, children = []) {
+    return {
+        tag, attrs, children, value: tag === 'textarea' ? children.join('') : '',
+        focus() {}, select() { this.selected = true; },
+        replaceChildren(...items) { this.children = items; }
+    };
+}
+
+function findWidget(node, predicate) {
+    if (!node || typeof node !== 'object') return;
+    if (predicate(node)) return node;
+    for (const child of Array.isArray(node) ? node : node.children || []) {
+        const match = findWidget(child, predicate);
+        if (match) return match;
+    }
+}
+
+async function pairingView({ write = true, controller = false, peers = [], identity = true, failedRestart = false } = {}) {
+    const state = {
+        role: controller ? 'Multi-AP-Controller-and-Agent' : 'Multi-AP-Agent',
+        controller: true, address: '02:00:00:00:00:01', canPair: true, enabled: true,
+        pairing: { peers, identity }
+    };
+    const calls = [], notifications = [];
+    let modal;
+    const page = view('pairing', {
+        E: widget, navigator: {},
+        L: { hasViewPermission: () => write, resolveDefault: (p, fallback) => p.catch(() => fallback) },
+        _: s => s.includes('%d') ? { format: n => s.replace('%d', n) } : s,
+        ui: {
+            createHandlerFn: (_, fn) => fn,
+            showModal: (_, items) => { modal = items; }, hideModal: () => { modal = null; },
+            addNotification: (_, item) => notifications.push(item),
+            Table: class {
+                render() { return this.dom = widget('table'); }
+                update(rows) { this.dom.replaceChildren(...rows); }
+            }
+        },
+        rpc: { declare: ({ method }) => async (...args) => {
+            calls.push([method, ...args]);
+            switch (method) {
+            case 'status': return state;
+            case 'createIdentity': state.pairing.identity = true; break;
+            case 'updatePeer': return { saved: true, restarted: !failedRestart };
+            case 'pairing': break;
+            default: throw new Error(method);
+            }
+            return { state, uri: state.pairing.identity ? 'DPP:V:2;K:local;;' : undefined };
+        } }
+    });
+    const dom = page.render(await page.load());
+    const button = name => findWidget(modal || dom, n => n.tag === 'button' && n.children.includes(name));
+    return { dom, state, calls, notifications, button, click: name => button(name).attrs.click(),
+        code: () => findWidget(modal || dom, n => n.tag === 'textarea') };
+}
+
+test('read-only pairing shows authenticated traffic, never calls privileged methods', async () => {
+    const ui = await pairingView({ write: false, peers: [{ mac: '02:00:00:00:00:02', age: 0 }] });
+    await ui.click('Refresh');
+    assert.deepEqual(ui.calls, [['status'], ['status']]);
+    assert.match(JSON.stringify(ui.dom), /Authenticated/);
+    assert.equal(ui.code(), undefined);
+    assert.equal(ui.button('Remove'), undefined);
+});
+
+test('public code creation is explicit, HTTP fallback selects the whole code', async () => {
+    const ui = await pairingView({ identity: false });
+    assert.deepEqual(ui.calls, [['pairing']]);
+    assert.equal(ui.button('Add controller'), undefined);
+    await ui.click('Create public code');
+    await ui.click('Copy public code');
+    assert.equal(ui.code().value, ui.state.address + ' DPP:V:2;K:local;;');
+    assert.equal(ui.code().selected, true);
+    assert.equal(ui.button('Add agent'), undefined);
+});
+
+test('agent checks the remote code before saving the controller and reports a failed restart', async () => {
+    const ui = await pairingView({ failedRestart: true });
+    await ui.click('Add controller');
+    for (const code of ['truncated', ui.state.address + ' DPP:K:self;;', '01:00:00:00:00:02 DPP:K:test;;',
+        '02:00:00:00:00:02 DPP:K:test;; extra', '02:00:00:00:00:02 DPP:V:2;K:local;;']) {
+        ui.code().value = code;
+        await ui.click('Add controller');
+    }
+    assert.deepEqual(ui.calls, [['pairing']]);
+    ui.code().value = ' 02:00:00:00:00:AB\nDPP:K:test;; ';
+    await ui.click('Add controller');
+    assert.deepEqual(ui.calls.slice(1), [
+        ['updatePeer', ui.state.role, ui.state.address, 'add', '02:00:00:00:00:ab', 'DPP:K:test;;', '-'],
+        ['pairing']
+    ]);
+    assert.match(JSON.stringify(ui.notifications), /Saved. Restart/);
+});
+
+test('controllers allow multiple agents and replace or remove a specific pin after confirmation', async () => {
+    const peer = { mac: '02:00:00:00:00:02', uri: 'DPP:K:old;;', age: null };
+    const ui = await pairingView({ controller: true, peers: [peer] });
+    assert.ok(ui.button('Add agent'));
+    assert.equal((await pairingView({ peers: [peer] })).button('Add controller'), undefined);
+    await ui.click('Remove');
+    await ui.click('Cancel');
+    await ui.click('Replace code');
+    ui.code().value = '02:00:00:00:00:03 DPP:K:new;;';
+    await ui.click('Replace public code');
+    assert.deepEqual(ui.calls, [['pairing']]);
+    ui.code().value = peer.mac + ' DPP:K:new;;';
+    await ui.click('Replace public code');
+    await ui.click('Remove');
+    await ui.click('Remove device');
+    assert.deepEqual(ui.calls.filter(([method]) => method === 'updatePeer'), [
+        ['updatePeer', ui.state.role, ui.state.address, 'replace', peer.mac, 'DPP:K:new;;', peer.uri],
+        ['updatePeer', ui.state.role, ui.state.address, 'remove', peer.mac, peer.uri, '-']
+    ]);
+});
+
+test('activation is opt-in and requires a registered peer on the matching native build', async () => {
+    const values = { 'config.enabled': '1', 'config.management_mode': 'Multi-AP-Agent',
+        'config.backhaul_wire_iface': 'br-lan' };
+    const state = { dpp: true, canPair: true, bridge: 'br-lan', pairing: { identity: true, peers: [] } };
+    assert.equal((await formOptions('settings', values, false)).enabled, undefined);
+    const { enabled } = await formOptions('settings', values, false, state);
+    assert.equal(enabled.default, '0');
+    assert.notEqual(enabled.validate('config'), true);
+    state.pairing.peers.push({});
+    assert.equal(enabled.validate('config'), true);
+    values['config.backhaul_wire_iface'] = 'br-guest';
+    assert.notEqual(enabled.validate('config'), true);
+    values['config.backhaul_wire_iface'] = 'br-lan';
+    state.pairing.peers.push({});
+    assert.notEqual(enabled.validate('config'), true);
+    const combined = await formOptions('settings', values, true,
+        { ...state, role: 'Multi-AP-Controller-and-Agent' });
+    assert.notEqual(combined.enabled.validate('config'), true);
+    values['config.management_mode'] = 'Multi-AP-Controller-and-Agent';
+    assert.equal(combined.enabled.validate('config'), true);
+    values['config.enabled'] = '0';
+    assert.equal(enabled.validate('config'), true);
+});
+
+test('overview scopes topology to the configured controller and keeps names as text', async () => {
+    const tables = [], calls = [];
+    const page = view('overview', {
+        E: widget, poll: { add() {} },
+        L: { resolveDefault: p => p },
+        ui: {
+            createHandlerFn: (_, fn) => fn,
+            Table: class {
+                constructor(headers, { id }) { tables.push(id); }
+                render() { return this.dom = widget('table'); }
+                update(rows) { this.dom.replaceChildren(...rows); }
+            }
+        },
+        rpc: { declare: ({ method }) => async () => {
+            calls.push(method);
+            return { lines: ['IRE_BRIDGE: name: <b>station</b>, AL-MAC: 02:00:00:00:00:02, ipv4: 192.0.2.1, Status: Active'] };
+        } }
+    });
+    const data = { radios: [], state: { role: 'Multi-AP-Agent', controller: true, cli: true,
+        processes: { controller: 'running' }, pairing: { peers: [] } } };
+    const agent = JSON.stringify(page.render(data));
+    assert.match(agent, /Access point overview/);
+    assert.doesNotMatch(agent, /Mesh topology|Query controller/);
+    data.state.role = 'Multi-AP-Controller-and-Agent';
+    const output = page.render(data);
+    assert.deepEqual(calls, []);
+    await findWidget(output, n => n.tag === 'button').attrs.click();
+    assert.deepEqual(calls, ['topology']);
+    assert.ok(tables.includes('prplmesh-topology'));
+    assert.ok(findWidget(output, n => n.tag === 'span' && n.children.includes('<b>station</b>')));
 });

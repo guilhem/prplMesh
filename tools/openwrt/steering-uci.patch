@@ -22,3 +22,9 @@
 +			procd_append_param env "PRPLMESH_STEERING_$key=$value"
 +		done
 +	fi
+--- a/Makefile
++++ b/Makefile
+@@ -65 +65,2 @@
+-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/libexec/prplmesh/bin/* $(1)/usr/libexec/prplmesh/bin/
++	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/libexec/prplmesh/bin/* $(1)/usr/libexec/prplmesh/bin/
++	$(LN) ieee1905_transport $(1)/usr/libexec/prplmesh/bin/prplmesh-dpp

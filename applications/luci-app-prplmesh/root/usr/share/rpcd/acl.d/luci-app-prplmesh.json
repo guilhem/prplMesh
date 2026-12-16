@@ -10,7 +10,10 @@
 			}
 		},
 		"write": {
-			"uci": { "prplmesh": [ "read", "write" ] }
+			"uci": { "prplmesh": [ "read", "write" ] },
+			"ubus": {
+				"luci.prplmesh": [ "pairing", "createIdentity", "updatePeer" ]
+			}
 		}
 	}
 }

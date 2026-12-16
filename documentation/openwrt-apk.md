@@ -70,6 +70,8 @@ LAN. Set the roles and local AP bindings before starting the service. This
 procedure targets the two-node installation. A standalone controller without
 an agent does not register its bridge with the transport.
 
+Use [Pairing in LuCI](luci.md#pair-two-devices) or the commands below.
+
 On each device, as root, print its **own bridge address and public DPP URI**.
 Replace `br-lan` if the mesh uses another bridge.
 
@@ -88,19 +90,32 @@ On **each** device, run the following for an initial pairing. Enter the
 controller, repeat for each remote agent. Skip the co-located agent.
 
 ```sh
-umask 077
+role=agent  # Set role=controller on the combined controller and agent.
+local_mac=$(cat /sys/class/net/br-lan/address)
 printf 'Peer bridge MAC > '
 read -r mac
 printf 'Peer public DPP URI > '
 read -r uri
-printf '%s %s\n' "$mac" "$uri" >> /etc/prplmesh/dpp/peers
-chmod 600 /etc/prplmesh/dpp/peers
+/usr/libexec/prplmesh/bin/prplmesh-dpp --dpp-peer "$role" "$local_mac" add "$mac" "$uri" -
 ```
 
 Each line pins one unique bridge address and URI. The remote agent accepts
-exactly one controller. Remove an old entry before replacing it. Restart
-prplMesh on both ends after changes. Keep this directory private when backing
-up OpenWrt and verify it after a firmware upgrade.
+exactly one controller. The command checks the inventory and updates it
+atomically. For a key change, use `replace "$mac" "$new_uri" "$uri"` in
+place of `add "$mac" "$uri" -`. To remove the pin, use `remove "$mac" "$uri" -`.
+Keep this directory private when backing up OpenWrt and verify it after
+a firmware upgrade.
+
+When both nodes are configured and paired, run these commands on each.
+
+```sh
+uci set prplmesh.config.enabled='1'
+uci commit prplmesh
+/etc/init.d/prplmesh restart
+```
+
+Restart prplMesh after any further manual changes to the peer list.
+Verify the link in **Network → prplMesh → Pairing** on both ends.
 
 The transport rejects missing, malformed or writable-by-others peer files.
 If pairing fails, local Wi-Fi keeps operating. Check the bridge addresses,

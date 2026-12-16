@@ -135,6 +135,7 @@ sign_and_test() (
         "${install[@]}" --initdb "$choice=$version"
         bin=$root/usr/libexec/prplmesh/bin
         test -x "$bin/beerocks_agent"
+        test "$(readlink "$bin/prplmesh-dpp")" = ieee1905_transport
         "$here/../../tests/openwrt/test_init.sh" "$root/etc/init.d/prplmesh"
         config=$root/etc/config/prplmesh
         grep -Eq "^[[:space:]]*option enabled '0'$" "$config"

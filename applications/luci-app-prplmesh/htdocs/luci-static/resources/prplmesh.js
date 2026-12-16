@@ -30,12 +30,26 @@ return baseclass.extend({
 		'Multi-AP-Controller': _('Controller')
 	},
 
+	role(state) {
+		const combined = state.role === 'Multi-AP-Controller-and-Agent';
+		const agent = combined || state.role === 'Multi-AP-Agent';
+		const controller = combined || state.role === 'Multi-AP-Controller';
+		return {
+			agent, controller, supported: agent && (!controller || !!state.controller),
+			label: this.roles[state.role] || _('Unknown')
+		};
+	},
+
+	page(name) {
+		return L.url('admin', 'network', 'prplmesh', name);
+	},
+
 	notice(state) {
 		const active = state.enabled || Object.values(state.processes || {}).some(p => p !== 'stopped');
 		return E('div', { 'class': active ? 'alert-message warning' : 'alert-message notice' }, [
 			active
 				? _('Applying changes can restart prplMesh and briefly interrupt measurements and steering.')
-				: _('prplMesh is disabled. Saving changes prepares this device without starting the service.')
+				: _('prplMesh is disabled. You can prepare this device before enabling it.')
 		]);
 	}
 });
