@@ -30,4 +30,4 @@ check_files() {
 
 check_files agent '/etc/config/prplmesh /etc/config/wireless /etc/config/network'
 check_files controller /etc/config/prplmesh
-check_files transport ''
+check_files transport '/etc/config/prplmesh /etc/prplmesh/dpp/key /etc/prplmesh/dpp/peers'

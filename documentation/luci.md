@@ -68,6 +68,10 @@ previous `/etc/config/prplmesh` file. In that file only, remove any old
 section. Keep the `wifi-device` bindings and steering preferences. The new
 app does not automatically erase old credentials.
 
+[Pair the wired nodes using DPP](openwrt-apk.md#pair-the-wired-nodes-with-dpp)
+before starting the service. Pairing uses each device’s local command line.
+LuCI does not read or store the private key.
+
 ## Band steering
 
 Configure each access point independently in **Network → Wireless**.

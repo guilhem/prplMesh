@@ -75,6 +75,10 @@ unpack() {
 }
 
 build() (
+    export PRPLMESH_HOSTAP_ARCHIVE="$work/wpa_supplicant-2.11.tar.gz"
+    if [[ ! -f $PRPLMESH_HOSTAP_ARCHIVE ]]; then
+        curl -fsSL --retry 3 https://w1.fi/releases/wpa_supplicant-2.11.tar.gz -o "$PRPLMESH_HOSTAP_ARCHIVE"
+    fi
     cd "$work/$1"
     cp -a ../next/net/prplmesh package/
     cp "$work/prplMesh-fork.tar.gz" dl/
@@ -85,6 +89,8 @@ build() (
         -e '/^include ..\/..\/lang\/python\/python3-host.mk$/d' \
         -e 's/-DBUILD_AGENT=ON/-DPRPLMESH_RELEASE_OPTIMIZATION:STRING= -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON -DPRPLMESH_COMPACT_LOGS=ON -DBUILD_AGENT=ON/' \
         -e 's|-DPython3_EXECUTABLE=.*|-DPython3_EXECUTABLE=/usr/bin/python3|' package/prplmesh/Makefile
+    # CMake checks the pinned digest before extracting this archive.
+    sed -i "/^include .*cmake.mk/a CMAKE_OPTIONS += -DPRPLMESH_HOSTAP_ARCHIVE=$PRPLMESH_HOSTAP_ARCHIVE" package/prplmesh/Makefile
     echo "src-link base $work/base/package" >feeds.conf
     ./scripts/feeds update base
     ./scripts/feeds install -p base libubox libubus libuci libopenssl libnl-core libnl-genl libnl-route libjson-c getopt
@@ -209,6 +215,10 @@ if [[ -z $source_feed ]]; then
             "$here/channel-probe.cpp" -lbcl -o "$out/channel-probe-$compile_only"
         STAGING_DIR="${stage[0]}" "${cc[0]}" -std=gnu11 "${flags[@]}" \
             "$here/bml-probe.c" -lbml -o "$out/bml-probe-$compile_only"
+        # Exercise the actual installed transport, including its target OpenSSL provider.
+        STAGING_DIR="${stage[0]}" "${cxx[0]}" -std=c++17 "${flags[@]}" \
+            "$here/../../framework/transport/ieee1905_transport/dpp/test_link.cpp" \
+            -lieee1905_transport_lib -o "$out/dpp-probe-$compile_only"
         cp -r "$source_feed/." "$out/"
         exit 0
     fi

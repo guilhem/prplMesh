@@ -23,6 +23,8 @@ patch --batch --fuzz=0 -p1 -d "$package" <"$here/steering-uci.patch"
 # and no longer builds the UCI credential/profile importer. Keep the helper
 # used to resolve hostapd interfaces by filtering the patch by file.
 cd "$package/patches"
+# Enrollment already binds every radio before topology is processed.
+mv 140-register-foreign-radios-from-topology.patch ../140-register-foreign-radios-from-topology.disabled
 for patch in 100-stock-platform.patch 110-stock-wifi-hardening.patch; do
     awk '
         /^--- / {

@@ -1,9 +1,12 @@
 --- a/files/prplmesh.init
 +++ b/files/prplmesh.init
-@@ -20 +20,17 @@
+@@ -20 +20,20 @@
 -	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	procd_set_param env PRPLMESH_DIR="$PRPLMESH_DIR"
 +	case "$name" in
++	transport)
++		procd_set_param file /etc/config/prplmesh /etc/prplmesh/dpp/key /etc/prplmesh/dpp/peers
++		;;
 +	agent|controller)
 +		procd_set_param file /etc/config/prplmesh
 +		if [ "$name" = agent ]; then

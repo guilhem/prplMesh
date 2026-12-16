@@ -21,7 +21,8 @@ echo "8d354637e8d96685d190fb80130c22f4f0c7241856b504e4e5d93f73ba5d6565  $keys/pr
 echo "$work/feed/$release/$arch/packages.adb" > "$work/candidate.repos"
 probe=$input/channel-probe-$arch
 bml_probe=$input/bml-probe-$arch
-chmod +x "$probe" "$bml_probe" # Artifact downloads reset executable bits.
+dpp_probe=$input/dpp-probe-$arch
+chmod +x "$probe" "$bml_probe" "$dpp_probe" # Artifact downloads reset executable bits.
 
 # Use the installed package lists so external dependencies, symlinks and
 # configuration files do not distort the size comparison.
@@ -66,6 +67,7 @@ for layout in full agent split; do
         "${apk[@]}" info --installed "$package=$version"
     done
     cmp "$config" "$work/config.before"
+    TMPDIR="$work" "${run[@]}" "$dpp_probe"
     after=$(binary_bytes "$root")
     printf '%s %s binaries in bytes: %d -> %d (%+d)\n' "$arch" "$layout" "$before" "$after" "$((after - before))"
     "${run[@]}" "$probe" > "$work/channels.after"

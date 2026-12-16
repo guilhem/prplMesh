@@ -63,13 +63,72 @@ Wireless** and the OpenWrt network settings on each access point. prplMesh
 observes live APs and can suggest a different band on the local or a remote
 agent. Steering starts disabled. Clients can decline every suggestion.
 
+### Pair the wired nodes with DPP
+
+Use one controller with a local agent and wired remote agents on the same
+LAN. Set the roles and local AP bindings before starting the service. This
+procedure targets the two-node installation. A standalone controller without
+an agent does not register its bridge with the transport.
+
+On each device, as root, print its **own bridge address and public DPP URI**.
+Replace `br-lan` if the mesh uses another bridge.
+
+```sh
+cat /sys/class/net/br-lan/address
+/usr/libexec/prplmesh/bin/ieee1905_transport --dpp-uri
+```
+
+The first invocation creates a private P-256 identity on that device in
+`/etc/prplmesh/dpp/key` with mode 0600. Repeating the command prints the same
+URI. Keep the key on its device. Exchange the printed address and URI over a
+trusted administrative channel and verify them before pairing.
+
+On **each** device, run the following for an initial pairing. Enter the
+**other device's** address and complete public URI when prompted. On the
+controller, repeat for each remote agent. Skip the co-located agent.
+
+```sh
+umask 077
+printf 'Peer bridge MAC > '
+read -r mac
+printf 'Peer public DPP URI > '
+read -r uri
+printf '%s %s\n' "$mac" "$uri" >> /etc/prplmesh/dpp/peers
+chmod 600 /etc/prplmesh/dpp/peers
+```
+
+Each line pins one unique bridge address and URI. The remote agent accepts
+exactly one controller. Remove an old entry before replacing it. Restart
+prplMesh on both ends after changes. Keep this directory private when backing
+up OpenWrt and verify it after a firmware upgrade.
+
+The transport rejects missing, malformed or writable-by-others peer files.
+If pairing fails, local Wi-Fi keeps operating. Check the bridge addresses,
+file permissions, peer URIs and `logread`. After startup, look for the
+remote agent's radios and associated stations on the controller. A running
+transport alone does not establish that the devices have paired.
+
+The wired exchange uses the DPP paths in [EasyMesh 6.1, sections 5.3.5
+through 5.3.8](https://www.wi-fi.org/system/files/Wi-Fi%20EasyMesh%20Specification%20v6.1.pdf).
+Each pair uses mutual QR bootstrap keys, ephemeral connectors and a 1905
+four-way handshake. BSS responses carry a null SSID and the radio identifier
+only. The agent checks the exact JSON emitted by this fork, rejecting an
+added BSSID, credentials, VLAN settings or other configuration. It advertises
+only eligible local APs. A returning agent triggers rotation of the group
+key. Other remote agents must pair again automatically after the timeout.
+
+This DPP-only implementation deliberately retries DPP on timeout instead of
+the WSC fallback in section 5.3.5. It supports neither wireless onboarding
+nor independent in-session group rekey. Use matching builds on the two nodes.
+Interoperability with third-party controllers and EasyMesh certification
+have not been established.
+
 ### Prepare the network
 
 * Use one controller and connect the agents over a trusted wired LAN.
   Stop prplMesh on all nodes before updating. Upgrade all participants to
-  this fork's r9 before starting any of them. The controller acknowledges
-  discovery without sending a Wi-Fi profile. This exchange requires r9
-  peers and does not authenticate them. See [Upgrading from r8](luci.md#upgrading-from-r8)
+  this fork's r9, then [pair the wired nodes with DPP](#pair-the-wired-nodes-with-dpp).
+  See [Upgrading from r8](luci.md#upgrading-from-r8)
   to remove obsolete settings preserved by APK.
 * Use the same network, SSID and passphrase with SAE and CCMP on each
   participating AP. prplMesh checks live AP capabilities and cannot check
