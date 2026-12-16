@@ -8,60 +8,59 @@
 
 #pragma once
 
-#include "agent_db.h"
+#include "dpp_enrolment.h"
+#include "steering_offer.h"
 #include "tasks/beacon_query_queue.h"
 #include <bcl/son/steering_beacon.h>
 #include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message_apmanager.h>
+#include <tlvf/CmduMessageTx.h>
+#include <tlvf/wfa_map/tlvErrorCode.h>
 #include <tlvf/wfa_map/tlvSteeringRequest.h>
 
 namespace beerocks {
 namespace gate {
 
-// A steering opportunity may always be declined. Do not pass an opportunity to
-// the mandate handler, which can disconnect a client that cannot accept BTM.
-inline bool steering_opportunity(wfa_map::tlvSteeringRequest &request,
-                                 beerocks_message::sNodeBssSteerRequest &out)
+// EasyMesh 6.1 §11.1. A targeted mandate instructs the agent to send a BTM request.
+// The client decides whether to roam. Never fall back to disassociation.
+inline bool steering_mandate(wfa_map::tlvSteeringRequest &request,
+                             beerocks_message::sNodeBssSteerRequest &out)
 {
-    using Utils = son::wireless_utils;
-    if (request.request_flags().request_mode !=
-            wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_OPPORTUNITY ||
-        !request.steering_opportunity_window_sec() || request.btm_disassociation_timer_ms() ||
-        request.request_flags().btm_disassociation_imminent_bit ||
-        request.request_flags().btm_abridged_bit || request.sta_list_length() != 1 ||
-        request.target_bssid_list_length() != 1) {
+    if (!son::valid_steering_mandate(request)) {
         return false;
     }
-
-    auto sta    = request.sta_list(0);
-    auto target = request.target_bssid_list(0);
-    if (!std::get<0>(sta) || !std::get<0>(target)) {
-        return false;
-    }
-
-    const auto &mac = std::get<1>(sta);
-    const auto &bss = std::get<1>(target);
-    auto op_class   = bss.target_bss_operating_class;
-    auto channel    = bss.target_bss_channel_number;
-    if (!son::valid_steering_addresses(mac, request.bssid(), bss.target_bssid) ||
-        Utils::which_freq_op_cls(op_class) == FREQ_UNKNOWN ||
-        !Utils::is_channel_in_operating_class(op_class, channel)) {
-        return false;
-    }
-
+    const auto &bss = std::get<1>(request.target_bssid_list(0));
     out                        = {};
-    out.mac                    = mac;
+    out.mac                    = std::get<1>(request.sta_list(0));
     out.cur_bssid              = request.bssid();
     out.target.bssid           = bss.target_bssid;
-    out.target.operating_class = op_class;
-    out.target.channel         = channel;
+    out.target.operating_class = bss.target_bss_operating_class;
+    out.target.channel         = bss.target_bss_channel_number;
     out.target.reason          = -1;
     out.voluntary              = 1;
     return true;
 }
 
+inline bool steering_ack(ieee1905_1::CmduMessageTx &tx, uint16_t mid, const sMacAddr &sta,
+                         bool associated)
+{
+    if (!tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {
+        return false;
+    }
+    if (!associated) {
+        using Error = wfa_map::tlvErrorCode;
+        auto error  = tx.addClass<Error>();
+        if (!error) {
+            return false;
+        }
+        error->reason_code() = Error::STA_NOT_ASSOCIATED_WITH_ANY_BSS_OPERATED_BY_THE_AGENT;
+        error->sta_mac()     = sta;
+    }
+    return true;
+}
+
 // Only retain directed measurements from the live association. A broadcast scan,
-// an empty response or a replay cannot authorize a steering opportunity.
+// an empty response or a replay cannot authorize a BTM request.
 inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueue &queue,
                                    wfa_map::tlvBeaconMetricsResponse &response,
                                    BeaconQueryQueue::Clock::time_point now)
@@ -116,7 +115,7 @@ inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueu
 inline bool consume_steering_beacon(
     AgentDB::sRadio &radio, const sMacAddr &controller,
     const beerocks_message::sNodeBssSteerRequest &params, BeaconQueryQueue::Clock::time_point now,
-    std::unordered_map<sMacAddr, BeaconQueryQueue::Clock::time_point> &cooldowns)
+    std::unordered_map<sMacAddr, SteeringOffer> &cooldowns)
 {
     auto sta = radio.associated_clients.find(params.mac);
     if (sta == radio.associated_clients.end() || sta->second.bssid != params.cur_bssid) {
@@ -124,10 +123,7 @@ inline bool consume_steering_beacon(
     }
     // A BSS may have changed since the beacon report. Recheck the local
     // radio's eligibility immediately before consuming this observation.
-    if (std::none_of(radio.front.bssids.begin(), radio.front.bssids.end(), [&](const auto &bss) {
-            return bss.mac == params.cur_bssid && bss.enabled && bss.fronthaul_bss &&
-                   (bss.sae_mode == 1 || bss.sae_mode == 2);
-        })) {
+    if (!advertised_bssid(radio, params.cur_bssid)) {
         return false;
     }
     auto &seen         = sta->second.steering_beacon;
@@ -146,7 +142,7 @@ inline bool consume_steering_beacon(
     // A client that rejoined during the cooldown must still wait. Avoid evicting
     // unexpired entries if there is continuous churn in the associated clients.
     for (auto it = cooldowns.begin(); it != cooldowns.end();) {
-        if (now >= it->second) {
+        if (it->second.expired(now)) {
             it = cooldowns.erase(it);
         } else {
             ++it;

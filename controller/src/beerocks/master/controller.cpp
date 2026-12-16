@@ -45,7 +45,6 @@
 
 #include <easylogging++.h>
 
-#include <beerocks/tlvf/beerocks_message_1905_vs.h>
 #include <beerocks/tlvf/beerocks_message_control.h>
 
 #include <tlvf/AssociationRequestFrame/AssocReqFrame.h>
@@ -61,6 +60,7 @@
 #include <tlvf/wfa_map/tlvAffiliatedStaMetrics.h>
 #include <tlvf/wfa_map/tlvAgentApMldConfiguration.h>
 #include <tlvf/wfa_map/tlvAkmSuiteCapabilities.h>
+#include <tlvf/wfa_map/tlvBssConfigurationRequest.h>
 #include <tlvf/wfa_map/tlvApCapability.h>
 #include <tlvf/wfa_map/tlvApExtendedMetrics.h>
 #include <tlvf/wfa_map/tlvApMetrics.h>
@@ -82,6 +82,7 @@
 #include <tlvf/wfa_map/tlvClientCapabilityReport.h>
 #include <tlvf/wfa_map/tlvClientInfo.h>
 #include <tlvf/wfa_map/tlvControllerCapability.h>
+#include <tlvf/wfa_map/tlvDppChirpValue.h>
 #include <tlvf/wfa_map/tlvDeviceInventory.h>
 #include <tlvf/wfa_map/tlvDscpMappingTable.h>
 #include <tlvf/wfa_map/tlvEHTOperations.h>
@@ -125,21 +126,6 @@ namespace son {
 
 namespace {
 
-// Record the actual channel without scheduling channel selection on the agent.
-void observe_channel(db &database, const sMacAddr &radio,
-                     const beerocks_message::sApChannelSwitch &cs)
-{
-    if (!cs.channel || !cs.vht_center_frequency) {
-        return;
-    }
-    auto band = wireless_utils::which_freq_type(cs.vht_center_frequency);
-    auto freq = wireless_utils::channel_to_freq(cs.channel, band);
-    beerocks::WifiChannel channel(cs.channel, cs.vht_center_frequency,
-                                  static_cast<beerocks::eWiFiBandwidth>(cs.bandwidth),
-                                  freq < cs.vht_center_frequency);
-    database.set_radio_wifi_channel(radio, channel, "OpenWrt");
-}
-
 const std::set<ieee1905_1::eMessageType> generic_ieee1905_message_types = {
     ieee1905_1::eMessageType::ACK_MESSAGE,
     ieee1905_1::eMessageType::HIGHER_LAYER_DATA_MESSAGE,
@@ -147,12 +133,12 @@ const std::set<ieee1905_1::eMessageType> generic_ieee1905_message_types = {
     ieee1905_1::eMessageType::LINK_METRIC_RESPONSE_MESSAGE,
     ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE,
     ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE,
-    ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE,
 };
 
 const std::set<ieee1905_1::eMessageType> easymesh_message_types = {
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_SEARCH_MESSAGE,
-    ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE,
+    ieee1905_1::eMessageType::BSS_CONFIGURATION_REQUEST_MESSAGE,
+    ieee1905_1::eMessageType::BSS_CONFIGURATION_RESULT_MESSAGE,
     ieee1905_1::eMessageType::AP_CAPABILITY_REPORT_MESSAGE,
     ieee1905_1::eMessageType::AP_METRICS_RESPONSE_MESSAGE,
     ieee1905_1::eMessageType::AP_MLD_CONFIGURATION_RESPONSE_MESSAGE,
@@ -276,9 +262,7 @@ bool Controller::start()
         }
     }
 
-    // GW & GW Switch nodes are need to be added in case of Controller only mode
-    // Normally node/database objects are added with SLAVE JOIN messages
-    // In case of Controller only mode, prplMesh agent will not start JOIN process.
+    // A standalone controller has no colocated agent to announce the gateway.
     if (database.config.management_mode == BPL_MGMT_MODE_MULTIAP_CONTROLLER) {
         LOG(INFO) << "Controller only Mode is selected. Add GW node to database";
 
@@ -508,7 +492,17 @@ bool Controller::send_cmdu_to_broker(
     const std::string &iface_name,
     beerocks::transport::messages::CmduTxMessage::InterfaceType iface_type)
 {
-    if (!allowed_controller_message(cmdu_tx, database.config.scoring_enabled)) {
+    using Message = ieee1905_1::eMessageType;
+    const auto type = cmdu_tx.getMessageType();
+    const auto peer = database.m_agents.get(dst_mac);
+    if (src_mac != database.get_local_bridge_mac() || !peer ||
+        (!peer->operational() && type != Message::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE &&
+         type != Message::BSS_CONFIGURATION_RESPONSE_MESSAGE &&
+         type != Message::AGENT_LIST_MESSAGE)) {
+        return false;
+    }
+    if (!allowed_controller_message(cmdu_tx, database.config.scoring_enabled,
+                                    database.m_scoring_mid, &peer->pending_radios)) {
         return false;
     }
 
@@ -548,13 +542,13 @@ void Controller::handle_disconnected(int fd)
 bool Controller::handle_cmdu(int fd, uint32_t iface_index, const sMacAddr &dst_mac,
                              const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    bool vendor_specific = false;
-
-    if (cmdu_rx.getMessageType() == ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE) {
-        vendor_specific = true;
-    }
-
-    if (vendor_specific) {
+    using Message = ieee1905_1::eMessageType;
+    const auto type = cmdu_rx.getMessageType();
+    if (type == Message::VENDOR_SPECIFIC_MESSAGE) {
+        // CLI and BML are local management sockets only.
+        if (fd == beerocks::net::FileDescriptor::invalid_descriptor) {
+            return false;
+        }
         auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
         if (!beerocks_header) {
             LOG(ERROR) << "Not a vendor specific message";
@@ -567,32 +561,32 @@ bool Controller::handle_cmdu(int fd, uint32_t iface_index, const sMacAddr &dst_m
         case beerocks_message::ACTION_BML: {
             son_management::handle_bml_message(fd, beerocks_header, cmdu_tx, database, m_task_pool);
         } break;
-        case beerocks_message::ACTION_CONTROL: {
-            handle_cmdu_control_message(src_mac, beerocks_header);
-        } break;
         default: {
             LOG(ERROR) << "Unknown message, action: " << int(beerocks_header->action());
         }
         }
     } else {
-        LOG(DEBUG) << "received 1905.1 cmdu message";
-        if (cmdu_rx.getMessageType() ==
-            ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE) {
-            auto time_since_m1 = std::chrono::duration_cast<std::chrono::seconds>(
-                std::chrono::system_clock::now() - cmdu_rx.received_time);
-            if (time_since_m1 >
-                std::chrono::seconds{beerocks::ieee1905_1_consts::AUTOCONFIG_M2_TIMEOUT_SECONDS}) {
-                LOG(INFO) << "Time since M1 was received (" << time_since_m1.count()
-                          << " seconds) is more than "
-                          << beerocks::ieee1905_1_consts::AUTOCONFIG_M2_TIMEOUT_SECONDS
-                          << " seconds, ignoring M1.";
-                database.update_last_contact_time(src_mac);
+        // Remote peers have completed 1905-layer authentication in the transport.
+        auto agent = database.m_agents.get(src_mac);
+        if (type == Message::AP_AUTOCONFIGURATION_SEARCH_MESSAGE) {
+            if (!handle_cmdu_1905_autoconfiguration_search(iface_index, src_mac, cmdu_rx)) {
                 return false;
             }
-        }
-        if (!handle_cmdu_1905_1_message(iface_index, src_mac, cmdu_rx) &&
-            cmdu_rx.getMessageType() == ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE) {
-            return false;
+        } else if (type == Message::BSS_CONFIGURATION_REQUEST_MESSAGE) {
+            if (!agent || !handle_bss_configuration_request(*agent, cmdu_rx)) {
+                return false;
+            }
+        } else if (type == Message::BSS_CONFIGURATION_RESULT_MESSAGE) {
+            if (!agent || !handle_bss_configuration_result(*agent, cmdu_rx)) {
+                return false;
+            }
+        } else {
+            if (!agent || !agent->operational() ||
+                type == Message::AP_AUTOCONFIGURATION_WSC_MESSAGE) {
+                return false;
+            }
+            // Optional data-model updates must not suppress the measurement consumer.
+            handle_cmdu_1905_1_message(iface_index, src_mac, cmdu_rx);
         }
         m_task_pool.handle_ieee1905_1_msg(src_mac, cmdu_rx);
 
@@ -622,9 +616,6 @@ bool Controller::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr &d
         return false;
     }
 
-    // TODO: Add optimization of PID filtering for cases like the following:
-    // If VS message was sent by Controllers local agent to the controller, it is looped back.
-
     // Handle CMDU as if it had been received from any other process.
     // The socket descriptor is not needed because this process never responds to the transport
     // process.
@@ -638,10 +629,6 @@ bool Controller::handle_cmdu_1905_1_message(uint32_t iface_index, const sMacAddr
     switch (cmdu_rx.getMessageType()) {
     case ieee1905_1::eMessageType::ACK_MESSAGE:
         return handle_cmdu_1905_ack_message(src_mac, cmdu_rx);
-    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_SEARCH_MESSAGE:
-        return handle_cmdu_1905_autoconfiguration_search(iface_index, src_mac, cmdu_rx);
-    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE:
-        return handle_cmdu_1905_autoconfiguration_WSC(src_mac, cmdu_rx);
     case ieee1905_1::eMessageType::AP_CAPABILITY_REPORT_MESSAGE:
         return handle_cmdu_1905_ap_capability_report(src_mac, cmdu_rx);
     case ieee1905_1::eMessageType::AP_METRICS_RESPONSE_MESSAGE:
@@ -731,7 +718,12 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
     }
 
     auto al_mac = tlvAlMacAddress->mac();
-    LOG(DEBUG) << "originator al_mac=" << al_mac;
+    auto profile = cmdu_rx.getClass<wfa_map::tlvProfile2MultiApProfile>();
+    if (al_mac != src_mac || al_mac == beerocks::net::network_utils::ZERO_MAC ||
+        (al_mac.oct[0] & 1) || !profile ||
+        profile->profile() != wfa_map::tlvProfile2MultiApProfile::MULTIAP_PROFILE_3) {
+        return false;
+    }
 
     LOG(DEBUG) << "searched_role=" << int(tlvSearchedRole->value());
     if (tlvSearchedRole->value() != ieee1905_1::tlvSearchedRole::REGISTRAR) {
@@ -767,6 +759,7 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
         LOG(ERROR) << "[Multiple Controllers Detected] Received "
                       "AP_AUTOCONFIGURATION_SEARCH_MESSAGE from another Controller: "
                    << al_mac;
+        return false;
     }
     if (!supported_agent_service) {
         LOG(WARNING) << "MULTI_AP_AGENT is not supported as service";
@@ -796,6 +789,9 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
     auto cmdu_header = cmdu_tx.create(
         cmdu_rx.getMessageId(), ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE);
 
+    if (!cmdu_header) {
+        return false;
+    }
     auto tlvSupportedRole = cmdu_tx.addClass<ieee1905_1::tlvSupportedRole>();
     if (!tlvSupportedRole) {
         LOG(ERROR) << "addClass ieee1905_1::tlvSupportedRole failed";
@@ -849,61 +845,30 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
     std::get<1>(supportedServiceTuple) =
         wfa_map::tlvSupportedService::eSupportedService::MULTI_AP_CONTROLLER;
 
-    // Add MultiAp Profile TLV only if the agent added it to the seach message.
-    // Although R2 is profile1 compatible, we found out that some certified agent
-    // fail to parse the response in case the TLV is present.
-    auto tlvProfile2MultiApProfileAgent = cmdu_rx.getClass<wfa_map::tlvProfile2MultiApProfile>();
-    if (tlvProfile2MultiApProfileAgent) {
-        auto tlvProfile2MultiApProfileController =
-            cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
-        if (!tlvProfile2MultiApProfileController) {
-            LOG(ERROR) << "addClass wfa_map::tlvProfile2MultiApProfile failed";
-            return false;
-        }
-
-        tlvProfile2MultiApProfileController->profile() = wfa_map::tlvProfile2MultiApProfile::
-            eMultiApProfile::MULTIAP_PROFILE_1; // Profile-1 of EasyMesh R4
-        auto profile2_ap_capability_tlv = cmdu_tx.addClass<wfa_map::tlvProfile2ApCapability>();
-        if (profile2_ap_capability_tlv) {
-            profile2_ap_capability_tlv->capabilities_bit_field().byte_counter_units =
-                wfa_map::tlvProfile2ApCapability::eByteCounterUnits::KIBIBYTES;
-        }
-
-        // Indicate support for KiB / MiB byte counters
-        auto tlvControllerCapability = cmdu_tx.addClass<wfa_map::tlvControllerCapability>();
-        if (!tlvControllerCapability) {
-            LOG(ERROR) << "addClass wfa_map::tlvControllerCapability failed";
-            return false;
-        }
-        tlvControllerCapability->flags().early_ap_capability = 1;
+    using Security = wfa_map::tlv1905LayerSecurityCapability;
+    auto security = cmdu_tx.addClass<Security>();
+    if (!security) {
+        return false;
     }
+    security->onboarding_protocol()  = Security::IEEE1905_PROVISIONING_PROTOCOL;
+    security->mic_algorithm()        = Security::HMAC_SHA256;
+    security->encryption_algorithm() = Security::AES_SIV;
 
-    auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
-    if (beerocks_header) {
-        if (beerocks_header->action_op() !=
-            beerocks_message::ACTION_CONTROL_SLAVE_HANDSHAKE_REQUEST) {
-            LOG(WARNING) << "Invalid action op";
-            return false;
-        }
-        // mark slave as prplMesh
-        LOG(DEBUG) << "prplMesh agent: received ACTION_CONTROL_SLAVE_HANDSHAKE_REQUEST from "
-                   << al_mac;
-        database.set_prplmesh(al_mac);
-        // response with handshake response to mark the controller as prplmesh
-        auto response = beerocks::message_com::add_vs_tlv<
-            beerocks_message::cACTION_CONTROL_SLAVE_HANDSHAKE_RESPONSE>(cmdu_tx);
-        if (!response) {
-            LOG(ERROR) << "Failed adding cACTION_CONTROL_SLAVE_HANDSHAKE_RESPONSE";
-            return false;
-        }
-        beerocks::message_com::get_beerocks_header(cmdu_tx)->actionhdr()->direction() =
-            beerocks::BEEROCKS_DIRECTION_AGENT;
-
-    } else {
-        LOG(DEBUG) << "Not prplMesh agent " << al_mac;
+    auto controller_profile = cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
+    if (!controller_profile) {
+        return false;
     }
+    controller_profile->profile() = wfa_map::tlvProfile2MultiApProfile::MULTIAP_PROFILE_3;
+    auto capability = cmdu_tx.addClass<wfa_map::tlvControllerCapability>();
+    if (!capability) {
+        return false;
+    }
+    capability->flags().kibmib_counter_supported = 1;
+    capability->flags().early_ap_capability = !cmdu_rx.getClass<wfa_map::tlvDppChirpValue>();
+
+    const auto local = database.get_local_bridge_mac();
     std::string ingress_iface;
-    if (iface_index != 0) {
+    if (al_mac != local && iface_index != 0) {
         ingress_iface = beerocks::net::network_utils::linux_get_iface_name(iface_index);
         if (ingress_iface.empty()) {
             LOG(WARNING) << "Unable to resolve AP-Autoconfiguration Search ingress iface_index="
@@ -915,39 +880,22 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
                << (ingress_iface.empty() ? " using transport-selected path"
                                          : " on ingress iface " + ingress_iface);
 
-    if (tlvProfile2MultiApProfileAgent) {
-        std::shared_ptr<Agent> agent;
-        // if al_mac is same as local bridge mac then add node it as GW else as IRE node
-        if (database.get_local_bridge_mac() == al_mac) {
-            agent = database.add_gateway(al_mac);
-        } else {
-            agent = database.add_agent(al_mac);
-        }
-        if (!agent) {
-            LOG(ERROR) << "Failed adding agent: " << al_mac;
-            return false;
-        }
-
-        LOG(DEBUG) << "Agent reports profile as: " << tlvProfile2MultiApProfileAgent->profile();
-
-        // If profile has Reserved value, profile should be used as same as receiver according to spec
-        if (tlvProfile2MultiApProfileAgent->profile() >
-                wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_3 ||
-            tlvProfile2MultiApProfileAgent->profile() ==
-                wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::PRPLMESH_PROFILE_UNKNOWN) {
-
-            agent->profile = wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1;
-            LOG(INFO) << "Agent profile has Reserved Value, update profile: " << agent->profile;
-        } else {
-            agent->profile = tlvProfile2MultiApProfileAgent->profile();
-        }
-
-        if (!database.dm_set_device_multi_ap_profile(*agent)) {
-            LOG(ERROR) << "Failed to set Multi-AP profile in DM for Agent " << agent->al_mac;
-            return false;
-        }
+    auto agent = al_mac == local ? database.add_gateway(al_mac) : database.add_agent(al_mac, local);
+    if (!agent) {
+        return false;
     }
-
+    agent->onboarding        = Agent::Onboarding::DISCOVERED;
+    agent->inventory_pending = false;
+    agent->pending_radios.clear();
+    agent->profile                = profile->profile();
+    agent->dpp_onboarding_support = true;
+    if (al_mac != local) {
+        agent->backhaul.backhaul_iface_type = beerocks::IFACE_TYPE_ETHERNET;
+        agent->backhaul.backhaul_interface  = al_mac;
+    }
+    if (!database.dm_set_device_multi_ap_profile(*agent)) {
+        return false;
+    }
     const auto iface_type = ingress_iface.empty()
                                 ? beerocks::transport::messages::CmduTxMessage::IF_TYPE_NONE
                                 : beerocks::transport::messages::CmduTxMessage::IF_TYPE_NET;
@@ -955,110 +903,121 @@ bool Controller::handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index,
                                iface_type);
 }
 
-// M1 identifies the radio and its capabilities. The r9 acknowledgement carries
-// monitor settings only. An empty WSC M2 would ask the agent to tear down its BSSes.
-bool Controller::handle_cmdu_1905_autoconfiguration_WSC(const sMacAddr &src_mac,
-                                                        ieee1905_1::CmduMessageRx &cmdu_rx)
+bool Controller::handle_bss_configuration_request(Agent &agent, ieee1905_1::CmduMessageRx &rx)
 {
-    const auto mid = cmdu_rx.getMessageId();
-
-    LOG(DEBUG) << "Received AP_AUTOCONFIGURATION_WSC_MESSAGE mid[" << std::hex << mid << "]";
-    auto tlvWsc = cmdu_rx.getClass<ieee1905_1::tlvWsc>();
-    if (!tlvWsc) {
-        LOG(ERROR) << "getClass<ieee1905_1::tlvWsc> failed";
+    using namespace wfa_map;
+    auto profile = rx.getClass<tlvProfile2MultiApProfile>();
+    auto service = rx.getClass<tlvSupportedService>();
+    auto request = rx.getClass<tlvBssConfigurationRequest>();
+    auto capability = rx.getClass<tlvProfile2ApCapability>();
+    if (agent.onboarding == Agent::Onboarding::UNKNOWN || !profile ||
+        profile->profile() != agent.profile || !service || !request ||
+        !request->dpp_configuration_request_object_length() ||
+        rx.getClassList<tlvBssConfigurationRequest>().size() != 1 ||
+        !rx.getClass<tlvApCapability>() || !rx.getClass<tlvAkmSuiteCapabilities>() ||
+        !capability) {
         return false;
     }
-    auto m1 = WSC::m1::parse(*tlvWsc);
-    if (!m1) {
-        LOG(INFO) << "Not a valid M1 - Ignoring WSC CMDU";
-        return false;
+    bool supports_agent = false;
+    for (size_t i = 0; i < service->supported_service_list_length(); ++i) {
+        auto entry = service->supported_service_list(i);
+        if (!std::get<0>(entry)) {
+            return false;
+        }
+        supports_agent |= std::get<1>(entry) == tlvSupportedService::MULTI_AP_AGENT;
     }
-
-    auto radio_basic_caps = cmdu_rx.getClass<wfa_map::tlvApRadioBasicCapabilities>();
-    if (!radio_basic_caps) {
-        LOG(ERROR) << "getClass<wfa_map::tlvApRadioBasicCapabilities> failed";
-        return false;
-    }
-    auto al_mac = m1->mac_addr();
-    auto ruid   = radio_basic_caps->radio_uid();
-    LOG(INFO) << "AP_AUTOCONFIGURATION_WSC M1 al_mac=" << al_mac << " ruid=" << ruid;
-    LOG(DEBUG) << "   device " << m1->manufacturer() << " " << m1->model_name() << " "
-               << m1->device_name() << " " << m1->serial_number();
-
-    auto header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
-    if (src_mac != al_mac || !header ||
-        header->action_op() != beerocks_message::ACTION_CONTROL_SLAVE_JOINED_NOTIFICATION) {
-        return false;
-    }
-    auto notification =
-        header->addClass<beerocks_message::cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION>();
-    if (!notification || notification->openwrt_managed() != 1 ||
-        notification->getBuffRemainingBytes() != 0 || notification->hostap().iface_mac != ruid) {
-        LOG(WARNING) << "Expected an OpenWrt-managed radio join from " << src_mac;
+    if (!supports_agent) {
         return false;
     }
 
-    // If the agent already exists, return the old one
-    auto agent   = database.m_agents.add(al_mac);
-    agent->state = beerocks::STATE_DISCONNECTED;
-
-    // Reset the prplMesh classification for this onboarding attempt.
-    database.reset_prplmesh_classification(al_mac);
-
-    database.set_agent_manufacturer(*agent, m1->manufacturer());
-
-    // Profile-2 Multi AP profile is added for higher than Profile-1 agents.
-    if (agent->profile > wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1 &&
-        !handle_tlv_profile2_ap_capability(agent, cmdu_rx)) {
-        LOG(ERROR) << "Profile2 AP Capability is not supplied for Agent " << al_mac
-                   << " with profile enum " << agent->profile;
+    // RUIDs are network-wide identifiers. Another AL entity cannot claim a live radio.
+    std::unordered_set<sMacAddr> radios, advanced;
+    for (auto &radio : rx.getClassList<tlvApRadioBasicCapabilities>()) {
+        const auto &ruid = radio->radio_uid();
+        if (ruid == beerocks::net::network_utils::ZERO_MAC || (ruid.oct[0] & 1) ||
+            !radios.insert(ruid).second) {
+            return false;
+        }
+        for (const auto &other : database.m_agents) {
+            if (other.first != agent.al_mac && (other.second->radios.get(ruid) ||
+                                                other.second->pending_radios.count(ruid))) {
+                return false;
+            }
+        }
     }
-
-    if (agent->profile > wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1 &&
-        !handle_tlv_profile2_ap_radio_advanced_capabilities(*agent, cmdu_rx)) {
-        LOG(ERROR) << "Profile2 AP Radio Advanced Capabilities is not supplied for Agent " << al_mac
-                   << " with profile enum " << agent->profile;
+    for (auto &radio : rx.getClassList<tlvProfile2ApRadioAdvancedCapabilities>()) {
+        if (!advanced.insert(radio->radio_uid()).second) {
+            return false;
+        }
     }
-
-    if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE)) {
-        LOG(ERROR) << "Create AP_AUTOCONFIGURATION_WSC_MESSAGE response";
-        return false;
-    }
-    auto tlvRuid = cmdu_tx.addClass<wfa_map::tlvApRadioIdentifier>();
-    if (!tlvRuid) {
-        LOG(ERROR) << "error creating tlvApRadioIdentifier TLV";
+    if (radios.empty() || radios != advanced ||
+        !cmdu_tx.create(rx.getMessageId(), ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE)) {
         return false;
     }
 
-    tlvRuid->radio_uid() = ruid;
-
-    // Update BSSes in the Agent
-    if (agent->radios.find(ruid) == agent->radios.end()) {
-        database.add_radio(ruid, al_mac);
-    }
-    auto radio = agent->radios.get(ruid);
-    if (!radio) {
-        LOG(ERROR) << "No radio found for ruid=" << ruid << " on " << al_mac;
+    // EasyMesh 6.1 section 5.3.8. No settings from the DPP object are consumed.
+    // The egress appends exactly one no-configuration object per requested radio.
+    agent.byte_counter_units = static_cast<tlvProfile2ApCapability::eByteCounterUnits>(
+        capability->capabilities_bit_field().byte_counter_units);
+    agent.onboarding = Agent::Onboarding::WAIT_RESULT;
+    agent.pending_radios = std::move(radios);
+    if (!send_cmdu_to_broker(cmdu_tx, agent.al_mac, database.get_local_bridge_mac())) {
+        agent.onboarding = Agent::Onboarding::DISCOVERED;
+        agent.pending_radios.clear();
         return false;
     }
-    if (m1->rf_bands() & WSC::WSC_RF_BAND_2GHZ) {
-        radio->band = beerocks::FREQ_24G;
-    } else if (m1->rf_bands() & WSC::WSC_RF_BAND_5GHZ) {
-        radio->band = beerocks::FREQ_5G;
-    } else if (m1->rf_bands() & WSC::WSC_RF_BAND_6GHZ) {
-        radio->band = beerocks::FREQ_6G;
-    }
-
-    if (!handle_intel_slave_join(src_mac, radio_basic_caps, notification, cmdu_tx, agent)) {
-        return false;
-    }
-
-    agent->device_info.manufacturer       = m1->manufacturer();
-    agent->device_info.manufacturer_model = m1->model_name();
-    agent->device_info.serial_number      = m1->serial_number();
-    database.dm_set_profile1_device_info(*agent);
-
     return true;
+}
+
+bool Controller::handle_bss_configuration_result(Agent &agent, ieee1905_1::CmduMessageRx &rx)
+{
+    if (agent.onboarding != Agent::Onboarding::WAIT_RESULT ||
+        !matches_requested_radios(rx, agent.pending_radios)) {
+        return false;
+    }
+
+    // Clear stale fronthaul eligibility until a fresh Topology Response confirms it.
+    agent.radios.keep_new_prepare();
+    for (const auto &ruid : agent.pending_radios) {
+        if (!database.add_radio(ruid, agent.al_mac)) {
+            return false;
+        }
+        auto radio = agent.radios.get(ruid);
+        radio->state = beerocks::STATE_CONNECTED;
+        for (const auto &entry : radio->bsses) {
+            entry.second->fronthaul = false;
+        }
+    }
+    for (const auto &removed : agent.radios.keep_new_remove_old()) {
+        database.dm_remove_radio(*removed);
+        son_actions::handle_dead_radio(removed->radio_uid, true, database, m_task_pool);
+    }
+
+    std::vector<sMacAddr> members{agent.al_mac};
+    for (const auto &other : database.get_all_connected_agents()) {
+        if (other->operational() && other->al_mac != agent.al_mac) {
+            members.push_back(other->al_mac);
+        }
+    }
+    if (!send_agent_list(agent.al_mac, members)) {
+        return false;
+    }
+    agent.onboarding = Agent::Onboarding::OPERATIONAL;
+    agent.pending_radios.clear();
+    agent.state = beerocks::STATE_CONNECTED;
+    agent.last_state_change = std::chrono::steady_clock::now();
+    for (const auto &member : members) {
+        if (member != agent.al_mac && !send_agent_list(member, members)) {
+            LOG(WARNING) << "Failed sending updated Agent List to " << member;
+        }
+    }
+    return true;
+}
+
+bool Controller::send_agent_list(const sMacAddr &dst_mac, const std::vector<sMacAddr> &members)
+{
+    return build_agent_list(cmdu_tx, members) &&
+           send_cmdu_to_broker(cmdu_tx, dst_mac, database.get_local_bridge_mac());
 }
 
 bool Controller::handle_cmdu_1905_ack_message(const sMacAddr &src_mac,
@@ -1311,36 +1270,7 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
     }
     LOG(DEBUG) << "Done with Channel Scan Results TLVs";
 
-    /**
-     * To support scan reports that may exceed the maximum size supported by the transport layer
-     * (currently not addressed in the EasyMesh specifications), for prplmesh agent, we might
-     * de-fragment the report across several report messages.
-     * For non-prplmesh agents, receiving the report message means the scan is complete.
-     * For prplmesh agents need to check the report_done flag inside tlvChannelScanReportDone
-     */
-    bool report_done = true;
-    if (database.is_prplmesh(src_mac)) {
-        /**
-         * For prplmesh agents, we wish to support de-fragmentation of channel scan results across
-         * multiple report CMDUs when the size of the results exceeds the max TX buffer size.
-         * This means that only the last report message should clear the report records
-         * NOTE: Clearing the report record will not erase the existing scan results, but the next
-         * incoming report will.
-         */
-        auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
-        if (!beerocks_header) {
-            LOG(ERROR) << "expecting wfa_map::tlvChannelScanReportDone";
-            return false;
-        }
-        auto vs_tlv = beerocks_header->addClass<beerocks_message::tlvVsChannelScanReportDone>();
-        if (!vs_tlv) {
-            LOG(ERROR) << "addClass wfa_map::tlvChannelScanReportDone failed";
-            return false;
-        }
-        report_done = vs_tlv->report_done();
-    }
-
-    if (report_done) {
+    {
         LOG(DEBUG) << "Sending RECEIVED_CHANNEL_SCAN_REPORT event to DCS R2 task.";
         dynamic_channel_selection_r2_task::sScanReportEvent new_event = {};
         new_event.ISO_8601_timestamp                                  = ISO_8601_timestamp;
@@ -1866,6 +1796,11 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
          cmdu_rx.getClassList<wfa_map::tlvOperatingChannelReport>()) {
         auto &ruid    = operating_channel_report_tlv->radio_uid();
         auto tx_power = operating_channel_report_tlv->current_transmit_power();
+        auto agent = database.m_agents.get(src_mac);
+        auto radio = agent ? agent->radios.get(ruid) : nullptr;
+        if (!radio) {
+            return false;
+        }
 
         /*
             Here need to remove the CurrentOperatingClass data from the Controller Data Model which
@@ -1894,6 +1829,13 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
             auto operating_class         = operating_class_struct.operating_class;
             auto channel                 = operating_class_struct.channel_number;
 
+            const auto band = wireless_utils::which_freq_op_cls(operating_class);
+            if (band == beerocks::FREQ_UNKNOWN ||
+                (final_op_class && radio->band != band)) {
+                return false;
+            }
+            radio->band = band;
+
             if (operating_class > final_op_class) {
                 final_op_class = operating_class;
                 final_chan_num = channel;
@@ -1915,13 +1857,17 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
                     beacon_channel, wireless_utils::which_freq_op_cls(final_op_class), tmp_bw,
                     false);
 
-                // In case of a non Intel Slave the radio wifi channel is not added at
-                // AP-Autoconfiguration reception.
                 std::ostringstream debug_string;
                 debug_string << "operating_channel_report mid[" << std::hex << mid << "]";
                 if (!database.set_radio_wifi_channel(ruid, final_wifi_channel,
                                                      debug_string.str())) {
                     LOG(ERROR) << "Set node wifi channel failed, mac=" << ruid;
+                    return false;
+                }
+                for (const auto &bss : radio->bsses) {
+                    for (const auto &sta : bss.second->connected_stations) {
+                        database.set_sta_wifi_channel(sta.first, final_wifi_channel);
+                    }
                 }
             } else {
                 LOG(WARNING) << "Unable to find primary channel for operating class "
@@ -2193,391 +2139,6 @@ bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
     return son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database);
 }
 
-bool Controller::handle_intel_slave_join(
-    const sMacAddr &src_mac, std::shared_ptr<wfa_map::tlvApRadioBasicCapabilities> radio_caps,
-    const std::shared_ptr<beerocks_message::cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION> &notification,
-    ieee1905_1::CmduMessageTx &cmdu_tx,
-    const std::shared_ptr<Agent> &agent)
-{
-    auto join_response =
-        beerocks::message_com::add_vs_tlv<beerocks_message::cACTION_CONTROL_SLAVE_JOINED_RESPONSE>(
-            cmdu_tx);
-    if (!join_response) {
-        LOG(ERROR) << "Failed adding intel vendor specific TLV";
-        return false;
-    }
-    join_response->openwrt_managed() = 1;
-    join_response->err_code()        = beerocks::JOIN_RESP_NO_ERROR;
-
-    // Mark the agent as prplMesh.
-    // This is redundant for the normal initialization flow, but is needed for the renew flow.
-    LOG(DEBUG) << "prplMesh agent: received cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION from "
-               << agent->al_mac;
-    database.set_prplmesh(agent->al_mac);
-
-    std::string slave_version =
-        std::string(notification->slave_version(beerocks::message::VERSION_LENGTH));
-    sMacAddr radio_mac        = notification->hostap().iface_mac;
-    sMacAddr parent_bssid_mac = notification->backhaul_params().backhaul_bssid;
-    std::string backhaul_mac  = tlvf::mac_to_string(notification->backhaul_params().backhaul_mac);
-    std::string backhaul_ipv4 =
-        beerocks::net::network_utils::ipv4_to_string(notification->backhaul_params().backhaul_ipv4);
-    beerocks::eIfaceType backhaul_iface_type =
-        (beerocks::eIfaceType)notification->backhaul_params().backhaul_iface_type;
-    bool is_gw_slave           = (backhaul_iface_type == beerocks::IFACE_TYPE_GW_BRIDGE);
-    beerocks::eType ire_type   = is_gw_slave ? beerocks::TYPE_GW : beerocks::TYPE_IRE;
-    sMacAddr bridge_mac        = agent->al_mac;
-    std::string bridge_mac_str = tlvf::mac_to_string(bridge_mac);
-    std::string bridge_ipv4 =
-        beerocks::net::network_utils::ipv4_to_string(notification->backhaul_params().bridge_ipv4);
-    bool backhaul_manager = (bool)notification->backhaul_params().is_backhaul_manager;
-    bool acs_enabled      = (notification->wlan_settings().channel == 0);
-
-    std::string gw_name;
-    if (is_gw_slave) {
-        gw_name =
-            "GW" +
-            std::string(notification->platform_settings().local_master ? "_MASTER" : "_SLAVE_ONLY");
-    }
-    std::string slave_name =
-        is_gw_slave
-            ? gw_name
-            : ("Prpl_" +
-               (notification->platform_settings().local_master ? "MASTER_" : std::string()) +
-               bridge_mac_str.substr(bridge_mac_str.size() - 5, bridge_mac_str.size() - 1));
-
-    LOG(INFO) << "IRE Slave joined" << std::endl
-              << "    slave_version=" << slave_version << std::endl
-              << "    slave_name=" << slave_name << std::endl
-              << "    parent_bssid_mac=" << parent_bssid_mac << std::endl
-              << "    backhaul_mac=" << backhaul_mac << std::endl
-              << "    backhaul_ipv4=" << backhaul_ipv4 << std::endl
-              << "    bridge_mac=" << bridge_mac << std::endl
-              << "    bridge_ipv4=" << bridge_ipv4 << std::endl
-              << "    backhaul_manager=" << int(backhaul_manager) << std::endl
-              << "    backhaul_type=" << beerocks::utils::get_iface_type_string(backhaul_iface_type)
-              << std::endl
-              << "    low_pass_filter_on = " << int(notification->low_pass_filter_on()) << std::endl
-              << "    radio_mac = " << radio_mac << std::endl
-              << "    channel = " << int(notification->wlan_settings().channel) << std::endl
-              << "    is_gw_slave = " << int(is_gw_slave) << std::endl;
-
-    if (!is_gw_slave) {
-
-        // if not local GW but local master - then the parent bssid is remote AP (aka "far AP")
-        // and is not yet in map
-        if (!notification->platform_settings().local_master) {
-            // rejecting join if gw haven't joined yet
-            if ((parent_bssid_mac != beerocks::net::network_utils::ZERO_MAC) &&
-                (!database.get_bss(parent_bssid_mac) ||
-                 (!database.get_bss(parent_bssid_mac)->enabled))) {
-                LOG(DEBUG) << "sending back join reject!";
-                LOG(DEBUG) << "reject_debug: parent_bssid_has_node="
-                           << (int)(database.get_bss(parent_bssid_mac) != nullptr);
-
-                join_response->err_code() = beerocks::JOIN_RESP_REJECT;
-                if (!son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database)) {
-                    LOG(ERROR) << "Failed sending join reject response to agent " << src_mac;
-                }
-                return false;
-            }
-        }
-
-        // sending to BML listeners, client disconnect notification on ire backhaul before changing it type from TYPE_CLIENT to bSTA
-        std::shared_ptr<Station> bh_sta = database.get_station(tlvf::mac_from_string(backhaul_mac));
-        if (bh_sta && !bh_sta->is_bSta() && bh_sta->state == beerocks::STATE_CONNECTED) {
-            LOG(DEBUG) << "BML, sending IRE connect CONNECTION_CHANGE for mac " << backhaul_mac
-                       << ", FORCING DISCONNECT NOTIFICATION!";
-            bml_task::connection_change_event new_event;
-            new_event.mac                     = backhaul_mac;
-            new_event.force_client_disconnect = true;
-            m_task_pool.push_event(database.get_bml_task_id(), bml_task::CONNECTION_CHANGE,
-                                   &new_event);
-        }
-
-        //TODO might need to handle bssids of VAP nodes as well in this case
-        if (parent_bssid_mac != beerocks::net::network_utils::ZERO_MAC) {
-            //add a placeholder
-            LOG(DEBUG) << "add a placeholder backhaul_mac = " << backhaul_mac
-                       << ", parent_bssid_mac = " << parent_bssid_mac
-                       << ", bridge_mac = " << bridge_mac;
-            database.add_backhaul_station(tlvf::mac_from_string(backhaul_mac), parent_bssid_mac,
-                                          bridge_mac);
-        } else if (database.get_sta_state(backhaul_mac) != beerocks::STATE_CONNECTED) {
-            /* if the backhaul node doesn't exist, or is not already marked as connected,
-            * we assume it is connected to the GW's LAN switch
-            */
-            LOG(DEBUG) << "connected to the GW's LAN switch ";
-            auto gw = database.get_gw();
-            if (!gw) {
-                LOG(ERROR) << "can't get GW node!";
-                return false;
-            }
-
-            if (gw->eth_switches.empty()) {
-                LOG(ERROR) << "GW has no LAN SWITCH node!";
-                return false;
-            }
-
-            LOG(DEBUG) << "add a placeholder backhaul_mac = " << backhaul_mac
-                       << " gw_lan_switch = " << gw->eth_switches.begin()->first
-                       << " STATE_CONNECTED";
-            database.add_backhaul_station(tlvf::mac_from_string(backhaul_mac),
-                                          gw->eth_switches.begin()->first);
-            database.set_sta_state(backhaul_mac, beerocks::STATE_CONNECTED);
-        }
-    } else {
-        backhaul_mac.clear();
-    }
-
-    //if the IRE connects via a different backhaul, mark previous backhaul as disconnected
-    std::string previous_backhaul = tlvf::mac_to_string(database.get_agent_parent(bridge_mac));
-    std::shared_ptr<Station> previous_bh_sta =
-        database.get_station(tlvf::mac_from_string(previous_backhaul));
-    if (!previous_backhaul.empty() && previous_backhaul != backhaul_mac && previous_bh_sta &&
-        previous_bh_sta->is_bSta()) {
-        LOG(DEBUG) << "marking previous backhaul " << previous_backhaul << " for IRE " << bridge_mac
-                   << " as disconnected";
-        database.set_sta_state(previous_backhaul, beerocks::STATE_DISCONNECTED);
-    }
-
-    // bridge_mac sta may have been created from DHCP/ARP event, if so delete it
-    // this may only occur once
-    if (database.has_station(bridge_mac)) {
-        database.remove_sta(bridge_mac);
-    }
-    // add new GW/IRE bridge_mac
-    LOG(DEBUG) << "adding node " << bridge_mac << " under " << backhaul_mac << ", and mark as type "
-               << ire_type;
-    if (is_gw_slave) {
-        database.add_gateway(bridge_mac);
-        agent->is_gateway = true;
-    } else {
-        database.add_agent(bridge_mac, tlvf::mac_from_string(backhaul_mac));
-    }
-
-    database.set_agent_state(bridge_mac_str, beerocks::STATE_CONNECTED);
-
-    /*
-    * Set IRE backhaul manager slave
-    * keep in mind that the socket's peer mac will be the hostap mac
-    */
-    if (backhaul_manager) {
-        /*
-        * handle the IRE node itself, representing the backhaul
-        */
-        database.set_sta_backhaul_iface_type(tlvf::mac_from_string(backhaul_mac),
-                                             backhaul_iface_type);
-
-        database.set_sta_ipv4(backhaul_mac, bridge_ipv4);
-        database.set_agent_ipv4(bridge_mac_str, bridge_ipv4);
-
-        std::shared_ptr<Station> bh_sta = database.get_station(tlvf::mac_from_string(backhaul_mac));
-        if (bh_sta) {
-            bh_sta->set_bSta(true);
-        }
-
-        database.set_sta_name(backhaul_mac, slave_name + "_BH");
-        database.set_agent_name(bridge_mac_str, slave_name);
-
-        //TODO slave should include eth switch mac in the message
-        //until then, generate eth address from bridge address
-        auto eth_sw_mac_binary =
-            beerocks::net::network_utils::get_eth_sw_mac_from_bridge_mac(bridge_mac);
-
-        std::string eth_switch_mac = tlvf::mac_to_string(eth_sw_mac_binary);
-        database.add_eth_switch(tlvf::mac_from_string(eth_switch_mac), bridge_mac);
-        database.set_eth_switch_state(eth_switch_mac, beerocks::STATE_CONNECTED);
-        database.set_eth_switch_name(eth_sw_mac_binary, slave_name + "_ETH");
-
-        //run locating task on ire
-        if (!database.is_sta_wireless(backhaul_mac)) {
-            LOG(DEBUG) << "run_client_locating_task client_mac = " << bridge_mac;
-            auto new_task = std::make_shared<client_locating_task>(database, cmdu_tx, m_task_pool,
-                                                                   bridge_mac_str, true, 2000);
-            m_task_pool.add_task(new_task);
-        }
-
-        //Run the client locating tasks for the previously located wired IRE. If cascaded IREs are connected with wire
-        //the slave_join notification for the 2nd level IRE can come before 1st level IRE, causing the 2nd
-        //level IRE to be placed at the same level as the 1st IRE in the DB
-        auto agents = database.get_all_connected_agents();
-        for (const auto &a : agents) {
-            if (a->al_mac == bridge_mac || a->is_gateway) {
-                LOG(INFO) << "client_locating_task is not run again for this ire: " << a->al_mac;
-                continue;
-            }
-            std::shared_ptr<Station> agent_bh_sta = database.get_station(a->parent_mac);
-            if (agent_bh_sta && !agent_bh_sta->get_bss()) {
-                LOG(DEBUG) << "run_client_locating_task client_mac = " << a->al_mac;
-                auto new_task = std::make_shared<client_locating_task>(
-                    database, cmdu_tx, m_task_pool, tlvf::mac_to_string(a->al_mac), true, 2000);
-                m_task_pool.add_task(new_task);
-            }
-        }
-    }
-
-    // Check Slave BeeRocks version //
-    auto slave_version_s = beerocks::version::version_from_string(slave_version);
-    auto master_version_s =
-        beerocks::version::version_from_string(beerocks::version::get_module_version());
-
-    beerocks::string_utils::copy_string(join_response->master_version(),
-                                        beerocks::version::get_module_version(),
-                                        beerocks::message::VERSION_LENGTH);
-
-    // check if mismatch
-    if (slave_version_s.major != master_version_s.major ||
-        slave_version_s.minor != master_version_s.minor) {
-        LOG(WARNING) << "IRE Slave joined, Mismatch version! slave_version="
-                     << std::string(slave_version)
-                     << " master_version=" << beerocks::version::get_module_version();
-        LOG(WARNING) << " bridge_mac=" << bridge_mac << " bridge_ipv4=" << bridge_ipv4;
-    }
-
-    beerocks::eIfaceType hostap_iface_type =
-        (beerocks::eIfaceType)notification->hostap().iface_type;
-
-    LOG(INFO) << std::endl
-              << "    hostap_iface_name=" << notification->hostap().iface_name << std::endl
-              << "    hostap_iface_type="
-              << beerocks::utils::get_iface_type_string(hostap_iface_type) << std::endl
-              << "    ant_num=" << int(notification->hostap().ant_num)
-              << " ant_gain=" << int(notification->hostap().ant_gain)
-              << " channel=" << int(notification->cs_params().channel)
-              << " conducted=" << int(notification->hostap().tx_power) << std::endl
-              << "    radio_mac=" << radio_mac << std::endl;
-
-    /*
-    * handle the HOSTAP node
-    */
-    if (database.get_radio_by_uid(radio_mac)) {
-        auto hostap_iface_name = database.get_radio_iface_name(radio_mac);
-        if (!hostap_iface_name.empty() &&
-            hostap_iface_name.compare(notification->hostap().iface_name)) {
-            LOG(ERROR) << "Mac duplication detected between "
-                       << database.get_radio_iface_name(radio_mac) << " and "
-                       << notification->hostap().iface_name;
-            return false;
-        }
-    } else {
-        database.add_radio(radio_mac, bridge_mac);
-    }
-
-    //reset/init radio stats when adding slave's radio node
-    database.clear_radio_stats_info(bridge_mac, radio_mac);
-
-    auto radio = database.get_radio(bridge_mac, radio_mac);
-    if (!radio) {
-        LOG(ERROR) << "Radio not found";
-        return false;
-    }
-
-    radio->openwrt_managed = false;
-    for (const auto &entry : radio->bsses) {
-        entry.second->sae_mode = 0;
-    }
-    radio->is_acs_enabled = acs_enabled;
-    // Make sure AP is marked as not active. It will be set as active after setting all the
-    // radio parameters on the database.
-    son_actions::set_radio_active(database, m_task_pool, tlvf::mac_to_string(radio_mac), false);
-    if (backhaul_manager) {
-        agent->backhaul.wireless_backhaul_radio = radio;
-    }
-
-    database.set_radio_state(tlvf::mac_to_string(radio_mac), beerocks::STATE_CONNECTED);
-    database.set_radio_iface_name(radio_mac, notification->hostap().iface_name);
-    database.set_radio_iface_type(bridge_mac, radio_mac, hostap_iface_type);
-
-    database.set_radio_ant_num(radio_mac, (beerocks::eWiFiAntNum)notification->hostap().ant_num);
-    database.set_radio_ant_gain(radio_mac, notification->hostap().ant_gain);
-    database.set_radio_tx_power(radio_mac, notification->hostap().tx_power);
-
-    if (database.get_radio_5ghz_support(radio_mac)) {
-        if (notification->low_pass_filter_on()) {
-            database.set_radio_band_capability(radio_mac, beerocks::LOW_SUBBAND_ONLY);
-        } else {
-            database.set_radio_band_capability(radio_mac, beerocks::BOTH_SUBBAND);
-        }
-    } else {
-        database.set_radio_band_capability(radio_mac, beerocks::SUBBAND_CAPABILITY_UNKNOWN);
-    }
-
-    // Parse incase of Early AP Capabilties not arrived
-    if (radio->supported_channels.size() == 0) {
-        autoconfig_wsc_parse_radio_caps(radio_mac, radio_caps);
-    }
-
-    // send JOINED_RESPONSE with son config
-    {
-
-        beerocks::string_utils::copy_string(
-            join_response->master_version(beerocks::message::VERSION_LENGTH),
-            beerocks::version::get_module_version(), beerocks::message::VERSION_LENGTH);
-        join_response->config().monitor_total_ch_load_notification_hi_th_percent =
-            database.config.monitor_total_ch_load_notification_hi_th_percent;
-        join_response->config().monitor_total_ch_load_notification_lo_th_percent =
-            database.config.monitor_total_ch_load_notification_lo_th_percent;
-        join_response->config().monitor_total_ch_load_notification_delta_th_percent =
-            database.config.monitor_total_ch_load_notification_delta_th_percent;
-        join_response->config().monitor_min_active_clients =
-            database.config.monitor_min_active_clients;
-        join_response->config().monitor_active_client_th = database.config.monitor_active_client_th;
-        join_response->config().monitor_client_load_notification_delta_th_percent =
-            database.config.monitor_client_load_notification_delta_th_percent;
-        join_response->config().monitor_rx_rssi_notification_threshold_dbm =
-            database.config.monitor_rx_rssi_notification_threshold_dbm;
-        join_response->config().monitor_rx_rssi_notification_delta_db =
-            database.config.monitor_rx_rssi_notification_delta_db;
-        join_response->config().monitor_ap_idle_threshold_B =
-            database.config.monitor_ap_idle_threshold_B;
-        join_response->config().monitor_ap_active_threshold_B =
-            database.config.monitor_ap_active_threshold_B;
-        join_response->config().monitor_ap_idle_stable_time_sec =
-            database.config.monitor_ap_idle_stable_time_sec;
-        join_response->config().monitor_disable_initiative_arp =
-            database.config.monitor_disable_initiative_arp;
-        join_response->config().ire_rssi_report_rate_sec = database.config.ire_rssi_report_rate_sec;
-
-        LOG(DEBUG) << "send SLAVE_JOINED_RESPONSE";
-        if (!son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database)) {
-            return false;
-        }
-        radio->openwrt_managed = true;
-    }
-
-    // calling this function to update arp monitor with new ip addr (bridge ip), which is diffrent from the ip received from, dhcp on the backhaul
-    if (backhaul_manager && (!is_gw_slave) && database.is_sta_wireless(backhaul_mac)) {
-        son_actions::handle_completed_connection(database, cmdu_tx, m_task_pool, backhaul_mac);
-    }
-
-    // update bml listeners
-    bml_task::connection_change_event bml_new_event;
-    bml_new_event.mac = bridge_mac_str;
-    m_task_pool.push_event(database.get_bml_task_id(), bml_task::CONNECTION_CHANGE, &bml_new_event);
-    LOG(DEBUG) << "BML, sending IRE connect CONNECTION_CHANGE for mac " << bml_new_event.mac;
-
-    observe_channel(database, radio_mac, notification->cs_params());
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-    // sending event to pre_association_steering_task
-    LOG(DEBUG) << "pre_association_steering_task,sending STEERING_SLAVE_JOIN for mac " << radio_mac;
-    pre_association_steering_task::sSteeringSlaveJoinEvent new_event{};
-    new_event.radio_mac = tlvf::mac_to_string(radio_mac);
-    m_task_pool.push_event(database.get_pre_association_steering_task_id(),
-                           pre_association_steering_task::eEvents::STEERING_SLAVE_JOIN, &new_event);
-#endif
-    // In the case where wireless-BH is lost and agents reconnect to the controller
-    // it is required to re-activate the AP in the nodes-map since it is set as not-active
-    // when the topology-response not containing it is received by the controller.
-    // When it joins the controller we need to activate it if not activated.
-    database.set_radio_active(radio_mac, true);
-
-    // Update all radios last seen timestamp
-    database.update_radio_last_seen(radio_mac);
-
-    return true;
-}
-
 /**
  * @brief Parse the radio basic capabilities TLV and store the operating class
  * in the database as supported channels.
@@ -2587,7 +2148,7 @@ bool Controller::handle_intel_slave_join(
  * @return true on success
  * @return false on failure
  */
-bool Controller::autoconfig_wsc_parse_radio_caps(
+bool Controller::parse_radio_caps(
     const sMacAddr &radio_mac, std::shared_ptr<wfa_map::tlvApRadioBasicCapabilities> radio_caps)
 {
     // read all operating class list
@@ -2640,1117 +2201,6 @@ bool Controller::autoconfig_wsc_parse_radio_caps(
                << ss.str() << std::endl
                << "Supported Channels:" << std::endl
                << database.get_hostap_supported_channels_string(radio_mac);
-
-    return true;
-}
-
-bool Controller::handle_cmdu_control_message(
-    const sMacAddr &src_mac, std::shared_ptr<beerocks::beerocks_header> beerocks_header)
-{
-    sMacAddr radio_mac        = beerocks_header->actionhdr()->radio_mac();
-    std::string radio_mac_str = tlvf::mac_to_string(radio_mac);
-
-    // Sanity tests
-    if (radio_mac == beerocks::net::network_utils::ZERO_MAC) {
-        if (beerocks_header->action_op() !=
-            beerocks_message::ACTION_CONTROL_CLIENT_DHCP_COMPLETE_NOTIFICATION) {
-            /*
-                dhcp_complete_notification is sent to the controller
-                without a radio mac. This is the expected behavior.
-                Currently, the message is ignored which leads to the
-                IP of the station not showing in the bml-connection-map.
-                Don't ignore this message even though radio_mac is zero.
-            */
-            LOG(ERROR) << "CMDU received with id=" << int(beerocks_header->id())
-                       << " op=" << int(beerocks_header->action_op()) << " with empty mac!";
-            return false;
-        }
-    }
-
-    if (beerocks_header->actionhdr()->direction() == beerocks::BEEROCKS_DIRECTION_AGENT) {
-        return true;
-    }
-
-    //Update all radios last seen timestamp
-    database.update_radio_last_seen(radio_mac);
-
-    switch (beerocks_header->action_op()) {
-    case beerocks_message::ACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE: {
-        LOG(DEBUG)
-            << "received ACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE from "
-            << radio_mac;
-        auto response = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_RESPONSE>();
-
-        if (response == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        auto new_event        = new channel_selection_task::sRestrictedChannelResponse_event;
-        new_event->hostap_mac = beerocks_header->actionhdr()->radio_mac();
-        new_event->success    = response->success();
-        m_task_pool.push_event(
-            database.get_channel_selection_task_id(),
-            (int)channel_selection_task::eEvent::RESTRICTED_CHANNEL_RESPONSE_EVENT,
-            (void *)new_event);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_AP_DISABLED_NOTIFICATION: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_AP_DISABLED_NOTIFICATION>();
-
-        if (notification == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        int vap_id = notification->vap_id();
-        LOG(INFO) << "received ACTION_CONTROL_HOSTAP_AP_DISABLED_NOTIFICATION from " << radio_mac
-                  << " vap_id=" << vap_id;
-
-        const auto disabled_bssid = database.get_radio_bss_mac(radio_mac, vap_id);
-        if (disabled_bssid == beerocks::net::network_utils::ZERO_MAC) {
-            LOG(INFO) << "AP Disabled on unknown vap, vap_id=" << vap_id;
-            break;
-        }
-        auto bss = database.get_bss(disabled_bssid);
-        if (!bss) {
-            LOG(ERROR) << "Failed to get BSS with BSSID: " << disabled_bssid;
-            break;
-        }
-
-        for (const auto &client : bss->connected_stations) {
-            son_actions::handle_dead_station(tlvf::mac_to_string(client.first), true, database,
-                                             m_task_pool);
-        }
-
-        // Update BSSes in the Agent
-        auto radio = database.get_radio(src_mac, radio_mac);
-        if (!radio) {
-            LOG(ERROR) << "No radio found for radio_uid " << radio_mac << " on " << src_mac;
-            break;
-        }
-
-        LOG(DEBUG) << "Removing vap from DB: " << bss->dm_path;
-        database.disable_bss(*radio, *bss);
-
-        if (radio->bsses.erase(disabled_bssid) != 1) {
-            LOG(ERROR) << "No BSS " << disabled_bssid << " could be erased on " << radio_mac;
-        }
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_AP_ENABLED_NOTIFICATION: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_AP_ENABLED_NOTIFICATION>();
-
-        if (notification == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        int vap_id = notification->vap_id();
-        LOG(INFO) << "received ACTION_CONTROL_HOSTAP_AP_ENABLED_NOTIFICATION from " << radio_mac
-                  << " vap_id=" << vap_id;
-
-        auto bssid = notification->vap_info().mac;
-        auto ssid  = std::string((char *)notification->vap_info().ssid);
-
-        // Update BSSes in the Agent
-        auto radio = database.get_radio(src_mac, radio_mac);
-        if (!radio) {
-            LOG(ERROR) << "No radio found for radio_uid " << radio_mac << " on " << src_mac;
-            break;
-        }
-
-        auto bss = database.add_bss(*radio, bssid, ssid, vap_id);
-        // update BSS vap_id if still undefined
-        bss->update_vap_id(vap_id);
-        LOG_IF(bss->get_vap_id() != vap_id, ERROR)
-            << "BSS " << bssid << " changed vap_id " << bss->get_vap_id() << " -> " << vap_id;
-        bss->enabled   = true;
-        bss->sae_mode  = notification->vap_info().sae_mode;
-        bss->fronthaul = notification->vap_info().fronthaul_vap;
-        bss->backhaul  = notification->vap_info().backhaul_vap;
-
-        // update bml listeners
-        bml_task::connection_change_event new_event;
-        new_event.mac = tlvf::mac_to_string(database.get_radio_parent_agent(radio_mac));
-        m_task_pool.push_event(database.get_bml_task_id(), bml_task::CONNECTION_CHANGE, &new_event);
-        LOG(DEBUG) << "BML, sending IRE connect CONNECTION_CHANGE for mac " << new_event.mac;
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_CSA_ERROR_NOTIFICATION: {
-        sMacAddr backhaul_mac = database.get_radio_parent_agent(radio_mac);
-
-        LOG(ERROR) << "Hostap CSA ERROR for IRE " << backhaul_mac << " hostap mac=" << radio_mac;
-
-        // TODO handle CSA error
-        son_actions::set_radio_active(database, m_task_pool, radio_mac_str, false);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_CSA_NOTIFICATION: {
-        LOG(DEBUG) << "ACTION_CONTROL_HOSTAP_CSA_NOTIFICATION from " << radio_mac;
-
-        auto notification =
-            beerocks_header->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_CSA_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_CSA_NOTIFICATION failed";
-            return false;
-        }
-
-        observe_channel(database, radio_mac, notification->cs_params());
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_ACS_NOTIFICATION: {
-        LOG(DEBUG) << "ACTION_CONTROL_HOSTAP_ACS_NOTIFICATION from " << radio_mac;
-
-        auto notification =
-            beerocks_header->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_ACS_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_ACS_NOTIFICATION failed";
-            return false;
-        }
-        LOG(DEBUG) << "CS_task,sending ACS_RESPONSE_EVENT for mac " << radio_mac;
-
-        auto new_event        = new channel_selection_task::sAcsResponse_event;
-        new_event->hostap_mac = radio_mac;
-        new_event->cs_params  = notification->cs_params();
-        m_task_pool.push_event(database.get_channel_selection_task_id(),
-                               (int)channel_selection_task::eEvent::ACS_RESPONSE_EVENT,
-                               (void *)new_event);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_ACS_NOTIFICATION failed";
-            return false;
-        }
-
-        // Update BSSes in the Agent
-        auto radio = database.get_radio(src_mac, radio_mac);
-        if (!radio) {
-            LOG(ERROR) << "No radio found for radio_uid " << radio_mac << " on " << src_mac;
-            break;
-        }
-
-        radio->bsses.keep_new_prepare();
-        typedef struct {
-            std::string mac;
-            std::string ssid;
-        } sVapElement;
-        std::unordered_map<int8_t, sVapElement> vaps_info;
-        std::string vaps_list;
-        for (int8_t vap_id = beerocks::IFACE_VAP_ID_MIN; vap_id <= beerocks::IFACE_VAP_ID_MAX;
-             vap_id++) {
-            auto vap_mac = tlvf::mac_to_string(notification->params().vaps[vap_id].mac);
-            if (vap_mac != beerocks::net::network_utils::ZERO_MAC_STRING) {
-                auto bss = database.add_bss(
-                    *radio, notification->params().vaps[vap_id].mac,
-                    std::string((char *)notification->params().vaps[vap_id].ssid), vap_id);
-                // update BSS vap_id if still undefined
-                bss->update_vap_id(vap_id);
-                bss->enabled   = true;
-                bss->sae_mode  = notification->params().vaps[vap_id].sae_mode;
-                bss->fronthaul = notification->params().vaps[vap_id].fronthaul_vap;
-                bss->backhaul  = notification->params().vaps[vap_id].backhaul_vap;
-
-                vaps_info[vap_id].mac = vap_mac;
-                vaps_info[vap_id].ssid =
-                    std::string((char *)notification->params().vaps[vap_id].ssid);
-                vaps_list += ("    vap_id=" + std::to_string(vap_id) +
-                              ", vap_mac=" + (vaps_info[vap_id]).mac +
-                              " , ssid=" + (vaps_info[vap_id]).ssid + std::string("\n"));
-            }
-        }
-
-        LOG(INFO) << "sACTION_CONTROL_HOSTAP_VAPS_LIST_UPDATE_NOTIFICATION from slave " << radio_mac
-                  << std::endl
-                  << "vaps_list:" << std::endl
-                  << vaps_list;
-
-        for (const auto &vap : vaps_info) {
-            if (!database.update_bss(src_mac, radio_mac, tlvf::mac_from_string(vap.second.mac),
-                                     vap.second.ssid)) {
-                LOG(ERROR) << "Failed to update VAP for radio " << radio_mac << " BSS "
-                           << vap.second.mac << " SSID " << vap.second.ssid;
-            }
-        }
-
-        auto removed = radio->bsses.keep_new_remove_old();
-        for (const auto &bss : removed) {
-
-            // Remove all clients from that vap
-            for (const auto &client : bss->connected_stations) {
-                son_actions::handle_dead_station(tlvf::mac_to_string(client.first), true, database,
-                                                 m_task_pool);
-            }
-
-            // Remove the vap from DB
-            LOG(DEBUG) << "Removing BSS " << bss->bssid << " with path " << bss->dm_path
-                       << " from DB";
-            database.disable_bss(*radio, *bss);
-        }
-
-        // update bml listeners
-        bml_task::connection_change_event new_event;
-        new_event.mac = tlvf::mac_to_string(database.get_radio_parent_agent(radio_mac));
-        m_task_pool.push_event(database.get_bml_task_id(), bml_task::CONNECTION_CHANGE, &new_event);
-        LOG(DEBUG) << "BML, sending IRE connect CONNECTION_CHANGE for mac " << new_event.mac;
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_ARP_MONITOR_NOTIFICATION: {
-
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_ARP_MONITOR_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_ARP_MONITOR_NOTIFICATION failed";
-            return false;
-        }
-
-        std::string client_mac = tlvf::mac_to_string(notification->params().mac);
-        std::string client_ipv4 =
-            beerocks::net::network_utils::ipv4_to_string(notification->params().ipv4);
-        LOG(DEBUG) << "received arp monitor notification from slave mac " << radio_mac << ":"
-                   << std::endl
-                   << "   client_mac=" << client_mac << std::endl
-                   << "   client_ipv4=" << client_ipv4 << std::endl
-                   << "   state=" << int(notification->params().state)
-                   << "   source=" << int(notification->params().source)
-                   << "   type=" << int(notification->params().type);
-
-        // IMPORTANT: Ignore RTM_DELNEIGH messages on the GRX350/IRE220 platforms.
-        // Since the transport layer is accelerated, the OS may incorrectly decide
-        // that a connected client has disconnected.
-        //  if(notification->params.type == ARP_TYPE_DELNEIGH && !database.is_sta__wireless(client_mac)) {
-        //     LOG(INFO) << "ARP type RTM_DELNEIGH received!! handle dead client mac = " << client_mac;
-        //     son_actions::handle_dead_station(client_mac, true, database, tasks);
-        //     break;
-        //  }
-
-        if (client_ipv4 == beerocks::net::network_utils::ZERO_IP_STRING) {
-            LOG(DEBUG) << "arp ipv4 is 0.0.0.0, ignoring";
-            break;
-        }
-
-        std::shared_ptr<Station> station = database.get_station(tlvf::mac_from_string(client_mac));
-        std::shared_ptr<Agent> agent     = nullptr;
-        if (!station) {
-            agent = database.get_agent(tlvf::mac_from_string(client_mac));
-        }
-        bool new_node = !station && !agent;
-
-        bool run_locating_task = false;
-        // Since wireless clients are added to the DB on association, an ARP on non-existing node
-        // can only be received for Ethernet clients
-        if (new_node || !database.is_sta_wireless(client_mac)) {
-
-            // Assume node is connected to the GW's LAN switch
-            // client_locating_task will find the correct position
-            if (new_node) {
-                LOG(DEBUG) << "handle_control_message - calling add_node_to_gw_default_location "
-                              "client_mac = "
-                           << client_mac;
-                if (!son_actions::add_station_to_default_location(database, client_mac)) {
-                    LOG(ERROR)
-                        << "handle_control_message - add_station_to_default_location failed!";
-                    break;
-                }
-                station = database.get_station(tlvf::mac_from_string(client_mac));
-            }
-
-            // New IP
-            if (new_node || database.get_sta_ipv4(client_mac) != client_ipv4) {
-                LOG(DEBUG) << "Update node IP - mac: " << client_mac << " ipv4: " << client_ipv4;
-                database.set_sta_ipv4(client_mac, client_ipv4);
-                son_actions::handle_completed_connection(database, cmdu_tx, m_task_pool,
-                                                         client_mac);
-            }
-
-            // Run locating task only on CLIENTs or IREs
-            if (station || agent) {
-                run_locating_task = true;
-            }
-
-            // Wireless Node
-        } else {
-
-            // Client NOT connected
-            if (database.get_sta_state(client_mac) == beerocks::STATE_DISCONNECTED) {
-                LOG(DEBUG) << "node_state = DISCONNECTED client_mac = " << client_mac
-                           << " client_ipv4 =" << client_ipv4;
-
-                // The IP has changed
-            } else if (database.get_sta_ipv4(client_mac) != client_ipv4) {
-
-                LOG(DEBUG) << "Update node IP - mac: " << client_mac << " ipv4: " << client_ipv4;
-                database.set_sta_ipv4(client_mac, client_ipv4);
-                son_actions::handle_completed_connection(database, cmdu_tx, m_task_pool,
-                                                         client_mac);
-            }
-        }
-
-        // Update the last-seen timestamp
-        // Handled at this point to make sure the client was added to the DB
-        database.update_sta_last_seen(client_mac);
-
-        // Run client locating task for reachable or stale client/IRE nodes only if on ETH_FRONT port
-        // or WIRELESS_FRONT (in case of eth devices connected to IREs and arp notf was send from GW)
-        if (run_locating_task &&
-            ((notification->params().source == beerocks::ARP_SRC_ETH_FRONT) ||
-             (notification->params().source == beerocks::ARP_SRC_WIRELESS_FRONT))) {
-            LOG(DEBUG) << "run_client_locating_task client_mac = " << client_mac;
-
-            std::shared_ptr<Agent> parent_agent = database.get_agent_by_radio_uid(radio_mac);
-            if (!parent_agent) {
-                LOG(ERROR) << "Parent agent not found for radio " << radio_mac;
-                break;
-            }
-            std::shared_ptr<Agent::sEthSwitch> eth_switch =
-                database.get_eth_switch(parent_agent->al_mac);
-            if (!eth_switch) {
-                LOG(ERROR) << "Radio " << radio_mac << " does not have an Ethernet switch sibling!";
-                break;
-            }
-
-            auto client = database.get_station(tlvf::mac_from_string(client_mac));
-            if (!client) {
-                LOG(ERROR) << "client " << client_mac << " not found";
-                break;
-            }
-
-            int prev_task_id = client->get_client_locating_task_id(true /*reachable*/);
-
-            if (m_task_pool.is_task_running(prev_task_id)) {
-                LOG(DEBUG) << "client locating task already running for " << client_mac;
-            } else {
-                LOG(DEBUG) << "running client_locating_task on client = " << client_mac;
-                auto new_task = std::make_shared<client_locating_task>(
-                    database, cmdu_tx, m_task_pool, client_mac, true /*reachable*/, 2000,
-                    tlvf::mac_to_string(eth_switch->mac));
-                m_task_pool.add_task(new_task);
-            }
-        } else {
-            LOG(INFO) << "Not running client_locating_task for client_mac " << client_mac
-                      << " notification->params.source: " << (int)notification->params().source;
-        }
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_START_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_START_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass "
-                          "ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_START_NOTIFICATION failed";
-            return false;
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE failed";
-            return false;
-        }
-
-        std::string client_mac = tlvf::mac_to_string(notification->params().result.mac);
-        std::string ap_mac     = radio_mac_str;
-
-        auto client = database.get_station(tlvf::mac_from_string(client_mac));
-        if (!client) {
-            LOG(ERROR) << "client " << client_mac << " not found";
-            return false;
-        }
-
-        bool is_parent =
-            (client->get_bss()->bssid == database.get_radio_bss_mac(tlvf::mac_from_string(ap_mac),
-                                                                    notification->params().vap_id));
-
-        auto agent = database.get_agent(src_mac);
-        if (!agent) {
-            LOG(ERROR) << "agent " << src_mac << " not found";
-            break;
-        }
-
-        auto radio = database.get_radio(src_mac, radio_mac);
-        if (!radio) {
-            LOG(ERROR) << "No radio found with uid " << radio_mac << " on " << src_mac;
-            break;
-        }
-
-        auto bh                  = agent->backhaul.wireless_backhaul_radio;
-        bool is_backhaul_manager = (bh && (bh->radio_uid == radio->radio_uid));
-
-        LOG_CLI(DEBUG,
-                "rssi measurement response: "
-                    << client_mac << " (sta) <-> (ap) " << ap_mac
-                    << " rx_packets=" << int(notification->params().rx_packets)
-                    << " rx_rssi=" << int(notification->params().rx_rssi)
-                    << " phy_rate_100kb (RX|TX)=" << int(notification->params().rx_phy_rate_100kb)
-                    << " | " << int(notification->params().tx_phy_rate_100kb)
-                    << " is_parent=" << (is_parent ? "1" : "0")
-                    << " is_backhaul_manager=" << (is_backhaul_manager ? "1" : "0")
-                    << " src_module=" << int(notification->params().src_module)
-                    << " id=" << int(beerocks_header->id()) << " bssid=" << client->get_bss()->bssid
-                    << " vap_id=" << int(notification->params().vap_id));
-
-        //response return from slave backhaul manager , updating the matching same band sibling.
-        sMacAddr parent_agent_alid = database.get_radio_parent_agent(tlvf::mac_from_string(ap_mac));
-        LOG(DEBUG) << "Parent agent alid " << parent_agent_alid;
-        sMacAddr parent_agent_bh = database.get_agent_parent(parent_agent_alid);
-        LOG(DEBUG) << "Parent agent BH " << parent_agent_bh;
-        std::shared_ptr<Station> parent_backhaul = database.get_station(parent_agent_bh);
-        if (is_backhaul_manager && parent_backhaul && parent_backhaul->get_bss() &&
-            database.is_sta_5ghz(tlvf::mac_from_string(client_mac))) {
-            auto priv_ap_mac = ap_mac;
-            ap_mac           = database.get_5ghz_sibling_bss(ap_mac);
-            LOG(DEBUG) << "update rssi measurement BH manager from ap_mac = " << priv_ap_mac
-                       << " to = " << ap_mac;
-        }
-        if (ap_mac.empty()) {
-            LOG(ERROR) << "update rssi measurement failed";
-        }
-        client->set_cross_rx_rssi(ap_mac, notification->params().rx_rssi,
-                                  notification->params().rx_packets);
-        if (is_parent) {
-            client->cross_tx_phy_rate_100kb = notification->params().tx_phy_rate_100kb;
-            client->cross_rx_phy_rate_100kb = notification->params().rx_phy_rate_100kb;
-        }
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-        if ((beerocks_header->id() == database.get_pre_association_steering_task_id())) {
-            beerocks_message::sSteeringEvSnr new_event;
-            new_event.snr        = notification->params().rx_snr;
-            new_event.client_mac = notification->params().result.mac;
-            new_event.bssid      = database.get_radio_bss_mac(tlvf::mac_from_string(ap_mac),
-                                                         notification->params().vap_id);
-            m_task_pool.push_event(database.get_pre_association_steering_task_id(),
-                                   pre_association_steering_task::eEvents::
-                                       STEERING_EVENT_RSSI_MEASUREMENT_SNR_NOTIFICATION,
-                                   &new_event);
-        }
-#endif
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_NOTIFICATION failed";
-            return false;
-        }
-        std::string client_mac = tlvf::mac_to_string(notification->params().result.mac);
-
-        auto client = database.get_station(tlvf::mac_from_string(client_mac));
-        if (!client) {
-            LOG(ERROR) << "client " << client_mac << " not found";
-            return false;
-        }
-
-        std::string client_parent_mac = database.get_sta_parent(client_mac);
-        sMacAddr bssid = database.get_radio_bss_mac(radio_mac, notification->params().vap_id);
-        bool is_parent = (tlvf::mac_from_string(client_parent_mac) == bssid);
-
-        int rx_rssi = int(notification->params().rx_rssi);
-
-        LOG_CLI(DEBUG,
-                "measurement change notification: "
-                    << client_mac << " (sta) <-> (ap) " << radio_mac << " rx_rssi=" << rx_rssi
-                    << " phy_rate_100kb (RX|TX)=" << int(notification->params().rx_phy_rate_100kb)
-                    << " | " << int(notification->params().tx_phy_rate_100kb));
-
-        if (!client->is_bSta() &&
-            (database.get_sta_state(client_mac) == beerocks::STATE_CONNECTED) &&
-            (!database.get_sta_handoff_flag(*client)) && is_parent) {
-
-            client->set_cross_rx_rssi(radio_mac_str, notification->params().rx_rssi,
-                                      notification->params().rx_packets);
-            client->cross_tx_phy_rate_100kb = notification->params().tx_phy_rate_100kb;
-            client->cross_rx_phy_rate_100kb = notification->params().rx_phy_rate_100kb;
-
-            /*
-                * when a notification arrives, it means a large change in rx_rssi occurred (above the defined thershold)
-                * therefore, we need to create an optimal path task to relocate the node if needed
-                */
-            if (m_task_pool.is_task_running(client->roaming_task_id)) {
-                LOG(DEBUG) << "roaming task already running for " << client_mac;
-            } else {
-                auto new_task = std::make_shared<optimal_path_task>(database, cmdu_tx, m_task_pool,
-                                                                    client_mac, 0, "");
-                m_task_pool.add_task(new_task);
-            }
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_NO_RESPONSE_NOTIFICATION: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_NO_RESPONSE_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_NO_RESPONSE_NOTIFICATION failed";
-            return false;
-        }
-        std::string client_mac = tlvf::mac_to_string(notification->mac());
-
-        LOG(DEBUG) << "ACTION_CONTROL_CLIENT_NO_RESPONSE_NOTIFICATION, client_mac=" << client_mac
-                   << " hostap mac=" << radio_mac;
-
-        std::shared_ptr<Station> client = database.get_station(notification->mac());
-        if (!client) {
-            break;
-        }
-        if (client->is_bSta()) {
-            LOG(INFO) << "IRE CLIENT_NO_RESPONSE_NOTIFICATION, client_mac=" << client_mac
-                      << " hostap mac=" << radio_mac
-                      << " closing socket and marking as disconnected";
-            bool reported_by_parent = radio_mac_str == database.get_sta_parent(client_mac);
-            son_actions::handle_dead_station(client_mac, reported_by_parent, database, m_task_pool);
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_DHCP_COMPLETE_NOTIFICATION: {
-        auto notification_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_DHCP_COMPLETE_NOTIFICATION>();
-        if (!notification_in) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_DHCP_COMPLETE_NOTIFICATION failed";
-            return false;
-        }
-
-        std::string client_mac = tlvf::mac_to_string(notification_in->mac());
-        std::string ipv4 = beerocks::net::network_utils::ipv4_to_string(notification_in->ipv4());
-        LOG(DEBUG) << "dhcp complete for client " << client_mac << " new ip=" << ipv4
-                   << " previous ip=" << database.get_sta_ipv4(client_mac);
-
-        std::shared_ptr<Station> station = database.get_station(tlvf::mac_from_string(client_mac));
-        if (!station) {
-            LOG(DEBUG) << "client mac not in DB, add temp node " << client_mac;
-            station = database.add_station(src_mac, tlvf::mac_from_string(client_mac));
-            database.update_sta_last_seen(client_mac);
-        }
-
-        if (station->is_bSta()) {
-            LOG(INFO) << "Ignoring DHCP notification for mac " << client_mac
-                      << ", as it's not a client";
-            return true;
-        }
-
-        database.set_sta_ipv4(client_mac, ipv4);
-        database.set_sta_name(
-            client_mac, std::string(notification_in->name(beerocks::message::NODE_NAME_LENGTH)));
-
-        if (database.is_sta_wireless(client_mac)) {
-            auto notification_out = beerocks::message_com::create_vs_message<
-                beerocks_message::cACTION_CONTROL_CLIENT_NEW_IP_ADDRESS_NOTIFICATION>(cmdu_tx);
-
-            if (!notification_out) {
-                LOG(ERROR) << "Failed building message!";
-                return false;
-            }
-            notification_out->mac()  = notification_in->mac();
-            notification_out->ipv4() = notification_in->ipv4();
-
-            auto client_bssid = database.get_sta_parent(client_mac);
-            if (client_bssid.empty()) {
-                LOG(WARNING) << "Client does not have a valid parent hostap on the database";
-                return true;
-            }
-            auto client_radio = database.get_bss_parent_radio(client_bssid);
-            LOG(WARNING) << "Client " << client_mac
-                         << " is connected wirelessly, Sending IP addr notification to radio="
-                         << client_radio;
-
-            auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(client_radio));
-            son_actions::send_cmdu_to_agent(agent_mac, cmdu_tx, database, client_radio);
-
-        } else {
-            LOG(DEBUG) << "run_client_locating_task client_mac = " << client_mac;
-            auto client = database.get_station(tlvf::mac_from_string(client_mac));
-            if (!client) {
-                LOG(ERROR) << "client " << client_mac << " not found";
-                break;
-            }
-            int prev_task_id = client->get_client_locating_task_id(true);
-            if (m_task_pool.is_task_running(prev_task_id)) {
-                LOG(DEBUG) << "client locating task already running for " << client_mac;
-            } else {
-                auto new_task = std::make_shared<client_locating_task>(
-                    database, cmdu_tx, m_task_pool, client_mac, true, 2000);
-                m_task_pool.add_task(new_task);
-            }
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION failed";
-            return false;
-        }
-        LOG(DEBUG) << "received ACTION_CONTROL_HOSTAP_DFS_CAC_COMPLETED_NOTIFICATION hostap_mac="
-                   << radio_mac;
-
-        auto new_event        = new channel_selection_task::sCacCompleted_event;
-        new_event->hostap_mac = radio_mac;
-        new_event->params     = notification->params();
-        m_task_pool.push_event(database.get_channel_selection_task_id(),
-                               (int)channel_selection_task::eEvent::CAC_COMPLETED_EVENT,
-                               (void *)new_event);
-
-        auto channel_ext_above =
-            (notification->params().frequency < notification->params().center_frequency1) ? true
-                                                                                          : false;
-
-        beerocks::WifiChannel wifi_channel = beerocks::WifiChannel(
-            notification->params().channel, notification->params().center_frequency1,
-            static_cast<beerocks::eWiFiBandwidth>(notification->params().bandwidth),
-            channel_ext_above);
-        if (!database.set_radio_wifi_channel(radio_mac, wifi_channel, "hostap_dfs_cac")) {
-            LOG(ERROR) << "set radio wifi channel failed, mac=" << radio_mac;
-        }
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR)
-                << "addClass cACTION_CONTROL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION failed";
-            return false;
-        }
-        LOG(DEBUG)
-            << "received ACTION_CONTROL_HOSTAP_DFS_CHANNEL_AVAILABLE_NOTIFICATION hostap_mac="
-            << radio_mac;
-
-        auto new_event        = new channel_selection_task::sDfsChannelAvailable_event;
-        new_event->hostap_mac = radio_mac;
-        new_event->params     = notification->params();
-        m_task_pool.push_event(database.get_channel_selection_task_id(),
-                               (int)channel_selection_task::eEvent::DFS_CHANNEL_AVAILABLE_EVENT,
-                               (void *)new_event);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_STATS_MEASUREMENT_RESPONSE: {
-        auto response =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_STATS_MEASUREMENT_RESPONSE>();
-        if (response == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_STATS_MEASUREMENT_RESPONSE failed";
-            return false;
-        }
-
-        for (auto i = 0; i < response->sta_stats_size(); i++) {
-            auto sta_stats_tuple = response->sta_stats(i);
-            if (!std::get<0>(sta_stats_tuple)) {
-                LOG(ERROR) << "Couldn't access sta in location " << i;
-                continue;
-            }
-            auto &sta_stats = std::get<1>(sta_stats_tuple);
-            auto client_mac = tlvf::mac_to_string(sta_stats.mac);
-
-            if (!database.has_station(tlvf::mac_from_string(client_mac))) {
-                LOG(ERROR) << "sta " << client_mac << " is not in DB!";
-                continue;
-            } else if (database.get_sta_state(client_mac) != beerocks::STATE_CONNECTED) {
-                LOG(DEBUG) << "sta " << client_mac << " is not connected to hostap " << radio_mac
-                           << ", update is invalid!";
-                continue;
-            }
-
-            //update station bandwidth from the current downlink bandwidth
-            if ((sta_stats.dl_bandwidth != beerocks::BANDWIDTH_UNKNOWN) &&
-                (sta_stats.dl_bandwidth < beerocks::BANDWIDTH_MAX)) {
-                database.update_sta_wifi_channel_bw(
-                    sta_stats.mac, static_cast<beerocks::eWiFiBandwidth>(sta_stats.dl_bandwidth));
-            }
-
-            // Note: The Database node stats and the Datamodels' stats are not the same.
-            // Therefore, client information in data model and in node DB might differ.
-            database.set_sta_stats_info(sta_stats.mac, &sta_stats);
-        }
-
-        if (response->ap_stats_size() == 0) {
-            break;
-        }
-
-        auto ap_stats_tuple = response->ap_stats(response->ap_stats_size() - 1);
-        if (!std::get<0>(ap_stats_tuple)) {
-            LOG(ERROR) << "Couldn't access ap element";
-            return false;
-        }
-        auto &ap_stats = std::get<1>(ap_stats_tuple);
-        database.set_radio_stats_info(radio_mac, &ap_stats);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_LOAD_MEASUREMENT_NOTIFICATION: {
-        std::shared_ptr<Agent> parent_agent = database.get_agent_by_radio_uid(radio_mac);
-        if (!parent_agent) {
-            LOG(ERROR) << "Parent agent not found for radio " << radio_mac;
-            return false;
-        }
-        auto ire_mac      = tlvf::mac_to_string(parent_agent->al_mac);
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_LOAD_MEASUREMENT_NOTIFICATION>();
-        if (!notification) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_LOAD_MEASUREMENT_NOTIFICATION failed";
-            return false;
-        }
-        int active_client_count = notification->params().active_client_count;
-        int client_load_percent = notification->params().client_tx_load_percent +
-                                  notification->params().client_rx_load_percent;
-
-        LOG(DEBUG) << "load notification from hostap " << radio_mac << " ire mac=" << ire_mac
-                   << " active_client_count=" << active_client_count
-                   << " client_load=" << client_load_percent;
-
-        /*
-            * start load balancing
-            */
-        if (active_client_count > database.config.monitor_min_active_clients &&
-            client_load_percent >
-                database.config.monitor_total_ch_load_notification_hi_th_percent &&
-            database.settings_load_balancing() && database.is_radio_active(radio_mac) &&
-            database.get_agent_state(parent_agent->al_mac) == beerocks::STATE_CONNECTED) {
-            // On the above line, should we use get_sta_state()?
-            /*
-                * when a notification arrives, it means a large change in rx_rssi occurred (above the defined thershold)
-                * therefore, we need to create a load balancing task to optimize the network
-                */
-            LOG(DEBUG) << "high load conditions, starting load balancer for ire " << ire_mac;
-            int prev_task_id =
-                database.get_agent_load_balancer_task_id(tlvf::mac_from_string(ire_mac));
-            if (m_task_pool.is_task_running(prev_task_id)) {
-                LOG(DEBUG) << "load balancer task already running for " << ire_mac;
-            } else {
-                auto new_task = std::make_shared<load_balancer_task>(
-                    database, cmdu_tx, m_task_pool, ire_mac, "load notif (high)- load_balancer");
-                m_task_pool.add_task(new_task);
-            }
-        } else if ((active_client_count < database.config.monitor_min_active_clients) &&
-                   (client_load_percent <
-                    database.config.monitor_total_ch_load_notification_lo_th_percent)) {
-            LOG(DEBUG) << "low load conditions, removing confinements from STAs on ire " << ire_mac;
-            /*
-                * need to free and move previously confined sta
-                * TODO
-                * need to improve this logic and make it more robust
-                */
-            for (const auto &hostap : parent_agent->radios) {
-                for (const auto &bss : hostap.second->bsses) {
-                    for (const auto &station : bss.second->connected_stations) {
-                        if (station.second->confined) {
-                            LOG(DEBUG) << "removing confined flag from sta " << station.first;
-                            station.second->confined = false;
-                            /*
-                                * launch optimal path task
-                                */
-                            if (database.get_sta_state(tlvf::mac_to_string(station.first)) ==
-                                beerocks::STATE_CONNECTED) {
-                                if (m_task_pool.is_task_running(station.second->roaming_task_id)) {
-                                    LOG(DEBUG)
-                                        << "roaming task already running for " << station.first;
-                                } else {
-                                    auto new_task = std::make_shared<optimal_path_task>(
-                                        database, cmdu_tx, m_task_pool,
-                                        tlvf::mac_to_string(station.first), 0,
-                                        "load notif (low) - optimal_path");
-                                    m_task_pool.add_task(new_task);
-                                }
-                            } else {
-                                database.set_sta_handoff_flag(*station.second, false);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE: {
-        auto response =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE>();
-        if (response == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE failed";
-            return false;
-        }
-        LOG_CLI(
-            DEBUG,
-            "beacon response , ID: "
-                << beerocks_header->id() << std::endl
-                << "sta_mac: " << response->params().sta_mac << std::endl
-                << "measurement_rep_mode: " << (int)response->params().rep_mode << std::endl
-                << "op_class: " << (int)response->params().op_class << std::endl
-                << "channel: "
-                << (int)response->params().channel
-                //<< std::endl << "start_time: "           << (int)response->params.start_time
-                << std::endl
-                << "duration: "
-                << (int)response->params().duration
-                //<< std::endl << "phy_type: "             << (int)response->params.phy_type
-                //<< std::endl << "frame_type: "           << (int)response->params.frame_type
-                << std::endl
-                << "rcpi: " << (int)response->params().rcpi << std::endl
-                << "rsni: " << (int)response->params().rsni << std::endl
-                << "bssid: " << response->params().bssid << std::endl
-                << "dialog token: " << response->params().dialog_token
-            //<< std::endl << "ant_id: "               << (int)response->params.ant_id
-            //<< std::endl << "tsf: "                  << (int)response->params.parent_tsf
-            //<< std::endl << "new_ch_width: "                         << (int)response->params.new_ch_width
-            //<< std::endl << "new_ch_center_freq_seg_0: "             << (int)response->params.new_ch_center_freq_seg_0
-            //<< std::endl << "new_ch_center_freq_seg_1: "             << (int)response->params.new_ch_center_freq_seg_1
-        );
-        if (son_actions::validate_beacon_measurement_report(
-                response->params(), tlvf::mac_to_string(response->params().sta_mac),
-                tlvf::mac_to_string(response->params().bssid))) {
-            database.dm_add_sta_beacon_measurement(response->params());
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE: {
-        auto response = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE>();
-        if (response == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE failed";
-            return false;
-        }
-        std::string client_mac   = tlvf::mac_to_string(response->mac());
-        auto client_wifi_channel = database.get_sta_wifi_channel(client_mac);
-        if (client_wifi_channel.is_empty()) {
-            LOG(WARNING) << "empty wifi channel of " << client_mac << " in DB";
-        }
-        LOG(DEBUG) << "ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE client_mac="
-                   << client_mac << " received from hostap " << radio_mac
-                   << " channel=" << int(client_wifi_channel.get_channel())
-                   << " Frequency Type: " << client_wifi_channel.get_freq_type()
-                   << " ïd = " << int(beerocks_header->id());
-        //calculating response delay for associate client ap and cross ap's
-        database.set_measurement_recv_delta(radio_mac_str);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_NO_ACTIVITY_NOTIFICATION: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_NO_ACTIVITY_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_NO_ACTIVITY_NOTIFICATION failed";
-            return false;
-        }
-        std::string client_mac = tlvf::mac_to_string(notification->mac());
-        LOG(INFO) << "CLIENT NO ACTIVITY MSG RX'ed for client" << client_mac;
-
-        auto client = database.get_station(tlvf::mac_from_string(client_mac));
-        if (!client) {
-            LOG(ERROR) << "Client " << client_mac << " not found";
-            return false;
-        }
-
-        if (m_task_pool.is_task_running(client->roaming_task_id)) {
-            LOG(DEBUG) << "roaming task already running for " << client_mac;
-        } else {
-            LOG(INFO) << "Starting optimal path for client" << client_mac;
-            auto new_task = std::make_shared<optimal_path_task>(database, cmdu_tx, m_task_pool,
-                                                                client_mac, 0, "");
-            m_task_pool.add_task(new_task);
-        }
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_ACTIVITY_NOTIFICATION: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_ACTIVITY_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_ACTIVITY_NOTIFICATION failed";
-            return false;
-        }
-
-        database.set_radio_activity_mode(
-            radio_mac, beerocks::eApActiveMode(notification->params().ap_activity_mode));
-        if (notification->params().ap_activity_mode == beerocks::AP_IDLE_MODE) {
-            LOG(DEBUG) << "CS_task,sending AP_ACTIVITY_IDLE_EVENT for mac " << radio_mac;
-            auto new_event        = new channel_selection_task::sApActivityIdle_event;
-            new_event->hostap_mac = radio_mac;
-            m_task_pool.push_event(database.get_channel_selection_task_id(),
-                                   (int)channel_selection_task::eEvent::AP_ACTIVITY_IDLE_EVENT,
-                                   (void *)new_event);
-        }
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_ARP_QUERY_RESPONSE: {
-        LOG(DEBUG) << "ACTION_CONTROL_ARP_QUERY_RESPONSE from "
-                   << " id=" << beerocks_header->id();
-        auto response =
-            beerocks_header->addClass<beerocks_message::cACTION_CONTROL_ARP_QUERY_RESPONSE>();
-        if (response == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_ARP_QUERY_RESPONSE failed";
-            return false;
-        }
-        break;
-    }
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-    case beerocks_message::ACTION_CONTROL_STEERING_EVENT_CLIENT_ACTIVITY_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_STEERING_EVENT_CLIENT_ACTIVITY_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass "
-                          "cACTION_CONTROL_STEERING_EVENT_CLIENT_ACTIVITY_NOTIFICATION failed";
-            return false;
-        }
-
-        beerocks_message::sSteeringEvActivity new_event;
-        new_event = notification->params();
-        m_task_pool.push_event(
-            database.get_pre_association_steering_task_id(),
-            pre_association_steering_task::eEvents::STEERING_EVENT_CLIENT_ACTIVITY_NOTIFICATION,
-            &new_event);
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_EVENT_SNR_XING_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_STEERING_EVENT_SNR_XING_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_STEERING_EVENT_SNR_XING_NOTIFICATION failed";
-            return false;
-        }
-        beerocks_message::sSteeringEvSnrXing new_event;
-        new_event = notification->params();
-        m_task_pool.push_event(
-            database.get_pre_association_steering_task_id(),
-            pre_association_steering_task::eEvents::STEERING_EVENT_SNR_XING_NOTIFICATION,
-            &new_event);
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_EVENT_PROBE_REQ_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_STEERING_EVENT_PROBE_REQ_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_STEERING_EVENT_PROBE_REQ_NOTIFICATION failed";
-            return false;
-        }
-
-        beerocks_message::sSteeringEvProbeReq new_event;
-        new_event = notification->params();
-        m_task_pool.push_event(
-            database.get_pre_association_steering_task_id(),
-            pre_association_steering_task::eEvents::STEERING_EVENT_PROBE_REQ_NOTIFICATION,
-            &new_event);
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_EVENT_AUTH_FAIL_NOTIFICATION: {
-        auto notification = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_STEERING_EVENT_AUTH_FAIL_NOTIFICATION>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_STEERING_EVENT_AUTH_FAIL_NOTIFICATION failed";
-            return false;
-        }
-        beerocks_message::sSteeringEvAuthFail new_event;
-        new_event = notification->params();
-        m_task_pool.push_event(
-            database.get_pre_association_steering_task_id(),
-            pre_association_steering_task::eEvents::STEERING_EVENT_AUTH_FAIL_NOTIFICATION,
-            &new_event);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_CLIENT_SET_GROUP_RESPONSE: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_STEERING_CLIENT_SET_GROUP_RESPONSE>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_STEERING_CLIENT_SET_GROUP_REQUEST failed";
-            return false;
-        }
-        pre_association_steering_task::sSteeringSetGroupResponseEvent new_event;
-        new_event.ret_code = notification->params().error_code;
-        m_task_pool.push_event(database.get_pre_association_steering_task_id(),
-                               pre_association_steering_task::eEvents::STEERING_SET_GROUP_RESPONSE,
-                               &new_event);
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_CLIENT_SET_RESPONSE: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_STEERING_CLIENT_SET_RESPONSE>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_STEERING_CLIENT_SET_RESPONSE failed";
-            return false;
-        }
-        pre_association_steering_task::sSteeringClientSetResponseEvent new_event;
-        new_event.ret_code = notification->params().error_code;
-        m_task_pool.push_event(database.get_pre_association_steering_task_id(),
-                               pre_association_steering_task::eEvents::STEERING_CLIENT_SET_RESPONSE,
-                               &new_event);
-
-        break;
-    }
-#endif // FEATURE_PRE_ASSOCIATION_STEERING
-    case beerocks_message::ACTION_CONTROL_CLIENT_DISCONNECT_RESPONSE: {
-        auto notification =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_DISCONNECT_RESPONSE>();
-        if (notification == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_CLIENT_DISCONNECT_RESPONSE failed";
-            return false;
-        }
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-        if (notification->params().src == eClient_Disconnect_Source_Pre_Association_Steering_Task) {
-            //push event to pre association steering task
-            pre_association_steering_task::sSteeringClientDisconnectResponseEvent new_event;
-            new_event.ret_code = notification->params().error_code;
-            m_task_pool.push_event(
-                database.get_pre_association_steering_task_id(),
-                pre_association_steering_task::eEvents::STEERING_CLIENT_DISCONNECT_RESPONSE,
-                &new_event);
-        }
-#endif
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_RESPONSE: {
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_TRIGGERED_NOTIFICATION: {
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_RESULTS_NOTIFICATION: {
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_FINISHED_NOTIFICATION: {
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_ABORT_NOTIFICATION: {
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CLIENT_START_MONITORING_RESPONSE: {
-        // handled in association handling task
-        break;
-    }
-    default: {
-        LOG_CLI(ERROR, "Unsupported CONTROL action_op: " << int(beerocks_header->action_op()));
-        return false;
-    }
-    }
-
-    // If this is a response message to a task (header->id() == task id), send it to it directly - cmdu_rx is owned by the task
-    // e.g. only the task may call addClass
-    if (beerocks_header->id()) {
-        m_task_pool.response_received(radio_mac_str, beerocks_header);
-        return true;
-    }
 
     return true;
 }
@@ -4672,13 +3122,15 @@ bool Controller::handle_ap_capability_report(const sMacAddr &src_mac,
     for (auto radio_tlv : cmdu_rx.getClassList<wfa_map::tlvApRadioBasicCapabilities>()) {
 
         LOG(DEBUG) << "Radio is reported in AP Capabilites with ruid=" << radio_tlv->radio_uid();
+        if (!agent->radios.get(radio_tlv->radio_uid())) {
+            return false;
+        }
         database.add_radio(radio_tlv->radio_uid(), agent->al_mac);
 
         // Remove all previously set Capabilities of radio from data model
         database.clear_ap_capabilities(radio_tlv->radio_uid());
 
-        // Same information is also send in Autoconfig WSC
-        autoconfig_wsc_parse_radio_caps(radio_tlv->radio_uid(), radio_tlv);
+        parse_radio_caps(radio_tlv->radio_uid(), radio_tlv);
     }
 
     auto removed = agent->radios.keep_new_remove_old();

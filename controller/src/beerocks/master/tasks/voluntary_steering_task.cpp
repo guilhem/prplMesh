@@ -16,6 +16,7 @@
 #include <tlvf/wfa_map/tlvAssociatedStaLinkMetrics.h>
 #include <tlvf/wfa_map/tlvAssociatedStaTrafficStats.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsQuery.h>
+#include <tlvf/wfa_map/tlvErrorCode.h>
 #include <tlvf/wfa_map/tlvSteeringBTMReport.h>
 #include <tlvf/wfa_map/tlvSteeringRequest.h>
 
@@ -49,14 +50,6 @@ bool before(const sMacAddr &a, const sMacAddr &b)
     return std::memcmp(a.oct, b.oct, sizeof(a.oct)) < 0;
 }
 
-// Only enrolled BSSes with a confirmed live SAE/CCMP configuration participate.
-// OpenWrt owns the credentials. The operator must use one passphrase per ESS.
-bool eligible_bss(const Agent::sRadio::sBss &bss)
-{
-    return bss.radio.openwrt_managed &&
-           (bss.sae_mode == 1 ||
-            (bss.sae_mode == 2 && bss.radio.wifi_channel.get_freq_type() != FREQ_6G));
-}
 } // namespace
 
 VoluntarySteeringTask::VoluntarySteeringTask(db &database, ieee1905_1::CmduMessageTx &tx, Send send,
@@ -85,18 +78,18 @@ bool VoluntarySteeringTask::eligible(Station &sta, const Bss &source, const Bss 
         m_db.get_sta_handoff_flag(sta) || !m_db.get_node_11v_capability(sta) || !source.enabled ||
         !target.enabled || !source.fronthaul || !target.fronthaul || source.ssid.empty() ||
         source.ssid != target.ssid || source.radio.state != STATE_CONNECTED ||
-        target.radio.state != STATE_CONNECTED || !eligible_bss(source) || !eligible_bss(target)) {
+        target.radio.state != STATE_CONNECTED) {
         return false;
     }
 
     auto local = m_db.m_agents.get(sta.al_mac);
-    if (!local || !local->is_prplmesh || local->state != STATE_CONNECTED ||
-        remote.state != STATE_CONNECTED || local->disallowed_btm_steering_stations.count(sta.mac) ||
+    if (!local || !local->operational() || !remote.operational() ||
+        local->disallowed_btm_steering_stations.count(sta.mac) ||
         m_db.get_bss(source.bssid, sta.al_mac) != sta.get_bss()) {
         return false;
     }
 
-    return remote.is_prplmesh;
+    return true;
 }
 
 bool VoluntarySteeringTask::select_candidate(bool skip_previous)
@@ -220,26 +213,33 @@ bool VoluntarySteeringTask::query_beacon(const Bss &target)
 bool VoluntarySteeringTask::offer()
 {
     using Request = wfa_map::tlvSteeringRequest;
+    m_offer_mid   = next_mid();
     if (!wireless_utils::is_channel_in_operating_class(m_target_class, m_target_number) ||
-        !m_tx.create(next_mid(), Message::CLIENT_STEERING_REQUEST_MESSAGE)) {
+        !m_tx.create(m_offer_mid, Message::CLIENT_STEERING_REQUEST_MESSAGE)) {
         return false;
     }
     auto request = m_tx.addClass<Request>();
     if (!request || !request->alloc_sta_list(1) || !request->alloc_target_bssid_list(1)) {
         return false;
     }
-    request->bssid()                      = m_candidate.source;
-    request->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
+    // EasyMesh mandates the agent's BTM request. The client remains free to stay.
+    request->bssid() = m_candidate.source;
+    request->request_flags().request_mode =
+        Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
+    request->request_flags().reserved                        = 0;
     request->request_flags().btm_disassociation_imminent_bit = 0;
     request->request_flags().btm_abridged_bit                = 0;
     request->btm_disassociation_timer_ms()                   = 0;
-    request->steering_opportunity_window_sec()               = interval.count();
+    request->steering_opportunity_window_sec()               = 0;
     std::get<1>(request->sta_list(0))                        = m_candidate.sta;
     auto &candidate                      = std::get<1>(request->target_bssid_list(0));
     candidate.target_bssid               = m_candidate.target;
     candidate.target_bss_operating_class = m_target_class;
     candidate.target_bss_channel_number  = m_target_number;
-    return m_send(m_source_agent);
+    m_db.m_scoring_mid                   = m_offer_mid;
+    const bool sent                      = m_send(m_source_agent);
+    m_db.m_scoring_mid                   = 0;
+    return sent;
 }
 
 void VoluntarySteeringTask::release()
@@ -249,7 +249,8 @@ void VoluntarySteeringTask::release()
     m_index     = 0;
     m_best_gain = 0;
     m_sta.reset();
-    m_deadline = {};
+    m_offer_mid = 0;
+    m_deadline  = {};
     m_round    = {};
     m_hits     = 0;
     m_baseline = false;
@@ -460,7 +461,7 @@ void VoluntarySteeringTask::work()
             m_next = now + seconds(3);
             TASK_LOG(INFO) << "offered " << m_candidate.target << " to " << m_candidate.sta;
         } else {
-            cooldown("could not send opportunity");
+            cooldown("could not send steering request");
         }
         return;
     }
@@ -502,6 +503,18 @@ void VoluntarySteeringTask::check_traffic(ieee1905_1::CmduMessageRx &rx)
 bool VoluntarySteeringTask::handle_ieee1905_1_msg(const sMacAddr &src,
                                                   ieee1905_1::CmduMessageRx &rx)
 {
+    if (rx.getMessageType() == Message::ACK_MESSAGE && m_offer_mid &&
+        rx.getMessageId() == m_offer_mid && src == m_source_agent && m_now() < m_deadline) {
+        using Error = wfa_map::tlvErrorCode;
+        auto error  = rx.getClass<Error>();
+        if (error && error->sta_mac() == m_candidate.sta &&
+            error->reason_code() == Error::STA_NOT_ASSOCIATED_WITH_ANY_BSS_OPERATED_BY_THE_AGENT) {
+            cooldown("no longer associated");
+            return true;
+        }
+        // Receipt alone says nothing about the client's decision.
+        return false;
+    }
     if (rx.getMessageType() == Message::CLIENT_STEERING_BTM_REPORT_MESSAGE &&
         src == m_source_agent && m_now() < m_deadline) {
         auto report = rx.getClass<wfa_map::tlvSteeringBTMReport>();

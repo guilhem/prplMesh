@@ -30,6 +30,9 @@ public:
 
     void handle_event(uint8_t event_enum_value, const void *event_obj) override;
 
+    // Shared by the AP Capability Report and Profile-3 BSS Configuration Request.
+    bool add_radio_capabilities();
+
     enum eEvent : uint8_t { EARLY_AP_CAPABILITY, AP_CAPABILITY };
 
 private:
@@ -143,23 +146,7 @@ private:
      */
     bool add_wifi7_agent_capabilities_tlv(ieee1905_1::CmduMessageTx &cmdu_tx);
 
-public:
-    /* Note:
-     * Profile-2 AP Capability TLV is being added by to the AutoConfiguration Message with M1, and
-     * here too on the AP CAPABILITY REPORT message.
-     * Therefore, set this tlv add function as public, so when the the task will run on the Unified
-     * Agent context, the AutoConfiguration could use it.
-     * 
-
-    /**
-     * @brief Add Profile-2 AP Capability to given CMDU. 
-     * 
-     * @param cmdu_tx CMDU object to add the Profile-2 AP capabilities to.
-     * @return true on success, otherwise false.
-     */
     bool add_profile2_ap_capability_tlv(ieee1905_1::CmduMessageTx &cmdu_tx);
-
-private:
 };
 
 } // namespace beerocks

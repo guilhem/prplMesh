@@ -20,6 +20,35 @@ namespace transport {
 // This padding might cause us having unwanted EOM TLV.
 static const int kIeee1905FragmentationMinimum = 64 - 2 * 6 /* src, dest MAC */ - 2 /* Type */;
 
+bool ieee1905_trim_padding(const uint8_t *cmdu, size_t &length, size_t last_length)
+{
+    if (!cmdu || last_length > length || last_length < sizeof(Ieee1905CmduHeader) + sizeof(Tlv)) {
+        return false;
+    }
+    size_t pos = sizeof(Ieee1905CmduHeader);
+    while (length - pos >= sizeof(Tlv)) {
+        auto type = cmdu[pos];
+        size_t size = (size_t(cmdu[pos + 1]) << 8) | cmdu[pos + 2];
+        pos += sizeof(Tlv);
+        if (!type) {
+            // The final fragment alone can have Ethernet padding. Never strip
+            // zero bytes from the authenticated payload of a preceding TLV.
+            const auto padding = length - pos;
+            if (size != 0 || padding > last_length - sizeof(Ieee1905CmduHeader) - sizeof(Tlv) ||
+                (padding && last_length > ETH_ZLEN - ETH_HLEN)) {
+                return false;
+            }
+            length = pos;
+            return true;
+        }
+        if (size > length - pos) {
+            return false;
+        }
+        pos += size;
+    }
+    return false;
+}
+
 // De-fragmentation (reassembly) of received packets will be done before publishing a CMDU to the broker (defragmentation is
 // not required for tunneling and relayed packets).
 //

@@ -194,27 +194,6 @@ private:
     bool add_associated_clients_tlv();
 
     /**
-     * @brief Add and fill bssid_iface_mapping tlv.
-     *
-     * @return true on success, otherwise false.
-     */
-    bool add_vs_tlv_bssid_iface_mapping();
-
-    /**
-     * @brief Add and fill assoc_sta_mld_configuration reports.
-     *
-     * @return true on success, otherwise false.
-     */
-    bool add_assoc_sta_mld_config_reports();
-
-    /**
-     * @brief Add and fill BSS configuration report tlv.
-     *
-     * @return true on success, otherwise false.
-     */
-    bool add_bss_configuration_report_tlv();
-
-    /**
      * @brief Add and fill bSTA Radio Capabilities
      *
      * @return true on success, otherwise false.

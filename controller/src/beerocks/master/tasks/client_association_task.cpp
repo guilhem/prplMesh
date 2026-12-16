@@ -74,45 +74,9 @@ bool client_association_task::verify_sta_association(const sMacAddr &src_mac,
         station->assoc_timestamp = ambiorix_dm->get_datamodel_time_format();
         dm_add_sta_association_event(sta_assoc_tlv->client_mac(), sta_assoc_tlv->bssid());
 
-        /*
-         * Even though client capabilities exist in a legacy vendor
-         * specific TLV, send a client capability query anyway to
-         * treat prplMesh and non-prplMesh agents the same way. This
-         * also allows us to get the association frame from the
-         * client capability response.
-         */
-        if (!send_sta_capability_query(src_mac, cmdu_rx)) {
-            LOG(ERROR) << "Failed to send Client Capability Query.";
-            return false;
-        }
         return true;
     }
     return false;
-}
-
-bool client_association_task::send_sta_capability_query(const sMacAddr &src_mac,
-                                                        ieee1905_1::CmduMessageRx &cmdu_rx)
-{
-    auto client_association_event_tlv = cmdu_rx.getClass<wfa_map::tlvClientAssociationEvent>();
-
-    if (!client_association_event_tlv) {
-        return false;
-    }
-    if (!m_cmdu_tx.create(0, ieee1905_1::eMessageType::CLIENT_CAPABILITY_QUERY_MESSAGE)) {
-        LOG(ERROR) << "cmdu creation of type CLIENT_CAPABILITY_QUERY_MESSAGE, has failed";
-        return false;
-    }
-
-    auto client_info_tlv = m_cmdu_tx.addClass<wfa_map::tlvClientInfo>();
-
-    if (!client_info_tlv) {
-        LOG(ERROR) << "addClass wfa_map::tlvClientInfo has failed";
-        return false;
-    }
-    client_info_tlv->client_mac() = client_association_event_tlv->client_mac();
-    client_info_tlv->bssid()      = client_association_event_tlv->bssid();
-    son_actions::send_cmdu_to_agent(src_mac, m_cmdu_tx, m_database);
-    return true;
 }
 
 bool client_association_task::handle_cmdu_1905_client_capability_report_message(
@@ -137,6 +101,12 @@ bool client_association_task::handle_cmdu_1905_client_capability_report_message(
     }
 
     auto sta_mac = client_info_tlv->client_mac();
+    auto station = m_database.m_stations.get(sta_mac);
+    if (!station || station->al_mac != src_mac || !station->get_bss() ||
+        station->get_bss()->bssid != client_info_tlv->bssid()) {
+        return false;
+    }
+
 
     //log the details so it can be checked in the test_flows
     LOG(INFO) << "Received CLIENT_CAPABILITY_REPORT_MESSAGE, mid=" << std::hex << int(mid)

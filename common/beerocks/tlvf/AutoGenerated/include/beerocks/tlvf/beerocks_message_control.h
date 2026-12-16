@@ -83,7 +83,6 @@ class cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION : public BaseClass
         sApChannelSwitch& cs_params();
         uint8_t& low_pass_filter_on();
         uint8_t& enable_repeater_mode();
-        uint8_t& openwrt_managed();
         void class_swap() override;
         static size_t get_initial_size();
 
@@ -100,7 +99,6 @@ class cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION : public BaseClass
         sApChannelSwitch* m_cs_params = nullptr;
         uint8_t* m_low_pass_filter_on = nullptr;
         uint8_t* m_enable_repeater_mode = nullptr;
-        uint8_t* m_openwrt_managed = nullptr;
 };
 
 class cACTION_CONTROL_SLAVE_JOINED_RESPONSE : public BaseClass
@@ -119,7 +117,6 @@ class cACTION_CONTROL_SLAVE_JOINED_RESPONSE : public BaseClass
         bool set_master_version(const char buffer[], size_t size);
         uint8_t& err_code();
         sSonConfig& config();
-        uint8_t& openwrt_managed();
         void class_swap() override;
         static size_t get_initial_size();
 
@@ -131,7 +128,6 @@ class cACTION_CONTROL_SLAVE_JOINED_RESPONSE : public BaseClass
         int m_lock_order_counter__ = 0;
         uint8_t* m_err_code = nullptr;
         sSonConfig* m_config = nullptr;
-        uint8_t* m_openwrt_managed = nullptr;
 };
 
 class cACTION_CONTROL_ARP_QUERY_REQUEST : public BaseClass

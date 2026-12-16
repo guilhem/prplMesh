@@ -12,13 +12,13 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
-#include "gate/steering_opportunity.h"
+#include "gate/dpp_enrolment.h"
+#include "gate/steering_mandate.h"
 #include "tasks/ap_autoconfiguration_task.h"
 #include "tasks/capability_reporting_task.h"
 #include "tasks/controller_connectivity_task.h"
 #include "tasks/link_metrics_collection_task.h"
 #include "tasks/mld_unit_utils.h"
-#include "tasks/proxy_agent_dpp_task.h"
 #include "tasks/service_prioritization_task.h"
 #include "tasks/spectrum_inquiry_task.h"
 #include "tasks/traffic_separation_task.h"
@@ -120,13 +120,12 @@ const std::set<ieee1905_1::eMessageType> generic_ieee1905_message_types = {
     ieee1905_1::eMessageType::ACK_MESSAGE,
     ieee1905_1::eMessageType::LINK_METRIC_QUERY_MESSAGE,
     ieee1905_1::eMessageType::TOPOLOGY_DISCOVERY_MESSAGE,
-    ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE,
 };
 
 const std::set<ieee1905_1::eMessageType> easymesh_message_types = {
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE,
-    ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE,
-    ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE,
+    ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE,
+    ieee1905_1::eMessageType::AGENT_LIST_MESSAGE,
     ieee1905_1::eMessageType::MULTI_AP_POLICY_CONFIG_REQUEST_MESSAGE,
     ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE,
     ieee1905_1::eMessageType::AP_METRICS_QUERY_MESSAGE,
@@ -817,30 +816,15 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
             return true;
         }
 
-        // Update controller last contact time
-        if (db->controller_info.bridge_mac == src_mac) {
+        // Multicast discovery can continue even after the controller lost agent state.
+        if (dst_mac == db->bridge.mac && src_mac == db->controller_info.bridge_mac) {
             db->controller_info.last_controller_contact_time = std::chrono::steady_clock::now();
         }
     }
 
     switch (cmdu_rx.getMessageType()) {
-    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE: {
-        auto beerocks_header = message_com::parse_intel_vs_message(cmdu_rx);
-
-        if (!beerocks_header) {
-            LOG(ERROR) << "Not a vendor specific message";
-            return false;
-        }
-
-        if (beerocks_header->action() != beerocks_message::ACTION_CONTROL) {
-            LOG(ERROR) << "Unknown message, action: " << std::hex << int(beerocks_header->action());
-            return false;
-        }
-
-        m_task_pool.handle_cmdu(cmdu_rx, iface_index, dst_mac, src_mac,
-                                beerocks::net::FileDescriptor::invalid_descriptor, beerocks_header);
-        return true;
-    }
+    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE:
+        return false;
     case ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE:
         return handle_client_steering_request(cmdu_rx, src_mac);
     default: {
@@ -2241,9 +2225,7 @@ bool slave_thread::process_client_disconnection(const sClientDisconnection &noti
         db->erase_client(client_mac, bssid);
     }
 
-    // Notify controller.
-    if (!link_to_controller()) {
-        LOG(DEBUG) << "Controller is not connected";
+    if (!link_to_controller() || !radio || !gate::advertised_bssid(*radio, bssid)) {
         return true;
     }
 
@@ -2269,24 +2251,6 @@ bool slave_thread::process_client_disconnection(const sClientDisconnection &noti
     client_association_event_tlv->bssid()      = bssid;
     client_association_event_tlv->association_event() =
         wfa_map::tlvClientAssociationEvent::CLIENT_HAS_LEFT_THE_BSS;
-
-    if (!db->controller_info.prplmesh_controller) {
-        LOG(DEBUG) << "non-prplMesh, not adding ClientAssociationEvent VS TLV";
-    } else {
-        auto vs_tlv =
-            message_com::add_vs_tlv<beerocks_message::tlvVsClientAssociationEvent>(cmdu_tx);
-        if (!vs_tlv) {
-            LOG(ERROR) << "add_vs_tlv tlvVsClientAssociationEvent failed";
-            return false;
-        }
-
-        vs_tlv->mac()               = notification.mac;
-        vs_tlv->bssid()             = bssid;
-        vs_tlv->vap_id()            = notification.vap_id;
-        vs_tlv->disconnect_reason() = notification.reason;
-        vs_tlv->disconnect_source() = notification.source;
-        vs_tlv->disconnect_type()   = notification.type;
-    }
 
     send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
 
@@ -2741,15 +2705,7 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
                 LOG(WARNING) << "invalid vap_id " << vap_id << " for AP disabled notification";
             }
 
-            auto notification_out = message_com::create_vs_message<
-                beerocks_message::cACTION_CONTROL_HOSTAP_AP_DISABLED_NOTIFICATION>(cmdu_tx);
-            if (notification_out == nullptr) {
-                LOG(ERROR) << "Failed building message!";
-                return false;
-            }
-
-            notification_out->vap_id() = notification_in->vap_id();
-            send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
+            notify_topology_change();
         }
         break;
     }
@@ -2957,9 +2913,19 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             LOG(ERROR) << "addClass ACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE failed";
             return false;
         }
-        LOG(INFO) << "ACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE, rep_mode="
-                  << int(response_in->params().status_code);
+        auto db    = AgentDB::get();
+        auto offer = m_steering_cooldowns.find(response_in->params().mac);
+        if (!db->statuses.controller_connected || offer == m_steering_cooldowns.end() ||
+            !offer->second.accepts(db->controller_info.bridge_mac, response_in->params().source_bssid,
+                                   std::chrono::steady_clock::now())) {
+            return true;
+        }
+        auto radio = db->get_radio_by_mac(offer->second.source, AgentDB::eMacType::BSSID);
+        if (!radio || radio->front.iface_name != fronthaul_iface) {
+            return true;
+        }
 
+        // MID zero asks the broker for a new ID, independent of the mandate.
         if (!cmdu_tx.create(0, ieee1905_1::eMessageType::CLIENT_STEERING_BTM_REPORT_MESSAGE)) {
             LOG(ERROR) << "cmdu creation of type CLIENT_STEERING_BTM_REPORT_MESSAGE, has failed";
             return false;
@@ -2969,48 +2935,20 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             LOG(ERROR) << "addClass wfa_map::tlvSteeringBTMReport failed";
             return false;
         }
-        //TODO Add target BSSID
         steering_btm_report_tlv->sta_mac() = response_in->params().mac;
         steering_btm_report_tlv->btm_status_code() =
             static_cast<wfa_map::tlvSteeringBTMReport::eBTMStatusCode>(
                 response_in->params().status_code);
-        if (steering_btm_report_tlv->btm_status_code() == wfa_map::tlvSteeringBTMReport::ACCEPT) {
-            steering_btm_report_tlv->set_target_bssid(response_in->params().target_bssid);
+        if (steering_btm_report_tlv->btm_status_code() == wfa_map::tlvSteeringBTMReport::ACCEPT &&
+            !steering_btm_report_tlv->set_target_bssid(response_in->params().target_bssid)) {
+            return false;
         }
 
-        /*
-            If ACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE contains
-            non-zero MAC fill up BSSID (client associated with) for
-            CLIENT_STEERING_BTM_REPORT_MESSAGE otherwise find BSSID
-            in the AgentDB.
-        */
-        if (response_in->params().source_bssid != net::network_utils::ZERO_MAC) {
-            steering_btm_report_tlv->bssid() = response_in->params().source_bssid;
-        } else {
-            auto agent_db = AgentDB::get();
-
-            /*
-                For finding BSSID in AgentDB need to find STA entry.
-                STA entry can be found by checking associated clients list
-                per radio.
-            */
-            steering_btm_report_tlv->bssid() = net::network_utils::ZERO_MAC;
-            for (const auto &radio : agent_db->get_radios_list()) {
-                auto sta =
-                    find_if(radio->associated_clients.begin(), radio->associated_clients.end(),
-                            [&](const std::pair<sMacAddr, AgentDB::sRadio::sClient> &sta) {
-                                return sta.first == steering_btm_report_tlv->sta_mac();
-                            });
-                if (sta != radio->associated_clients.end()) {
-                    steering_btm_report_tlv->bssid() = sta->second.bssid;
-                    break;
-                }
-            }
+        steering_btm_report_tlv->bssid() = offer->second.source;
+        if (!send_cmdu_to_controller(fronthaul_iface, cmdu_tx)) {
+            return false;
         }
-
-        LOG(DEBUG) << "sending CLIENT_STEERING_BTM_REPORT_MESSAGE back to controller";
-        LOG(DEBUG) << "BTM report source bssid: " << steering_btm_report_tlv->bssid();
-        send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
+        offer->second.controller = {}; // Suppress duplicate reports, retain the cooldown.
         break;
     }
     case beerocks_message::ACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_CMD_RESPONSE: {
@@ -3236,8 +3174,8 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             LOG(WARNING) << "Failed to process client association for " << client_mac;
         }
 
-        if (!link_to_controller()) {
-            LOG(DEBUG) << "Controller is not connected";
+        if (!link_to_controller() || notification_in->is_mlo() ||
+            !gate::advertised_bssid(*radio, bssid)) {
             return true;
         }
 
@@ -3267,23 +3205,6 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             LOG(DEBUG) << "Added Client Association event TLV for Client: "
                        << client_association_event_tlv->client_mac();
 
-        if (!db->controller_info.prplmesh_controller) {
-            LOG(DEBUG) << "non-prlMesh, not adding ClientAssociationEvent VS TLV";
-        } else {
-            // Add vendor specific tlv
-            auto vs_tlv =
-                message_com::add_vs_tlv<beerocks_message::tlvVsClientAssociationEvent>(cmdu_tx);
-
-            if (!vs_tlv) {
-                LOG(ERROR) << "add_vs_tlv tlvVsClientAssociationEvent failed";
-                return false;
-            }
-
-            vs_tlv->mac()          = notification_in->mac();
-            vs_tlv->bssid()        = notification_in->bssid();
-            vs_tlv->vap_id()       = notification_in->vap_id();
-            vs_tlv->capabilities() = notification_in->capabilities();
-        }
         send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
 
         break;
@@ -5155,20 +5076,7 @@ bool slave_thread::send_cmdu_to_controller(const std::string &fronthaul_iface,
 {
     auto db = AgentDB::get();
     if (cmdu_tx.getMessageType() == ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE) {
-        if (!db->controller_info.prplmesh_controller) {
-            return true; // don't send VS messages to non prplmesh controllers
-        }
-        auto beerocks_header = message_com::get_beerocks_header(cmdu_tx);
-        if (!beerocks_header) {
-            LOG(ERROR) << "Failed getting beerocks_header!";
-            return false;
-        }
-
-        auto radio = db->radio(fronthaul_iface);
-        if (radio) {
-            beerocks_header->actionhdr()->radio_mac() = radio->front.iface_mac;
-        }
-        beerocks_header->actionhdr()->direction() = beerocks::BEEROCKS_DIRECTION_CONTROLLER;
+        return false;
     }
 
     const auto src_addr = db->bridge.mac;
@@ -5281,61 +5189,53 @@ bool slave_thread::handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx
     return true;
 }
 
-void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid)
+bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
+                                                  const sMacAddr &src_mac)
 {
-    const auto now = std::chrono::steady_clock::now();
-    auto db        = AgentDB::get();
-    beerocks_message::sNodeBssSteerRequest params{};
-    if (!db->steering_enabled || !gate::steering_opportunity(tlv, params)) {
-        return;
+    auto db = AgentDB::get();
+    if (!db->statuses.controller_connected || src_mac == network_utils::ZERO_MAC ||
+        src_mac != db->controller_info.bridge_mac) {
+        return false;
     }
 
-    auto radio = db->get_radio_by_mac(params.cur_bssid, AgentDB::eMacType::BSSID);
-    if (!radio || db->steering_policy.btm_steering_disallowed.count(params.mac) ||
-        !gate::consume_steering_beacon(*radio, db->controller_info.bridge_mac, params, now,
-                                       m_steering_cooldowns)) {
-        return;
+    auto requests = cmdu_rx.getClassList<wfa_map::tlvSteeringRequest>();
+    beerocks_message::sNodeBssSteerRequest params{};
+    if (requests.size() != 1 || cmdu_rx.getClass<wfa_map::tlvProfile2SteeringRequest>() ||
+        !gate::steering_mandate(*requests.front(), params)) {
+        return false;
+    }
+
+    const auto mid = cmdu_rx.getMessageId();
+    AgentDB::sAssociatedStaMetricIdentity identity;
+    const bool associated =
+        db->get_associated_sta_metric_identity(params.mac, params.cur_bssid, identity);
+    if (!gate::steering_ack(cmdu_tx, mid, params.mac, associated) ||
+        !send_cmdu_to_controller({}, cmdu_tx)) {
+        return false;
+    }
+    if (!associated || identity.is_mld || !db->steering_enabled ||
+        db->steering_policy.btm_steering_disallowed.count(params.mac)) {
+        return true;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    auto radio     = db->get_radio_by_mac(params.cur_bssid, AgentDB::eMacType::BSSID);
+    if (!radio || !gate::consume_steering_beacon(*radio, src_mac, params, now,
+                                                 m_steering_cooldowns)) {
+        return true;
     }
     auto request = message_com::create_vs_message<
         beerocks_message::cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST>(cmdu_tx, mid);
     if (!request) {
-        return;
+        return false;
     }
     request->params() = params;
-    if (send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx)) {
-        // Bound retries even if the controller restarts or loses the ACK.
-        m_steering_cooldowns[params.mac] = now + std::chrono::minutes(5);
-    }
-}
-
-bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
-                                                  const sMacAddr &src_mac)
-{
-    // A stale controller must not trigger a move or consume a cooldown.
-    if (src_mac == network_utils::ZERO_MAC ||
-        src_mac != AgentDB::get()->controller_info.bridge_mac) {
+    if (!send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx)) {
         return false;
     }
-    const auto mid = cmdu_rx.getMessageId();
-
-    // Retain only the voluntary, single-client opportunity used by the scoring task.
-    // Association control, mandates and profile-2 steering can force disconnections.
-    auto requests = cmdu_rx.getClassList<wfa_map::tlvSteeringRequest>();
-    if (!AgentDB::get()->statuses.controller_connected || requests.size() != 1 ||
-        cmdu_rx.getClass<wfa_map::tlvProfile2SteeringRequest>() ||
-        requests.front()->request_flags().request_mode ==
-            wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING) {
-        return false;
-    }
-
-    // Acknowledge even if the local policy declines the opportunity.
-    if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
-        !send_cmdu_to_controller({}, cmdu_tx)) {
-        return false;
-    }
-    handle_steering_opportunity(*requests.front(), mid);
-    return cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE) &&
-           send_cmdu_to_controller({}, cmdu_tx);
+    // A mandate has no Steering Completed message. Report only the client's BTM response.
+    m_steering_cooldowns[params.mac] = {now, params.cur_bssid, src_mac};
+    return true;
 }
 
 bool slave_thread::handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
@@ -5410,6 +5310,15 @@ bool slave_thread::handle_monitor_ap_metrics_response(const std::string &frontha
         return false;
     }
     return true;
+}
+
+void slave_thread::notify_topology_change()
+{
+    if (m_backhaul_manager_client && link_to_controller() &&
+        message_com::create_vs_message<beerocks_message::cACTION_BACKHAUL_TOPOLOGY_NOTIFICATION_COMMAND>(
+            cmdu_tx)) {
+        m_backhaul_manager_client->send_cmdu(cmdu_tx);
+    }
 }
 
 bool slave_thread::send_operating_channel_report(const std::string &fronthaul_iface)

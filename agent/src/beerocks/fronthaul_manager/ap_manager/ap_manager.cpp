@@ -989,7 +989,7 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
         if (!request->params().voluntary || request->params().disassoc_imminent ||
             request->params().disassoc_timer_ms || request->params().abridged ||
             !ap_wlan_hal->can_suggest_transition(it->first, request->params().mac)) {
-            LOG(INFO) << "Declining steering opportunity for " << request->params().mac;
+            LOG(INFO) << "Skipping BTM request for " << request->params().mac;
             return;
         }
 
@@ -1493,7 +1493,6 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
             return false;
         }
 
-        //TODO EasyMesh SteeringBTMReport should contain source BSSID and target BSSID
         auto msg = static_cast<bwl::sACTION_APMANAGER_CLIENT_BSS_STEER_RESPONSE *>(data);
         LOG(INFO) << "BSS_STEER_RESPONSE client " << msg->params.mac
                   << " status_code=" << int(msg->params.status_code);

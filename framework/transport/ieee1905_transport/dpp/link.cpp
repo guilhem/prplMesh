@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: BSD-2-Clause-Patent
+#include "link.h"
+#include "connector.h"
+#include "eapol.h"
+#include <algorithm>
+#include <chrono>
+#include <fcntl.h>
+#include <fstream>
+#include <openssl/ec.h>
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+#include <sstream>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace mesh_dpp {
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+using Context = std::unique_ptr<connector, decltype(&connector_free)>;
+constexpr Mac group{0x01, 0x80, 0xc2, 0, 0, 0x13};
+constexpr uint16_t search = 7, response = 8, direct = 0x802a, eapol = 0x8030;
+constexpr uint8_t chirp = 0xd3, dpp_frame = 0xd1, eapol_frame = 0xce;
+
+struct Identity {
+    char hex[513]{};
+    ~Identity() { OPENSSL_cleanse(hex, sizeof(hex)); }
+
+    bool load(const std::string &path, bool create)
+    {
+        struct stat st{};
+        if (lstat(path.c_str(), &st) || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() ||
+            (st.st_mode & 0022)) {
+            return false;
+        }
+        auto file = path + "/key";
+        int fd = open(file.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0 && errno == ENOENT && create) {
+            std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+                EVP_EC_gen("prime256v1"), EVP_PKEY_free);
+            unsigned char *der = nullptr;
+            int len = key ? i2d_PrivateKey(key.get(), &der) : -1;
+            if (len <= 0 || len > 256) {
+                OPENSSL_clear_free(der, len > 0 ? len : 0);
+                return false;
+            }
+            fd = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+            bool ok = fd >= 0 && write(fd, der, len) == len && !fsync(fd);
+            OPENSSL_clear_free(der, len);
+            if (fd < 0 || close(fd) || !ok) {
+                return false;
+            }
+            return load(path, false);
+        }
+        if (fd < 0) {
+            return false;
+        }
+        unsigned char der[256]{};
+        bool valid = !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+                     !(st.st_mode & 0077) && st.st_size > 0 && st.st_size <= 256 &&
+                     read(fd, der, sizeof(der)) == st.st_size;
+        close(fd);
+        if (valid) {
+            for (off_t i = 0; i < st.st_size; ++i) {
+                snprintf(hex + 2 * i, 3, "%02x", der[i]);
+            }
+        }
+        OPENSSL_cleanse(der, sizeof(der));
+        return valid;
+    }
+};
+
+bool parse_mac(const std::string &s, Mac &mac)
+{
+    if (s.size() != 17) {
+        return false;
+    }
+    for (size_t i = 0; i < 6; ++i) {
+        unsigned int octet;
+        if ((i && s[3*i-1] != ':') || !isxdigit(static_cast<unsigned char>(s[3*i])) ||
+            !isxdigit(static_cast<unsigned char>(s[3*i+1])) ||
+            sscanf(s.c_str() + 3*i, "%2x", &octet) != 1) {
+            return false;
+        }
+        mac[i] = octet;
+    }
+    return mac != Mac{} && !(mac[0] & 1);
+}
+
+uint16_t word(const Bytes &m, size_t i) { return uint16_t(m[i]) << 8 | m[i+1]; }
+
+Bytes header(uint16_t type, uint16_t mid)
+{
+    return {0, 0, uint8_t(type >> 8), uint8_t(type), uint8_t(mid >> 8), uint8_t(mid),
+            0, uint8_t(type == search ? 0xc0 : 0x80)};
+}
+
+void append(Bytes &m, uint8_t type, const Bytes &data)
+{
+    m.insert(m.end(), {type, uint8_t(data.size() >> 8), uint8_t(data.size())});
+    m.insert(m.end(), data.begin(), data.end());
+}
+
+bool fields(const Bytes &m, uint8_t wanted, Bytes &value)
+{
+    if (m.size() < 11 || m[0] || m[1] || m[6] || (m[7] & 0xbf) != 0x80 ||
+        m[m.size()-1] || m[m.size()-2] || m[m.size()-3]) {
+        return false;
+    }
+    const size_t end = m.size() - 3;
+    bool found = false;
+    for (size_t off = 8; off < end;) {
+        if (end - off < 3 || !m[off] || m[off] == 0x0b || m[off] == 0x11) {
+            return false; // no vendor extensions or WSC
+        }
+        size_t next = off + 3 + word(m, off + 1);
+        if (next > end) {
+            return false;
+        }
+        if (m[off] == wanted) {
+            if (found || next == off + 3) {
+                return false;
+            }
+            found = true;
+            value.assign(m.begin() + off + 3, m.begin() + next);
+        }
+        off = next;
+    }
+    return true;
+}
+
+bool permitted(const Bytes &m)
+{
+    Bytes ch;
+    if (!fields(m, chirp, ch) || !ch.empty()) {
+        return false;
+    }
+    switch (word(m, 2)) {
+    case 0: case 1: case 2: case 3: case 5: case 6: case search: case response:
+    case 0x000d: case 0x000e: case 0x8000: case 0x8001: case 0x8002: case 0x8008:
+    case 0x800f: case 0x8010: case 0x8027: case 0x8028: case 0x8043:
+    case 0x8009: case 0x800a: case 0x800b: case 0x800c: case 0x800d: case 0x800e:
+    case 0x8011: case 0x8012: case 0x8014: case 0x8015: case 0x8017:
+    case 0x8022: case 0x8024: case 0x8025: case 0x802c: case 0x802d: case 0x802e:
+    case 0x8035:
+        return true;
+    case 0x8003: // Only metric reporting, with no second policy TLV.
+        return m.size() >= 14 && m[8] == 0x8a && m.size() == size_t(14) + word(m, 9);
+    default:
+        return false;
+    }
+}
+} // namespace
+
+std::string bootstrap_uri(const std::string &path)
+{
+    Identity id;
+    auto slash = path.find_last_of('/');
+    if (slash != std::string::npos && slash > 0) {
+        const auto parent = path.substr(0, slash);
+        struct stat st{};
+        if ((mkdir(parent.c_str(), 0700) && errno != EEXIST) || lstat(parent.c_str(), &st) ||
+            !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022)) {
+            return {};
+        }
+    }
+    if ((mkdir(path.c_str(), 0700) && errno != EEXIST) || !id.load(path, true)) {
+        return {};
+    }
+    Context ctx(connector_new(id.hex, nullptr, 0), connector_free);
+    return ctx ? connector_uri(ctx.get()) : "";
+}
+
+struct Link::Impl {
+    struct Peer {
+        std::string uri;
+        Context ctx{nullptr, connector_free};
+        std::unique_ptr<Eapol> exchange;
+        Bytes hash;
+        Clock::time_point retry{}, last{};
+        bool active = false;
+        bool answered = false;
+        bool rotate = false;
+        uint16_t mid = 0;
+    };
+
+    Mac local;
+    bool controller;
+    Identity id;
+    Protection protection;
+    Key gtk{};
+    std::map<Mac, Peer> peers;
+    uint16_t mid = 0;
+    bool valid = false;
+
+    Impl(const Mac &mac, bool master, const std::string &path) : local(mac), controller(master)
+    {
+        if (local == Mac{} || local[0] & 1 || !id.load(path, false) ||
+            RAND_bytes(reinterpret_cast<unsigned char *>(&mid), sizeof(mid)) != 1 ||
+            (master && RAND_bytes(gtk.data(), gtk.size()) != 1)) {
+            return;
+        }
+        auto file = path + "/peers";
+        struct stat st{};
+        if (lstat(file.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+            (st.st_mode & 0022) || st.st_size > 65536) {
+            return;
+        }
+        std::ifstream input(file);
+        std::string line;
+        while (std::getline(input, line)) {
+            std::istringstream row(line);
+            std::string address, uri, extra;
+            Mac al{};
+            if (!(row >> address) || address[0] == '#') {
+                continue;
+            }
+            if (!(row >> uri) || row >> extra || !parse_mac(address, al) || al == local ||
+                peers.count(al) || uri.size() > 1024 || uri.find('\0') != std::string::npos) {
+                return;
+            }
+            Context ctx(connector_new(id.hex, uri.c_str(), master), connector_free);
+            if (!ctx) {
+                return;
+            }
+            const auto *digest = connector_chirp(ctx.get());
+            Bytes hash{0x40, 32};
+            hash.insert(hash.end(), digest, digest + 32);
+            for (auto &entry : peers) {
+                if (entry.second.hash == hash) {
+                    return;
+                }
+            }
+            auto &peer = peers[al];
+            peer.uri = uri;
+            peer.hash = hash;
+        }
+        valid = input.eof() && (master ? !peers.empty() : peers.size() == 1);
+    }
+    ~Impl() { OPENSSL_cleanse(gtk.data(), gtk.size()); }
+
+    void announce(Peer &p, const Mac &dst, const Send &send)
+    {
+        Bytes m = header(controller ? response : search, p.mid);
+        if (controller) {
+            append(m, 0x0f, {0});
+            append(m, 0x10, {0});
+            append(m, 0x80, {1, 0});
+            append(m, 0xa9, {0, 0, 0});
+            append(m, 0xdd, {0x80});
+        } else {
+            append(m, 1, Bytes(local.begin(), local.end()));
+            append(m, 0x0d, {0});
+            append(m, 0x0e, {0});
+            append(m, 0x80, {1, 1});
+            append(m, 0x81, {1, 0});
+        }
+        append(m, 0xb3, {3});
+        append(m, chirp, p.hash);
+        append(m, 0, {});
+        send(dst, m);
+    }
+
+    void frame(const Mac &dst, uint16_t type, const Bytes &payload, const Send &send)
+    {
+        auto m = header(type, ++mid);
+        append(m, type == direct ? dpp_frame : eapol_frame, payload);
+        append(m, 0, {});
+        send(dst, m);
+    }
+
+    void begin(Peer &p)
+    {
+        p.exchange.reset();
+        p.ctx.reset(connector_new(id.hex, p.uri.c_str(), controller));
+        p.retry = Clock::now() + 10s;
+        p.answered = false;
+        p.rotate = false;
+    }
+
+    void authenticate(const Mac &src, Peer &p, const Bytes &in, const Send &send)
+    {
+        if (!p.ctx) {
+            return;
+        }
+        Bytes out(4096);
+        int n = connector_step(p.ctx.get(), in.empty() ? nullptr : in.data(), in.size(),
+                               out.data(), out.size());
+        if (n < 0) {
+            p.ctx.reset();
+            return;
+        }
+        out.resize(n);
+        bool discover = !controller && n >= 8 && out[1] == 9 && out[7] == 11;
+        Key pmk{};
+        Pmkid pmkid{};
+        if (!connector_pmk(p.ctx.get(), pmk.data(), pmkid.data())) {
+            p.exchange = std::make_unique<Eapol>(controller ? local : src, controller ? src : local,
+                                                  pmk, pmkid);
+            OPENSSL_cleanse(pmk.data(), pmk.size());
+            p.ctx.reset();
+        }
+        if (n) {
+            frame(src, direct, out, send);
+        }
+        if (discover) {
+            authenticate(src, p, {}, send);
+        } else if (controller && p.exchange) {
+            // A rebooted agent loses its multicast counter. Give the group
+            // fresh key material before accepting its first new Search.
+            Key next{};
+            p.rotate = p.active;
+            if ((!p.rotate || RAND_bytes(next.data(), next.size()) == 1) &&
+                p.exchange->start(p.rotate ? next : gtk, 1, out)) {
+                frame(src, eapol, out, send);
+            }
+            OPENSSL_cleanse(next.data(), next.size());
+        }
+    }
+
+    void handshake(const Mac &src, Peer &p, const Bytes &in, const Send &send)
+    {
+        Bytes out;
+        if (!p.exchange || !p.exchange->receive(in, out)) {
+            return;
+        }
+        if (p.exchange->established()) {
+            if (controller && p.rotate) {
+                // Commit rotation only after a valid M4. Other agents must
+                // repeat wired onboarding before resuming protected traffic.
+                gtk = p.exchange->gtk();
+                for (auto &[mac, other] : peers) {
+                    if (mac != src) {
+                        other.active = false;
+                        other.exchange.reset();
+                        other.ctx.reset();
+                        protection.erase(mac);
+                    }
+                }
+            }
+            protection.install(src, p.exchange->tk(), p.exchange->gtk(), p.exchange->gtk_id());
+            p.active = true;
+            p.last = Clock::now();
+            p.retry = p.last + 1s;
+            p.exchange.reset();
+        }
+        if (!out.empty()) {
+            frame(src, eapol, out, send);
+        }
+    }
+};
+
+Link::Link(const Mac &local, bool controller, const std::string &path)
+    : impl(std::make_unique<Impl>(local, controller, path)) {}
+Link::~Link() = default;
+bool Link::ready() const { return impl->valid; }
+
+void Link::tick(const Send &send)
+{
+    if (!ready()) {
+        return;
+    }
+    auto now = Clock::now();
+    if (impl->controller) {
+        for (auto &entry : impl->peers) {
+            if (now >= entry.second.retry) {
+                entry.second.ctx.reset();
+                entry.second.exchange.reset();
+            }
+        }
+        return;
+    }
+    auto &p = impl->peers.begin()->second;
+    if (now < p.retry || (p.active && now < p.last + 180s)) {
+        return;
+    }
+    impl->begin(p);
+    p.mid = ++impl->mid;
+    if (p.ctx) {
+        impl->announce(p, group, send);
+    }
+}
+
+bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
+{
+    auto it = impl->peers.find(src);
+    if (!ready() || it == impl->peers.end() || (dst != impl->local && dst != group) ||
+        m.size() < 11 || m.size() > UINT16_MAX) {
+        return false;
+    }
+    auto &p = it->second;
+    auto type = word(m, 2);
+    auto now = Clock::now();
+    if (type == search || type == response) {
+        Bytes hash;
+        if (!fields(m, chirp, hash)) {
+            return false;
+        }
+        if (!hash.empty()) {
+            if (hash != p.hash) {
+                return false;
+            }
+            Bytes al, profile, security;
+            if (!fields(m, 0xb3, profile) || profile != Bytes{3}) {
+                return false;
+            }
+            if (impl->controller && type == search && dst == group && now >= p.retry &&
+                fields(m, 1, al) && al == Bytes(src.begin(), src.end())) {
+                impl->begin(p);
+                p.mid = word(m, 4);
+                impl->announce(p, src, send);
+                impl->authenticate(src, p, {}, send);
+            } else if (!impl->controller && type == response && dst == impl->local &&
+                       word(m, 4) == p.mid && now < p.retry && p.ctx &&
+                       fields(m, 0xa9, security) && security == Bytes{0, 0, 0}) {
+                p.answered = true;
+            }
+            return false;
+        }
+    }
+    if (type == direct || type == eapol) {
+        Bytes data;
+        if (now >= p.retry || dst == group || (!impl->controller && !p.answered) ||
+            !fields(m, type == direct ? dpp_frame : eapol_frame, data) ||
+            data.empty() || m.size() != data.size() + 14) {
+            return false;
+        }
+        if (type == direct) {
+            impl->authenticate(src, p, data, send);
+        } else {
+            impl->handshake(src, p, data, send);
+        }
+        return false;
+    }
+    if (!p.active || !impl->protection.open(src, dst, m) || !permitted(m)) {
+        return false;
+    }
+    // A group member must never claim a different AL identity in discovery.
+    if (type == search || type == 0 || type == 1) {
+        Bytes al;
+        if (!fields(m, 1, al) || al != Bytes(src.begin(), src.end())) {
+            return false;
+        }
+    }
+    if ((type == response && impl->controller) || (type == search && !impl->controller)) {
+        return false;
+    }
+    if (type != response && dst != group) {
+        p.last = now;
+    }
+    return true;
+}
+
+bool Link::transmit(const Mac &src, const Mac &dst, Bytes &m)
+{
+    if (!ready() || src != impl->local || !permitted(m)) {
+        return false;
+    }
+    auto active = [&dst](const auto &entry) {
+        return (dst == group || entry.first == dst) && entry.second.active;
+    };
+    return std::any_of(impl->peers.begin(), impl->peers.end(), active) &&
+           impl->protection.seal(src, dst, m);
+}
+} // namespace mesh_dpp

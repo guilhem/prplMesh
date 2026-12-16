@@ -32,7 +32,7 @@ public:
 
 private:
     bool bss_info_config_change();
-    bool send_ap_config_renew_msg();
+    bool refresh_bss_info();
 
     std::shared_ptr<beerocks::wbapi::AmbiorixClient> m_ambiorix_cl = nullptr;
     son::db *m_ctx_wifi_db;

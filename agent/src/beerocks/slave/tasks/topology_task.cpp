@@ -11,7 +11,7 @@
 #include "../backhaul_manager/backhaul_manager.h"
 #include "../helpers/media_type.h"
 #include "../son_slave_thread.h"
-#include "multi_vendor.h"
+#include "../gate/dpp_enrolment.h"
 
 #include <bcl/network/network_utils.h>
 #include <bpl/bpl_cfg.h>
@@ -43,7 +43,6 @@
 using namespace beerocks;
 using namespace net;
 using namespace son;
-using namespace multi_vendor;
 
 constexpr uint8_t TOPOLOGY_DISCOVERY_TX_CYCLE_SEC     = 60;
 constexpr uint8_t TOPOLOGY_NOTIFICATION_MAX_DELAY_SEC = 1;
@@ -295,6 +294,14 @@ void TopologyTask::handle_topology_discovery(ieee1905_1::CmduMessageRx &cmdu_rx,
 void TopologyTask::handle_topology_query(ieee1905_1::CmduMessageRx &cmdu_rx,
                                          const sMacAddr &src_mac)
 {
+    {
+        auto db = AgentDB::get();
+        if (!db->statuses.controller_connected || src_mac != db->controller_info.bridge_mac) {
+            return;
+        }
+        // Topology queries arrive on the backhaul broker socket.
+        db->controller_info.last_controller_contact_time = std::chrono::steady_clock::now();
+    }
     const auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "Received TOPOLOGY_QUERY_MESSAGE, mid=" << std::hex << mid;
     auto cmdu_tx_header =
@@ -337,68 +344,21 @@ void TopologyTask::handle_topology_query(ieee1905_1::CmduMessageRx &cmdu_rx,
         return;
     }
 
-    if (!add_vs_tlv_bssid_iface_mapping()) {
-        LOG(ERROR) << "Failed to add VS TLV BSSID iface mapping";
-        return;
-    }
-
-    if (!slave_thread::add_agent_ap_mld_configuration_tlv(m_cmdu_tx)) {
-        LOG(ERROR) << "Failed to add Agent AP MLD Configuration TLV";
-        return;
-    }
-
-    if (!slave_thread::add_backhaul_sta_mld_configuration_tlv(m_cmdu_tx)) {
-        LOG(ERROR) << "Failed to add Backhaul STA MLD Configuration TLV";
-        return;
-    }
-
-    if (!add_assoc_sta_mld_config_reports()) {
-        LOG(ERROR) << "Failed to add Associated STA MLD Configuration reports";
-        return;
-    }
-
     if (!add_backhaul_sta_radio_capabilities()) {
         LOG(ERROR) << "Failed to add Backhaul STA Capabilities TLV";
         return;
     }
 
-    // In R1,R4 testbeds tshark version could not handle this TLV, skip adding if we are in R1,R4 test beds.
     auto db = AgentDB::get();
-    if (!db->device_conf.certification_mode ||
-        db->device_conf.certification_program == std::string("mapr6")) {
-        if (!add_bss_configuration_report_tlv()) {
-            LOG(ERROR) << "Failed to add BSS Configuration Report TLV";
-            return;
-        }
+    if (!gate::add_bss_report(m_cmdu_tx, db->get_radios_list())) {
+        LOG(ERROR) << "Failed adding BSS Configuration Report";
+        return;
     }
-
-    auto multiap_profile_tlv = cmdu_rx.getClass<wfa_map::tlvProfile2MultiApProfile>();
-    if (multiap_profile_tlv) {
-        if (db->controller_info.bridge_mac == src_mac) {
-            db->controller_info.profile_support = multiap_profile_tlv->profile();
-            if (db->controller_info.profile_support ==
-                wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1) {
-                db->controller_info.profile_support =
-                    wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1_AS_OF_R4;
-            }
-        }
-        auto tlvProfile2MultiApProfile = m_cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
-        if (!tlvProfile2MultiApProfile) {
-            LOG(ERROR) << "addClass wfa_map::tlvProfile2MultiApProfile failed";
-            return;
-        }
-        tlvProfile2MultiApProfile->profile() = db->device_conf.multi_ap_profile;
-    } else {
-        if (db->controller_info.bridge_mac == src_mac) {
-            db->controller_info.profile_support =
-                wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1;
-        }
+    auto profile = m_cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
+    if (!profile) {
+        return;
     }
-
-    if (!multi_vendor::tlvf_handler::add_vs_tlv(
-            m_cmdu_tx, ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE)) {
-        LOG(ERROR) << "Failed adding few TLVs in TOPOLOGY_RESPONSE_MESSAGE";
-    }
+    profile->profile() = wfa_map::tlvProfile2MultiApProfile::MULTIAP_PROFILE_3;
 
     LOG(DEBUG) << "Sending topology response message, mid=" << std::hex << mid;
     m_btl_ctx.send_cmdu_to_broker(m_cmdu_tx, src_mac, db->bridge.mac);
@@ -680,7 +640,7 @@ TopologyTask::sAdvertisedLocalInterfaces TopologyTask::collect_advertised_local_
 
         /* fronthaul interfaces */
         for (beerocks::AgentDB::sRadio::sFront::sBssid &bssid : radio->front.bssids) {
-            if ((bssid.mac != network_utils::ZERO_MAC) && !bssid.ssid.empty() && bssid.enabled) {
+            if (gate::advertised_bss(*radio, bssid)) {
                 info.ifname          = bssid.iface_name;
                 info.is_backhaul     = false;
                 iface_map[bssid.mac] = info;
@@ -1073,15 +1033,6 @@ bool TopologyTask::add_supported_service_tlv()
     }
     services.push_back(eSupportedService::MULTI_AP_AGENT);
 
-    // The EM_AP_* values are reserved in the spec, do not advertise in cert
-    // They fails the WFA testbed devices, i.e. Mediatek Agent fails to parse
-    if (!db->device_conf.certification_mode) {
-        if (is_local_prpl_controller) {
-            services.push_back(eSupportedService::EM_AP_CONTROLLER);
-        }
-        services.push_back(eSupportedService::EM_AP_AGENT);
-    }
-
     if (!tlvSupportedService->alloc_supported_service_list(services.size())) {
         LOG(ERROR) << "alloc_supported_service_list failed";
         return false;
@@ -1121,10 +1072,7 @@ bool TopologyTask::add_ap_operational_bss_tlv()
         auto radio_list         = tlvApOperationalBSS->create_radio_list();
         radio_list->radio_uid() = radio->front.iface_mac;
         for (const auto &bssid : radio->front.bssids) {
-            if (bssid.mac == network_utils::ZERO_MAC) {
-                continue;
-            }
-            if (bssid.ssid.empty()) {
+            if (!gate::advertised_bss(*radio, bssid)) {
                 continue;
             }
             auto radio_bss_list           = radio_list->create_radio_bss_list();
@@ -1143,290 +1091,53 @@ bool TopologyTask::add_associated_clients_tlv()
 {
     auto db = AgentDB::get();
 
-    // The Multi-AP Agent shall include an Associated Clients TLV in the message if there is at
-    // least one 802.11 client directly associated with any of the BSS(s) that is operated by the
-    // Multi-AP Agent.
-    bool include_associated_clients_tlv = false;
+    std::shared_ptr<wfa_map::tlvAssociatedClients> clients;
+    const auto now = std::chrono::steady_clock::now();
     for (const auto radio : db->get_radios_list()) {
         if (!radio) {
             continue;
         }
-        if (radio->associated_clients.size() > 0 || db->associated_sta_mlds.size() > 0) {
-            include_associated_clients_tlv = true;
-            break;
-        }
-    }
-
-    if (include_associated_clients_tlv) {
-        LOG(DEBUG) << "At least one client is associated, Associated Clients TLV will be added";
-        auto tlvAssociatedClients = m_cmdu_tx.addClass<wfa_map::tlvAssociatedClients>();
-        if (!tlvAssociatedClients) {
-            LOG(ERROR) << "addClass wfa_map::tlvAssociatedClients failed";
-            return false;
-        }
-
-        // Get current time to compute elapsed time since last client association
-        auto now = std::chrono::steady_clock::now();
-
-        // copied list to mld stations
-        auto sta_mld_list = db->associated_sta_mlds;
-
-        // Fill in Associated Clients TLV
-        for (const auto radio : db->get_radios_list()) {
-            if (!radio) {
+        for (const auto &bss : radio->front.bssids) {
+            if (!gate::advertised_bss(*radio, bss)) {
                 continue;
             }
-
-            for (const auto &bssid : radio->front.bssids) {
-                if (bssid.mac == network_utils::ZERO_MAC) {
+            if (std::none_of(radio->associated_clients.begin(), radio->associated_clients.end(),
+                             [&](const auto &sta) { return sta.second.bssid == bss.mac; })) {
+                continue;
+            }
+            if (!clients) {
+                clients = m_cmdu_tx.addClass<wfa_map::tlvAssociatedClients>();
+                if (!clients) {
+                    return false;
+                }
+            }
+            auto entry = clients->create_bss_list();
+            if (!entry) {
+                return false;
+            }
+            entry->bssid() = bss.mac;
+            for (const auto &sta : radio->associated_clients) {
+                if (sta.second.bssid != bss.mac) {
                     continue;
                 }
-                if (bssid.ssid.empty()) {
-                    continue;
+                auto info = entry->create_clients_associated_list();
+                if (!info) {
+                    return false;
                 }
-
-                auto bss_list     = tlvAssociatedClients->create_bss_list();
-                bss_list->bssid() = bssid.mac;
-
-                for (const auto &associated_client_entry : radio->associated_clients) {
-                    if (associated_client_entry.second.bssid != bssid.mac) {
-                        continue;
-                    }
-
-                    auto client_info = bss_list->create_clients_associated_list();
-
-                    auto &association_time = associated_client_entry.second.association_time;
-                    auto elapsed =
-                        std::chrono::duration_cast<std::chrono::seconds>(now - association_time)
-                            .count();
-                    if ((elapsed < 0) || (elapsed > UINT16_MAX)) {
-                        elapsed = UINT16_MAX;
-                    }
-
-                    client_info->mac()                             = associated_client_entry.first;
-                    client_info->time_since_last_association_sec() = elapsed;
-                    LOG(DEBUG) << "Adding client_info for client " << client_info->mac();
-
-                    bss_list->add_clients_associated_list(client_info);
-                }
-
-                // Check if any MLD STA connected to same BSSID as their AP MLD MAC
-                for (const auto &sta_mld : db->associated_sta_mlds) {
-                    if (bssid.mac == sta_mld.second.mld_config.ap_mld_mac) {
-                        auto client_info = bss_list->create_clients_associated_list();
-
-                        auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-                                           now - sta_mld.second.association_time)
-                                           .count();
-                        if ((elapsed < 0) || (elapsed > UINT16_MAX)) {
-                            elapsed = UINT16_MAX;
-                        }
-
-                        client_info->mac()                             = sta_mld.first;
-                        client_info->time_since_last_association_sec() = elapsed;
-                        LOG(DEBUG) << "Adding MLO client_info for client " << client_info->mac()
-                                   << " AP MLD: " << sta_mld.second.mld_config.ap_mld_mac;
-
-                        bss_list->add_clients_associated_list(client_info);
-
-                        // clear mld sta from copied list
-                        sta_mld_list.erase(sta_mld.first);
-                    }
-                }
-                tlvAssociatedClients->add_bss_list(bss_list);
-            }
-        }
-
-        // This section is added for systems which have unique AP MLD MAC Addresses
-        // Below MLD STA check will not find any occurrence
-        // New BSS Lists needs to be created with MLD MACs
-        if (sta_mld_list.size() == 0) {
-            return true;
-        }
-
-        // Check unique AP MLD MAC addresses from BSSIDs
-        for (const auto &ap_mld : db->ap_mld_configurations) {
-
-            auto bss_list     = tlvAssociatedClients->create_bss_list();
-            bss_list->bssid() = ap_mld.mld_config.mld_mac;
-
-            for (auto sta_mld_itr = sta_mld_list.begin(); sta_mld_itr != sta_mld_list.end();) {
-
-                if (ap_mld.mld_config.mld_mac == sta_mld_itr->second.mld_config.ap_mld_mac) {
-                    auto client_info = bss_list->create_clients_associated_list();
-                    auto elapsed     = std::chrono::duration_cast<std::chrono::seconds>(
-                                       now - sta_mld_itr->second.association_time)
-                                       .count();
-                    if ((elapsed < 0) || (elapsed > UINT16_MAX)) {
-                        elapsed = UINT16_MAX;
-                    }
-
-                    client_info->mac()                             = sta_mld_itr->first;
-                    client_info->time_since_last_association_sec() = elapsed;
-                    LOG(DEBUG) << "Adding MLO client_info for client " << client_info->mac()
-                               << " AP MLD: " << sta_mld_itr->second.mld_config.ap_mld_mac;
-
-                    bss_list->add_clients_associated_list(client_info);
-                    sta_mld_itr = sta_mld_list.erase(sta_mld_itr);
-                } else {
-                    sta_mld_itr++;
+                auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                                   now - sta.second.association_time).count();
+                info->mac() = sta.first;
+                info->time_since_last_association_sec() =
+                    elapsed < 0 || elapsed > UINT16_MAX ? UINT16_MAX : elapsed;
+                if (!entry->add_clients_associated_list(info)) {
+                    return false;
                 }
             }
-            tlvAssociatedClients->add_bss_list(bss_list);
-        }
-    }
-    return true;
-}
-
-bool TopologyTask::add_vs_tlv_bssid_iface_mapping()
-{
-    auto vs_tlv = message_com::add_vs_tlv<beerocks_message::tlvVsBssidIfaceMapping>(m_cmdu_tx);
-    if (!vs_tlv) {
-        LOG(ERROR) << "Failed to allocate tlvBssidIfaceMapping";
-        return false;
-    }
-
-    auto db = AgentDB::get();
-    const auto has_identity = [](const auto &bss) {
-        return bss.mac != net::network_utils::ZERO_MAC && !bss.iface_name.empty();
-    };
-    size_t count = 0;
-    for (const auto radio : db->get_radios_list()) {
-        if (radio) {
-            count += std::count_if(radio->front.bssids.begin(), radio->front.bssids.end(),
-                                   has_identity);
-        }
-    }
-    if (count && !vs_tlv->alloc_bssid_vap_id_map(count)) {
-        LOG(ERROR) << "Cannot allocate BSSID mapping for " << count << " interfaces";
-        return false;
-    }
-
-    size_t filled = 0;
-    for (const auto radio : db->get_radios_list()) {
-        if (!radio) {
-            continue;
-        }
-        for (size_t vap_id = 0; vap_id < radio->front.bssids.size(); ++vap_id) {
-            const auto &bss = radio->front.bssids[vap_id];
-            if (!has_identity(bss)) {
-                continue;
-            }
-            auto entry = vs_tlv->bssid_vap_id_map(filled++);
-            if (!std::get<0>(entry)) {
-                return false;
-            }
-            auto &mapping    = std::get<1>(entry);
-            mapping.bssid    = bss.mac;
-            mapping.vap_id   = vap_id;
-            mapping.sae_mode = bss.enabled && bss.fronthaul_bss ? bss.sae_mode : 0;
-        }
-    }
-    return true;
-}
-
-bool TopologyTask::add_assoc_sta_mld_config_reports()
-{
-    auto db(AgentDB::get());
-
-    for (const auto &sta_mld : db->associated_sta_mlds) {
-        auto tlvAssociatedStaMldConfigurationReport =
-            m_cmdu_tx.addClass<wfa_map::tlvAssociatedStaMldConfigurationReport>();
-        if (!tlvAssociatedStaMldConfigurationReport) {
-            LOG(ERROR) << "addClass wfa_map::tlvAssociatedStaMldConfigurationReport failed";
-            return false;
-        }
-
-        tlvAssociatedStaMldConfigurationReport->sta_mld_mac_addr() =
-            sta_mld.second.mld_config.sta_mld_mac;
-
-        tlvAssociatedStaMldConfigurationReport->ap_mld_mac_addr() =
-            sta_mld.second.mld_config.ap_mld_mac;
-
-        if (sta_mld.second.mld_config.mld_mode & beerocks::MLO_MODE_STR) {
-            tlvAssociatedStaMldConfigurationReport->modes().str = 1;
-        }
-
-        if (sta_mld.second.mld_config.mld_mode & beerocks::MLO_MODE_NSTR) {
-            tlvAssociatedStaMldConfigurationReport->modes().nstr = 1;
-        }
-
-        if (sta_mld.second.mld_config.mld_mode & beerocks::MLO_MODE_EMLSR) {
-            tlvAssociatedStaMldConfigurationReport->modes().emlsr = 1;
-        }
-
-        if (sta_mld.second.mld_config.mld_mode & beerocks::MLO_MODE_EMLMR) {
-            tlvAssociatedStaMldConfigurationReport->modes().emlmr = 1;
-        }
-
-        for (const auto &affiliated_sta_conf : sta_mld.second.affiliated_stas) {
-            auto affiliated_sta(tlvAssociatedStaMldConfigurationReport->create_affiliated_sta());
-            if (!affiliated_sta) {
-                LOG(ERROR) << "create_affiliated_sta failed";
-                return false;
-            }
-
-            affiliated_sta->bssid() = affiliated_sta_conf.bssid;
-            affiliated_sta->mac()   = affiliated_sta_conf.affiliated_sta_mac;
-            if (!tlvAssociatedStaMldConfigurationReport->add_affiliated_sta(affiliated_sta)) {
-                LOG(ERROR)
-                    << "add_affiliated_sta() in tlvAssociatedStaMldConfigurationReport failed";
+            if (!clients->add_bss_list(entry)) {
                 return false;
             }
         }
     }
-
-    return true;
-}
-
-bool TopologyTask::add_bss_configuration_report_tlv()
-{
-    auto db     = AgentDB::get();
-    auto radios = db->get_radios_list();
-
-    if (radios.size() == 0) {
-        LOG(ERROR) << "add_bss_configuration_report_tlv(): no radios found in db";
-        return true;
-    }
-
-    auto tlvBssConfigurationReport = m_cmdu_tx.addClass<wfa_map::tlvBssConfigurationReport>();
-    if (!tlvBssConfigurationReport) {
-        LOG(ERROR) << "addClass wfa_map::tlvBssConfigurationReport failed";
-        return false;
-    }
-
-    for (const auto radio : radios) {
-        if (!radio || radio->front.iface_mac == network_utils::ZERO_MAC) {
-            continue;
-        }
-
-        auto radio_entry    = tlvBssConfigurationReport->create_radios();
-        radio_entry->ruid() = radio->front.iface_mac;
-        for (const auto &bssid : radio->front.bssids) {
-            if (bssid.mac == network_utils::ZERO_MAC || bssid.ssid.empty()) {
-                continue;
-            }
-
-            auto bss_info     = radio_entry->create_bss_info();
-            bss_info->bssid() = bssid.mac;
-
-            auto &bss_info_ie = bss_info->bss_ie();
-
-            bss_info_ie.backhaul_bss      = bssid.backhaul_bss;
-            bss_info_ie.fronthaul_bss     = bssid.fronthaul_bss;
-            bss_info_ie.r1_disallowed     = bssid.backhaul_bss_disallow_profile1_agent_association;
-            bss_info_ie.r2_disallowed     = bssid.backhaul_bss_disallow_profile2_agent_association;
-            bss_info_ie.multiple_bssid    = 0;
-            bss_info_ie.transmitted_bssid = 0;
-
-            bss_info->set_ssid(bssid.ssid);
-
-            radio_entry->add_bss_info(bss_info);
-        }
-
-        tlvBssConfigurationReport->add_radios(radio_entry);
-    }
-
     return true;
 }
 

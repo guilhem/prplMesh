@@ -1301,154 +1301,45 @@ void son_management::handle_bml_message(int sd, std::shared_ptr<beerocks_header>
         controller_ctx->send_cmdu(sd, cmdu_tx);
         break;
     }
+    // Local control clients cannot stage credentials or change Wi-Fi on a peer.
     case beerocks_message::ACTION_BML_WIFI_CREDENTIALS_SET_REQUEST: {
-        LOG(TRACE) << "ACTION_BML_WIFI_CREDENTIALS_SET_REQUEST";
-        son::wireless_utils::sBssInfoConf wifi_credentials;
-
-        auto request =
-            beerocks_header->addClass<beerocks_message::cACTION_BML_WIFI_CREDENTIALS_SET_REQUEST>();
-        if (!request) {
-            LOG(ERROR) << "addClass cACTION_BML_WIFI_CREDENTIALS_SET_REQUEST failed";
+        auto response = message_com::create_vs_message<
+            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_SET_RESPONSE>(cmdu_tx, beerocks_header->id());
+        if (!response) {
             return;
         }
-        wifi_credentials.ssid                = request->ssid_str();
-        wifi_credentials.network_key         = request->network_key_str();
-        wifi_credentials.authentication_type = WSC::eWscAuth(request->authentication_type());
-        wifi_credentials.encryption_type     = WSC::eWscEncr(request->encryption_type());
-        wifi_credentials.fronthaul           = request->fronthaul();
-        wifi_credentials.backhaul            = request->backhaul();
-
-        auto operating_classes = request->operating_classes();
-        for (int i = 0; i < request->operating_classes_size(); i++) {
-            wifi_credentials.operating_class.push_back(operating_classes[i]);
-        }
-
-        LOG(DEBUG) << "Add wifi credentials to the database for AL-MAC: " << request->al_mac();
-
-        database.add_bss_info_configuration(request->al_mac(), wifi_credentials);
-
-        auto response = message_com::create_vs_message<
-            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_SET_RESPONSE>(cmdu_tx,
-                                                                         beerocks_header->id());
-        if (!response) {
-            LOG(ERROR) << "Failed building message cACTION_BML_WIFI_CREDENTIALS_SET_RESPONSE ! ";
-        } else {
-            response->error_code() = 1;
-            if (!controller_ctx->send_cmdu(sd, cmdu_tx)) {
-                LOG(ERROR) << "Error sending cmdu message";
-            }
-        }
+        response->error_code() = 1;
+        controller_ctx->send_cmdu(sd, cmdu_tx);
         break;
     }
     case beerocks_message::ACTION_BML_WIFI_CREDENTIALS_CLEAR_REQUEST: {
-        LOG(TRACE) << "ACTION_BML_WIFI_CREDENTIALS_CLEAR_REQUEST";
-
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BML_WIFI_CREDENTIALS_CLEAR_REQUEST>();
-        if (!request) {
-            LOG(ERROR) << "addClass cACTION_BML_WIFI_CREDENTIALS_CLEAR_REQUEST failed";
+        auto response = message_com::create_vs_message<
+            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_CLEAR_RESPONSE>(cmdu_tx, beerocks_header->id());
+        if (!response) {
             return;
         }
-
-        auto al_mac = request->al_mac();
-        database.clear_bss_info_configuration(al_mac);
-
-        auto response = message_com::create_vs_message<
-            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_CLEAR_RESPONSE>(cmdu_tx,
-                                                                           beerocks_header->id());
-        if (!response) {
-            LOG(ERROR) << "Failed building message cACTION_BML_WIFI_CREDENTIALS_CLEAR_RESPONSE ! ";
-        } else {
-            if (!controller_ctx->send_cmdu(sd, cmdu_tx)) {
-                LOG(ERROR) << "Error sending cmdu message";
-            }
-        }
+        response->error_code() = 1;
+        controller_ctx->send_cmdu(sd, cmdu_tx);
         break;
     }
     case beerocks_message::ACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST: {
-        LOG(TRACE) << "ACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST";
-        uint32_t ret = 0;
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST>();
-        if (!request) {
-            LOG(ERROR) << "addClass cACTION_BML_WIFI_CREDENTIALS_UPDATE_REQUEST failed";
+        auto response = message_com::create_vs_message<
+            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_UPDATE_RESPONSE>(cmdu_tx, beerocks_header->id());
+        if (!response) {
             return;
         }
-
-        ret = son_actions::send_ap_config_renew_msg(cmdu_tx, database);
-        if (!ret) {
-            LOG(ERROR) << "Failed son_actions::send_ap_config_renew_msg ! ";
-        }
-
-        auto response = message_com::create_vs_message<
-            beerocks_message::cACTION_BML_WIFI_CREDENTIALS_UPDATE_RESPONSE>(cmdu_tx,
-                                                                            beerocks_header->id());
-        if (!response) {
-            LOG(ERROR) << "Failed building message cACTION_BML_WIFI_CREDENTIALS_UPDATE_RESPONSE ! ";
-        } else {
-            response->error_code() = ret;
-            if (!controller_ctx->send_cmdu(sd, cmdu_tx)) {
-                LOG(ERROR) << "Error sending cmdu message";
-            }
-        }
+        response->error_code() = 1;
+        controller_ctx->send_cmdu(sd, cmdu_tx);
         break;
     }
     case beerocks_message::ACTION_BML_SET_VAP_LIST_CREDENTIALS_REQUEST: {
-
-        uint32_t result = 1; //1-fail 0-success
-
-        auto request =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BML_SET_VAP_LIST_CREDENTIALS_REQUEST>();
-        if (request == nullptr) {
-            LOG(ERROR) << "addClass cACTION_BML_SET_VAP_LIST_CREDENTIALS_REQUEST failed";
+        auto response = message_com::create_vs_message<
+            beerocks_message::cACTION_BML_SET_VAP_LIST_CREDENTIALS_RESPONSE>(cmdu_tx, beerocks_header->id());
+        if (!response) {
             return;
         }
-
-        auto vap_list_size = request->vap_list_size();
-        if (vap_list_size == 0) {
-            LOG(WARNING) << "Received an empty list, clearing the list in the DB";
-            database.clear_vap_list();
-            result = 0;
-        } else {
-
-            LOG(INFO) << "Received " << int(vap_list_size) << " VAPs from BML";
-
-            auto vap_list_tuple = request->vap_list(0);
-            if (std::get<0>(vap_list_tuple) == false) {
-                LOG(ERROR) << "vap list access fail!";
-            } else {
-
-                auto vap_list = std::make_shared<son::db::vaps_list_t>();
-
-                auto bml_vaps = &std::get<1>(vap_list_tuple);
-                for (uint8_t i = 0; i < vap_list_size; i++) {
-                    vap_list->push_back(
-                        std::make_shared<beerocks_message::sConfigVapInfo>(bml_vaps[i]));
-                }
-
-                // Store the list in the DB
-                database.set_vap_list(vap_list);
-                result = 0;
-            }
-        }
-
-        auto response = message_com::create_vs_message<
-            beerocks_message::cACTION_BML_SET_VAP_LIST_CREDENTIALS_RESPONSE>(cmdu_tx,
-                                                                             beerocks_header->id());
-
-        response->result() = result;
-
-        if (response == nullptr) {
-            LOG(ERROR)
-                << "Failed building message cACTION_BML_GET_VAP_LIST_CREDENTIALS_RESPONSE ! ";
-        } else {
-            if (!controller_ctx->send_cmdu(sd, cmdu_tx)) {
-                LOG(ERROR) << "Error sending cmdu message";
-            }
-        }
+        response->result() = 1;
+        controller_ctx->send_cmdu(sd, cmdu_tx);
         break;
     }
     case beerocks_message::ACTION_BML_GET_VAP_LIST_CREDENTIALS_REQUEST: {

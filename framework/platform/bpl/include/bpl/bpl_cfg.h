@@ -173,7 +173,7 @@ constexpr int DEFAULT_BEST_CHANNEL_RANKING_TH = 0;
 constexpr uint16_t DEFAULT_MULTI_CHAN_BCN_REQ_DURATION = 20;
 
 // Default Multi-AP Profile is R2
-constexpr int DEFAULT_MULTI_AP_PROFILE = 2;
+constexpr int DEFAULT_MULTI_AP_PROFILE = 3;
 
 // Link metrics tasks send request with this interval.
 constexpr std::chrono::seconds DEFAULT_LINK_METRICS_REQUEST_INTERVAL_VALUE_SEC{60};

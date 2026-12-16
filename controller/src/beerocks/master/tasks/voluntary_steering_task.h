@@ -103,6 +103,7 @@ private:
     uint8_t m_target_class   = 0;
     uint8_t m_target_number  = 0;
     unsigned m_hits          = 0;
+    uint16_t m_offer_mid = 0;
     Clock::time_point m_deadline{};
     bool m_baseline      = false;
     uint64_t m_packets   = 0;

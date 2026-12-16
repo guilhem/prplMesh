@@ -13,7 +13,6 @@
 #include "task.h"
 #include "task_pool.h"
 
-#include <tlvf/WSC/m1.h>
 #include <tlvf/wfa_map/tlvApOperationalBSS.h>
 #include <tlvf/wfa_map/tlvAssociatedClients.h>
 
@@ -71,19 +70,6 @@ private:
     */
     beerocks::mac_map<sRadioStats> m_radio_stats;
 
-    bool m_ap_autoconfig_renew_sent = false;
-
-    /**
-     * Flag indicating whether M1-triggered agent requests and queries are currently deferred.
-     */
-    bool m_m1_task_defer_armed = false;
-
-    /**
-     * Time point representing the earliest moment at which deferred
-     * M1-triggered agent requests and queries may begin to be launched.
-     */
-    std::chrono::steady_clock::time_point m_m1_task_not_before{};
-
     /**
      * @brief Key = Agents mac, value = list with paths to AgentConnectedEvent
      * NBAPI object.
@@ -107,19 +93,6 @@ private:
      */
     bool start_agent_monitoring(const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx);
 
-    /**
-     * @brief Schedules the agent requests and queries triggered by the reception of an M1 message.
-     *
-     * @param src_mac Address of a joined agent.
-     */
-    bool schedule_task(const sMacAddr &src_mac);
-
-    /**
-     * @brief Launches the deferred requests and queries triggered by M1 for the specified agent.
-     *
-     * @param agent Target agent to which the requests and queries are sent.
-     * @return true on success, false otherwise.
-     */
     bool execute_deferred_task(const Agent &agent);
 
     /**

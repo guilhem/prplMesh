@@ -16,10 +16,10 @@
 #include "dhcp_task.h"
 
 #include <bcl/beerocks_wifi_channel.h>
-#include <beerocks/tlvf/beerocks_message_1905_vs.h>
 #include <easylogging++.h>
 #include <tlvf/ieee_1905_1/s802_11SpecificInformation.h>
 #include <tlvf/ieee_1905_1/tlv1905NeighborDevice.h>
+#include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
 #include <tlvf/ieee_1905_1/tlvDeviceInformation.h>
 #include <tlvf/ieee_1905_1/tlvNon1905neighborDeviceList.h>
 #include <tlvf/wfa_map/tlvApOperationalBSS.h>
@@ -28,12 +28,6 @@
 #include <tlvf/wfa_map/tlvClientAssociationEvent.h>
 #include <tlvf/wfa_map/tlvProfile2ReasonCode.h>
 #include <tlvf/wfa_map/tlvSupportedService.h>
-
-#include <beerocks/tlvf/beerocks_message_1905_vs.h>
-
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-#include "pre_association_steering/pre_association_steering_task.h"
-#endif
 
 using namespace beerocks;
 using namespace net;
@@ -103,20 +97,11 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
                    << al_mac;
     }
 
-    auto agent = database.m_agents.get(al_mac);
-    if (!agent) {
-        LOG(WARNING) << "Agent with mac is not found in database mac=" << al_mac;
+    auto agent = database.m_agents.get(src_mac);
+    auto profile = cmdu_rx.getClass<wfa_map::tlvProfile2MultiApProfile>();
+    if (!agent || !agent->operational() || al_mac != src_mac ||
+        (profile && profile->profile() != agent->profile)) {
         return false;
-    }
-
-    // Update Profile Information in Agent.
-    auto tlvProfile2MultiApProfile = cmdu_rx.getClass<wfa_map::tlvProfile2MultiApProfile>();
-    if (tlvProfile2MultiApProfile) {
-        agent->profile = tlvProfile2MultiApProfile->profile();
-        if (!database.dm_set_device_multi_ap_profile(*agent)) {
-            LOG(ERROR) << "Failed to set Multi-AP profile in DM for Agent " << agent->al_mac;
-            return false;
-        }
     }
 
     // Set agent backhaul link as etherent and parent as empty for external Agents
@@ -275,22 +260,12 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
     tasks.push_event(database.get_bml_task_id(), bml_task::TOPOLOGY_RESPONSE_UPDATE,
                      &new_bml_event);
 
-    //Parse BssidIfaceMapping vsTLV
-    std::unordered_map<sMacAddr, beerocks_message::sBssidVapId> bssid_vap_map;
-    std::shared_ptr<beerocks_message::tlvVsBssidIfaceMapping> tlvBssidIfaceMapping;
-    auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
-    if (beerocks_header) {
-        tlvBssidIfaceMapping =
-            beerocks_header->addClass<beerocks_message::tlvVsBssidIfaceMapping>();
-    }
-    if (tlvBssidIfaceMapping) {
-        LOG(DEBUG) << "Received Bssid Interface Mapping vsTLV from prplMesh agent";
-        for (uint8_t i = 0; i < tlvBssidIfaceMapping->bssid_vap_id_map_length(); i++) {
-            beerocks_message::sBssidVapId &bssid_vap_id =
-                std::get<1>(tlvBssidIfaceMapping->bssid_vap_id_map(i));
-            if (bssid_vap_id.bssid != network_utils::ZERO_MAC) {
-                bssid_vap_map.emplace(bssid_vap_id.bssid, bssid_vap_id);
-            }
+    // A fronthaul role must be confirmed again in this response, for the same
+    // AL MAC, radio, BSSID and SSID. Only locally eligible BSSes are advertised.
+    for (const auto &radio : agent->radios) {
+        radio.second->active = false;
+        for (const auto &bss : radio.second->bsses) {
+            bss.second->fronthaul = false;
         }
     }
 
@@ -308,41 +283,21 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
                 continue;
             }
 
+            radio->active = true;
             radio->bsses.keep_new_prepare();
             for (uint8_t j = 0; j < radio_entry.radio_bss_list_length(); j++) {
                 auto bss_entry = std::get<1>(radio_entry.radio_bss_list(j));
-                LOG(DEBUG) << "Operational BSS " << bss_entry.radio_bssid();
-
-                //Setting default values.
-                int8_t vap_id = eBeeRocksIfaceIds::IFACE_ID_INVALID;
-
-                auto vap_map_it = bssid_vap_map.find(bss_entry.radio_bssid());
-                uint8_t sae_mode = 0;
-                if (vap_map_it != bssid_vap_map.end()) {
-                    vap_id   = vap_map_it->second.vap_id;
-                    sae_mode = vap_map_it->second.sae_mode;
+                if (bss_entry.radio_bssid() == network_utils::ZERO_MAC ||
+                    (bss_entry.radio_bssid().oct[0] & 1) || bss_entry.ssid_str().empty()) {
+                    continue;
                 }
 
-                auto bss =
-                    database.add_bss(*radio, bss_entry.radio_bssid(), bss_entry.ssid_str(), vap_id);
-                bss->enabled  = true;
-                bss->ssid     = bss_entry.ssid_str();
-                bss->sae_mode = sae_mode;
-                // Backhaul is not reported in this message. Leave it unchanged.
-                // TODO "backhaul" is not set in this TLV, so just assume false
-                if (vap_id == eBeeRocksIfaceIds::IFACE_ID_INVALID) {
-                    LOG(DEBUG) << "Non-Prplmesh Agent";
-                    if (!database.update_bss(src_mac, radio_entry.radio_uid(),
-                                             bss_entry.radio_bssid(), bss_entry.ssid_str())) {
-                        LOG(ERROR) << "Failed to update VAP for radio " << radio_entry.radio_uid()
-                                   << " BSS " << bss_entry.radio_bssid() << " SSID "
-                                   << bss_entry.ssid_str();
-                    }
-                } else {
-                    LOG(DEBUG) << "Prplmesh Agent";
-                    // update BSS vap_id if still undefined
-                    bss->update_vap_id(vap_id);
+                auto bss = database.add_bss(*radio, bss_entry.radio_bssid(), bss_entry.ssid_str());
+                if (!bss) {
+                    return false;
                 }
+                bss->enabled = true;
+                bss->ssid    = bss_entry.ssid_str();
             }
             auto removed = radio->bsses.keep_new_remove_old();
             for (const auto &bss : removed) {
@@ -458,11 +413,6 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
             // Send a Topology Query (includes required Multi-AP Profile TLV)
             if (!son_actions::send_topology_query_msg(reported_neighbor_mac, cmdu_tx, database)) {
                 LOG(ERROR) << "Failed to send TOPOLOGY_QUERY_MESSAGE to " << reported_neighbor_mac;
-            }
-
-            // Notify the neighbor to send AP-Autoconfiguration WSC message
-            if (!son_actions::send_ap_config_renew_msg(cmdu_tx, database)) {
-                LOG(WARNING) << "Failed to send AP-AutoConfiguration Renew";
             }
         }
     }
@@ -819,31 +769,46 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
     std::unordered_map<sMacAddr, sMacAddr> current_connected;
     for (int i = 0; i < assoc_client_tlv->bss_list_length(); i++) {
         wfa_map::cBssInfo &bss = std::get<1>(assoc_client_tlv->bss_list(i));
+        auto reported_bss = database.get_bss(bss.bssid(), agent.al_mac);
+        if (!reported_bss || !reported_bss->enabled || !reported_bss->fronthaul) {
+            continue;
+        }
         for (int j = 0; j < bss.clients_associated_list_length(); j++) {
             wfa_map::cClientInfo &client = std::get<1>(bss.clients_associated_list(j));
             // Don't handle MLD STA
             auto station = database.m_stations.get(client.mac());
-            if (station && !station->is_mld) {
+            if (!station || !station->is_mld) {
                 current_connected[client.mac()] = bss.bssid();
             }
         }
     }
 
-    // Add stations that where not present before
-    for (std::pair<sMacAddr, sMacAddr> connected_pair : current_connected) {
-        sMacAddr mac   = connected_pair.first;
-        sMacAddr bssid = connected_pair.second;
-        if (previous_connected.find(mac) != previous_connected.end()) {
+    // A controller restart may have lost the original association notification.
+    for (const auto &entry : current_connected) {
+        const auto &mac   = entry.first;
+        const auto &bssid = entry.second;
+        auto existing = previous_connected.find(mac);
+        if (existing != previous_connected.end() && existing->second == bssid) {
             continue;
         }
-
-        database.add_station(agent.al_mac, mac, bssid);
+        auto station = database.add_station(agent.al_mac, mac, bssid);
+        if (!station || !station->get_bss()) {
+            continue;
+        }
+        const auto &channel = station->get_bss()->radio.wifi_channel;
+        if (!channel.is_empty()) {
+            database.set_sta_wifi_channel(mac, channel);
+        }
+        database.set_sta_backhaul_iface_type(mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
+        son_actions::handle_completed_connection(database, cmdu_tx, tasks, tlvf::mac_to_string(mac));
     }
 
     // Remove previously connected stations that are not connected anymore
     for (std::pair<sMacAddr, sMacAddr> prev_connection : previous_connected) {
         sMacAddr sta_mac = prev_connection.first;
-        if (current_connected.find(sta_mac) == current_connected.end()) {
+        auto station = database.m_stations.get(sta_mac);
+        if (station && station->al_mac == agent.al_mac &&
+            current_connected.find(sta_mac) == current_connected.end()) {
             son_actions::handle_dead_station(tlvf::mac_to_string(sta_mac), true, database, tasks);
             std::shared_ptr<Station> sta = database.get_station(sta_mac);
             if (sta) {
@@ -851,23 +816,6 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
                 database.remove_sta(sta_mac);
             }
         }
-    }
-
-    // Move stations that reconnected to another BSS
-    for (std::pair<sMacAddr, sMacAddr> connected_pair : current_connected) {
-        sMacAddr sta_mac       = connected_pair.first;
-        sMacAddr current_bssid = connected_pair.second;
-        auto prev_connected_it = previous_connected.find(sta_mac);
-        if (prev_connected_it == previous_connected.end()) {
-            continue;
-        }
-
-        sMacAddr old_bssid = prev_connected_it->second;
-        if (old_bssid == current_bssid) {
-            continue;
-        }
-
-        database.add_station(agent.al_mac, sta_mac, current_bssid);
     }
 
     return true;
@@ -898,7 +846,7 @@ void topology_task::handle_vbss_configuration_tlv(
 
             // BSS already exists since it was passed in the AP Operational BSS TLV,
             // Just declare that this BSS is a virtual BSS
-            auto existing_bss = database.get_bss(bss_info.bssid());
+            auto existing_bss = database.get_bss(bss_info.bssid(), src_mac);
             if (!existing_bss) {
                 LOG(ERROR) << "Failed to set BSS (" << bss_info.bssid()
                            << ") as a virtual BSS! BSS does not exist for BSSID!";
@@ -923,8 +871,9 @@ void topology_task::handle_bss_configuration_report_tlv(
         for (uint8_t j = 0; j < radio.number_of_bss(); j++) {
             auto bss_conf_entry = std::get<1>(radio.bss_info(j));
 
-            auto bss = database.get_bss(bss_conf_entry.bssid());
-            if (!bss) {
+            auto bss = database.get_bss(bss_conf_entry.bssid(), src_mac);
+            if (!bss || !bss->radio.active || bss->radio.radio_uid != radio.ruid() ||
+                bss->ssid != bss_conf_entry.ssid_str()) {
                 LOG(WARNING) << "BSS Configuration Report on unknown BSS " << bss_conf_entry.bssid()
                              << " on " << src_mac << ", radio " << radio.ruid();
                 continue;
@@ -1013,6 +962,10 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
     // address type TLV, and MultiAp standard extend it with zero or one Client Association Event
     // TLV. So if we didn't receive Client Association Event TLV, we need to send
     // TOPOLOGY_QUERY_MESSAGE to figure out what has changed on the topology.
+    auto al = cmdu_rx.getClass<ieee1905_1::tlvAlMacAddress>();
+    if (!al || al->mac() != src_mac) {
+        return false;
+    }
     auto client_association_event_tlv = cmdu_rx.getClass<wfa_map::tlvClientAssociationEvent>();
     if (!client_association_event_tlv) {
         LOG(INFO) << "wfa_map::tlvClientAssociationEvent not found, sending TOPOLOGY_QUERY_MESSAGE";
@@ -1020,21 +973,15 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
         return son_actions::send_topology_query_msg(src_mac, cmdu_tx, database);
     }
 
-    std::shared_ptr<beerocks_message::tlvVsClientAssociationEvent> vs_tlv = nullptr;
-    auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
-    if (beerocks_header) {
-        vs_tlv = beerocks_header->addClass<beerocks_message::tlvVsClientAssociationEvent>();
-        if (!vs_tlv) {
-            LOG(ERROR) << "addClass wfa_map::tlvVsClientAssociationEvent failed";
-            return false;
-        }
-    }
-
     auto &client_mac    = client_association_event_tlv->client_mac();
     auto client_mac_str = tlvf::mac_to_string(client_mac);
 
     auto &bssid    = client_association_event_tlv->bssid();
     auto bssid_str = tlvf::mac_to_string(bssid);
+    auto reported_bss = database.get_bss(bssid, src_mac);
+    if (!reported_bss || !reported_bss->enabled || !reported_bss->fronthaul) {
+        return false;
+    }
 
     auto association_event = client_association_event_tlv->association_event();
     bool client_connected =
@@ -1054,25 +1001,9 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
         LOG(INFO) << "client connected, al_mac=" << src_mac << " mac=" << client_mac_str
                   << ", bssid=" << bssid_str;
 
-        std::shared_ptr<Agent::sRadio> radio = database.get_radio_by_bssid(bssid);
-        if (!radio) {
-            LOG(ERROR) << "No radio found hosting BSS " << bssid;
-            return false;
+        if (!reported_bss->radio.wifi_channel.is_empty()) {
+            database.set_sta_wifi_channel(client_mac, reported_bss->radio.wifi_channel);
         }
-        auto wifi_channel = database.get_radio_wifi_channel(radio->radio_uid);
-        if (wifi_channel.is_empty()) {
-            LOG(WARNING) << "empty wifi channel of " << bssid_str << " is empty";
-        }
-        auto bss_bw = wifi_channel.get_bandwidth();
-
-        auto client_bw = wifi_channel.get_bandwidth();
-        if (vs_tlv) {
-            if (son::wireless_utils::get_station_max_supported_bw(vs_tlv->capabilities(),
-                                                                  client_bw)) {
-                client_bw = std::min(client_bw, bss_bw);
-            }
-        }
-        database.set_sta_wifi_channel(client_mac, wifi_channel);
 
         // Note: The Database node stats and the Datamodels' stats are not the same.
         // Therefore, client information in data model and in node DB might differ.
@@ -1081,11 +1012,6 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
         database.dm_clear_sta_stats(tlvf::mac_from_string(client_mac_str));
 
         database.set_sta_backhaul_iface_type(client_mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
-
-        if (vs_tlv) {
-            database.set_sta_vap_id(client_mac_str, vs_tlv->vap_id());
-            database.set_sta_capabilities(client_mac_str, vs_tlv->capabilities());
-        }
 
         // Notify existing steering task of completed connection
         // Check if task is running before pushing the event
@@ -1101,44 +1027,10 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
         int dhcp_task = database.get_dhcp_task_id();
         tasks.push_event(dhcp_task, DhcpTask::STA_CONNECTED);
 
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-        //push event to pre_association_steering_task task
-        if (database.get_pre_association_steering_task_id() != -1 && vs_tlv) {
-            bwl::sClientAssociationParams new_event = {};
-
-            new_event.mac          = client_mac;
-            new_event.bssid        = bssid;
-            new_event.vap_id       = vs_tlv->vap_id();
-            new_event.capabilities = vs_tlv->capabilities();
-
-            tasks.push_event(
-                database.get_pre_association_steering_task_id(),
-                pre_association_steering_task::eEvents::STEERING_EVENT_CLIENT_CONNECT_NOTIFICATION,
-                &new_event);
-        }
-#endif /* FEATURE_PRE_ASSOCIATION_STEERING */
-
         son_actions::handle_completed_connection(database, cmdu_tx, tasks, client_mac_str);
 
     } else {
         // client disconnected
-#ifdef FEATURE_PRE_ASSOCIATION_STEERING
-        // Push event to pre_association_steering_task task
-        if (database.get_pre_association_steering_task_id() != -1 && vs_tlv) {
-            beerocks_message::sSteeringEvDisconnect new_event = {};
-            new_event.client_mac                              = client_mac;
-            new_event.bssid                                   = bssid;
-            new_event.reason                                  = vs_tlv->disconnect_reason();
-            new_event.source = beerocks_message::eDisconnectSource(vs_tlv->disconnect_source());
-            new_event.type   = beerocks_message::eDisconnectType(vs_tlv->disconnect_type());
-
-            tasks.push_event(database.get_pre_association_steering_task_id(),
-                             pre_association_steering_task::eEvents::
-                                 STEERING_EVENT_CLIENT_DISCONNECT_NOTIFICATION,
-                             &new_event);
-        }
-#endif /* FEATURE_PRE_ASSOCIATION_STEERING */
-
         auto client = database.get_station(tlvf::mac_from_string(client_mac_str));
         if (!client) {
             LOG(ERROR) << "Station " << client_mac_str << " not found";
@@ -1152,9 +1044,7 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
                     Should be fixed after PPM-864.
             TODO: ReasonCode should be tested after PPM-1905 for nl80211 platforms.
         */
-        uint16_t reason_code = (vs_tlv)
-                                   ? vs_tlv->disconnect_reason()
-                                   : (uint16_t)wfa_map::tlvProfile2ReasonCode::UNSPECIFIED_REASON;
+        uint16_t reason_code = wfa_map::tlvProfile2ReasonCode::UNSPECIFIED_REASON;
         if (!database.notify_sta_disconnection(client_mac_str, reason_code, bssid_str)) {
             LOG(WARNING) << "Failed to notify disconnection event.";
         }
@@ -1168,7 +1058,7 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
             LOG(INFO) << "BSS of the Station is empty mac: " << client->mac;
             return false;
         }
-        bool reported_by_parent = bssid == bss->bssid;
+        bool reported_by_parent = bss == reported_bss && client->al_mac == src_mac;
 
         if (reported_by_parent && !database.dm_remove_sta(*client)) {
             LOG(ERROR) << "Failed to remove STA from data model mac:" << client_mac_str;

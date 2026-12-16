@@ -31,7 +31,7 @@
 #include "capability_reporting_task.h"
 #include "../son_slave_thread.h"
 #include "../tlvf_utils.h"
-#include "multi_vendor.h"
+#include "../gate/dpp_enrolment.h"
 
 #include <tlvf/wfa_map/tlvAkmSuiteCapabilities.h>
 #include <tlvf/wfa_map/tlvApCapability.h>
@@ -53,7 +53,6 @@
 #include <tlvf/wfa_map/tlvProfile2MultiApProfile.h>
 #include <tlvf/wfa_map/tlvWifi7AgentCapabilities.h>
 
-using namespace multi_vendor;
 
 namespace beerocks {
 
@@ -264,9 +263,27 @@ bool CapabilityReportingTask::add_akm_suites_capabilities_tlv(ieee1905_1::CmduMe
         return false;
     }
 
-    // TODO: Fill correct values for TLV (PPM-3618)
-
-    LOG(INFO) << "Add AKM Suites capabilities TLV";
+    // Report the fronthaul AKMs in use on eligible OpenWrt BSSes.
+    bool sae = false, psk = false;
+    auto db = AgentDB::get();
+    for (const auto radio : db->get_radios_list()) {
+        for (const auto &bss : radio->front.bssids) {
+            if (gate::advertised_bss(*radio, bss)) {
+                sae = true;
+                psk |= bss.sae_mode == 2;
+            }
+        }
+    }
+    if (sae) {
+        if (!akm_suites_capabilities_tlv->alloc_fronthaul_bss_akm_suite_selectors(psk ? 2 : 1)) {
+            return false;
+        }
+        for (size_t i = 0; i < (psk ? 2U : 1U); ++i) {
+            auto &akm = std::get<1>(akm_suites_capabilities_tlv->fronthaul_bss_akm_suite_selectors(i));
+            akm.oui = sVendorOUI(wfa_map::tlvAkmSuiteCapabilities::IEEE80211);
+            akm.akm_suite_type = i == 0 ? 8 : 2; // SAE, PSK
+        }
+    }
     return true;
 }
 
@@ -555,17 +572,8 @@ void CapabilityReportingTask::handle_ap_capability_query(ieee1905_1::CmduMessage
     m_btl_ctx.send_cmdu_to_mac(src_mac, m_cmdu_tx);
 }
 
-bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
+bool CapabilityReportingTask::add_radio_capabilities()
 {
-    /**
-     * The add_vs_tlv method invokes the handler to add Vendor specific TLVs to the
-     * AP Capability Report message.
-     */
-    if (!multi_vendor::tlvf_handler::add_vs_tlv(
-            m_cmdu_tx, ieee1905_1::eMessageType::AP_CAPABILITY_REPORT_MESSAGE)) {
-        LOG(ERROR) << "Failed adding few TLVs in AP_CAPABILITY_REPORT_MESSAGE";
-    }
-
     auto ap_capability_tlv = m_cmdu_tx.addClass<wfa_map::tlvApCapability>();
     if (!ap_capability_tlv) {
         LOG(ERROR) << "addClass wfa_map::tlvApCapability has failed";
@@ -577,10 +585,10 @@ bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
      * TODO : These looks like a vendor specific params, where to read them from ?
      * For now, lets  enable all of them to be able to develop/test the unassociated stations stats feature
      */
-    ap_capability_tlv->value().support_agent_initiated_rcpi_based_steering                  = true;
+    ap_capability_tlv->value().support_agent_initiated_rcpi_based_steering                  = false;
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_non_operating_bssid = true;
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = true;
-    ap_capability_tlv->value().support_agent_backhaul_sta_reconfiguration                   = true;
+    ap_capability_tlv->value().support_agent_backhaul_sta_reconfiguration                   = false;
 
     /**
      * 1. The tlvs created in the loop are created per radio and are
@@ -637,16 +645,16 @@ bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
         return false;
     }
 
-    if (!early) {
-        /* 2.1 radio dependent tlvs */
+    return add_profile2_ap_capability_tlv(m_cmdu_tx);
+}
 
-        tlvf_utils::add_tlv_channel_scan_capabilities(m_cmdu_tx);
-    }
-
-    /* 2.2 radio independent tlvs */
-
-    if (!add_profile2_ap_capability_tlv(m_cmdu_tx)) {
+bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
+{
+    if (!add_radio_capabilities()) {
         return false;
+    }
+    if (!early) {
+        tlvf_utils::add_tlv_channel_scan_capabilities(m_cmdu_tx);
     }
 
     if (!add_metric_collection_interval_tlv()) {
@@ -1197,44 +1205,10 @@ bool CapabilityReportingTask::add_device_inventory_tlv()
 
 bool CapabilityReportingTask::add_profile2_ap_capability_tlv(ieee1905_1::CmduMessageTx &cmdu_tx)
 {
-    auto profile2_ap_capability_tlv = cmdu_tx.addClass<wfa_map::tlvProfile2ApCapability>();
-    if (!profile2_ap_capability_tlv) {
-        LOG(ERROR) << "Failed building message!";
-        return false;
-    }
-
     auto db = AgentDB::get();
-    if (db->controller_info.profile_support ==
-        wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1) {
-        // If the Multi-AP Agent onboards to a Multi-AP Controller that implements Profile-1, the
-        // Multi-AP Agent shall set the Byte Counter Units field to 0x00 (bytes) and report the
-        // values of the BytesSent and BytesReceived fields in the Associated STA Traffic Stats TLV
-        // in bytes. Section 9.1 of the spec.
-        db->device_conf.byte_counter_units =
-            wfa_map::tlvProfile2ApCapability::eByteCounterUnits::BYTES;
-    } else {
-        // If a Multi-AP Agent that implements Profile-2 sends a Profile-2 AP Capability TLV
-        // shall set the Byte Counter Units field to 0x01 (KiB (kibibytes)). Section 9.1 of the spec.
-        db->device_conf.byte_counter_units =
-            wfa_map::tlvProfile2ApCapability::eByteCounterUnits::KIBIBYTES;
-    }
-
-    profile2_ap_capability_tlv->capabilities_bit_field().byte_counter_units =
-        db->device_conf.byte_counter_units;
-
-    // Calculate max total number of VLANs which can be configured on the Agent, and save it on
-    // on the AgentDB.
-    db->traffic_separation.max_number_of_vlans_ids =
-        db->get_radios_list().size() * eBeeRocksIfaceIds::IFACE_TOTAL_VAPS;
-
-    profile2_ap_capability_tlv->max_total_number_of_vids() =
-        db->traffic_separation.max_number_of_vlans_ids;
-
-    profile2_ap_capability_tlv->max_prioritization_rules() =
-        db->device_conf.max_prioritization_rules;
-    profile2_ap_capability_tlv->capabilities_bit_field().prioritization =
-        (db->device_conf.max_prioritization_rules > 0) ? 1 : 0;
-    return true;
+    db->device_conf.byte_counter_units            = wfa_map::tlvProfile2ApCapability::KIBIBYTES;
+    db->traffic_separation.max_number_of_vlans_ids = 0;
+    return gate::add_dpp_capabilities(cmdu_tx);
 }
 
 } // namespace beerocks

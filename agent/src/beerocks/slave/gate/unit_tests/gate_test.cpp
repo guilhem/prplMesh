@@ -7,11 +7,17 @@
  */
 
 #include "1905_beacon_query_to_vs.h"
-#include "steering_opportunity.h"
+#include "controller_discovery.h"
+#include "dpp_enrolment.h"
+#include "steering_mandate.h"
 #include "vs_beacon_response_to_1905.h"
 #include <bcl/network/network_utils.h>
+#include <tlvf/CmduMessageRx.h>
 #include <tlvf/CmduMessageTx.h>
+#include <tlvf/ieee_1905_1/tlvVendorSpecific.h>
+#include <tlvf/ieee_1905_1/tlvWsc.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
+#include <tlvf/wfa_map/tlvProfile2Default802dotQSettings.h>
 
 #include <gtest/gtest.h>
 
@@ -196,7 +202,220 @@ constexpr sMacAddr target{{2, 0, 0, 0, 0, 3}};
 constexpr sMacAddr controller{{2, 0, 0, 0, 0, 4}};
 constexpr sMacAddr other{{2, 0, 0, 0, 0, 5}};
 
-TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_requests_disassociation)
+TEST(dpp_enrolment, repeats_discovery_after_three_minutes_without_controller_contact)
+{
+    auto last = std::chrono::steady_clock::now();
+    EXPECT_FALSE(beerocks::gate::controller_silent(last, last + 179s));
+    EXPECT_TRUE(beerocks::gate::controller_silent(last, last + 180s));
+    EXPECT_FALSE(beerocks::gate::controller_silent(last + 150s, last + 180s));
+}
+
+TEST(dpp_enrolment, search_has_only_standard_profile_three_services)
+{
+    using namespace beerocks;
+    using Profile = wfa_map::tlvProfile2MultiApProfile;
+    for (auto band : {FREQ_24G, FREQ_5G, FREQ_6G}) {
+        uint8_t bytes[256]{};
+        ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+        ASSERT_TRUE(gate::controller_search(tx, 19, source, band, false));
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        EXPECT_EQ(19, rx.getMessageId());
+        ASSERT_TRUE(rx.getClass<Profile>());
+        EXPECT_EQ(Profile::MULTIAP_PROFILE_3, rx.getClass<Profile>()->profile());
+        auto service = rx.getClass<wfa_map::tlvSupportedService>();
+        ASSERT_TRUE(service);
+        ASSERT_EQ(1, service->supported_service_list_length());
+        EXPECT_EQ(wfa_map::tlvSupportedService::MULTI_AP_AGENT,
+                  std::get<1>(service->supported_service_list(0)));
+        EXPECT_FALSE(rx.getClass<ieee1905_1::tlvVendorSpecific>());
+        EXPECT_FALSE(rx.getClass<ieee1905_1::tlvWsc>());
+    }
+}
+
+TEST(dpp_enrolment, announces_dpp_and_leaves_prioritization_and_vlans_to_openwrt)
+{
+    using Capability = wfa_map::tlvProfile2ApCapability;
+    uint8_t bytes[128]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(31, ieee1905_1::eMessageType::BSS_CONFIGURATION_REQUEST_MESSAGE));
+    ASSERT_TRUE(beerocks::gate::add_dpp_capabilities(tx));
+    ASSERT_TRUE(tx.finalize());
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    auto capability = rx.getClass<Capability>();
+    ASSERT_TRUE(capability);
+    const auto &flags = capability->capabilities_bit_field();
+    EXPECT_EQ(Capability::KIBIBYTES, flags.byte_counter_units);
+    EXPECT_EQ(1, flags.dpp_onboarding);
+    EXPECT_EQ(0, flags.prioritization);
+    EXPECT_EQ(0, flags.traffic_separation);
+    EXPECT_EQ(0, capability->max_prioritization_rules());
+    EXPECT_EQ(0, capability->max_total_number_of_vids());
+}
+
+TEST(dpp_enrolment, requires_profile_three_controller_with_1905_security)
+{
+    using namespace beerocks;
+    using Profile  = wfa_map::tlvProfile2MultiApProfile;
+    using Security = wfa_map::tlv1905LayerSecurityCapability;
+    uint8_t bytes[256]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(19, ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE));
+    auto role = tx.addClass<ieee1905_1::tlvSupportedRole>();
+    ASSERT_TRUE(role);
+    role->value() = ieee1905_1::tlvSupportedRole::REGISTRAR;
+    auto band = tx.addClass<ieee1905_1::tlvSupportedFreqBand>();
+    ASSERT_TRUE(band);
+    band->value() = ieee1905_1::tlvSupportedFreqBand::BAND_6G;
+    auto service = tx.addClass<wfa_map::tlvSupportedService>();
+    ASSERT_TRUE(service && service->alloc_supported_service_list(1));
+    std::get<1>(service->supported_service_list(0)) = wfa_map::tlvSupportedService::MULTI_AP_CONTROLLER;
+    auto profile = tx.addClass<Profile>();
+    ASSERT_TRUE(profile);
+    profile->profile() = Profile::MULTIAP_PROFILE_3;
+    auto security = tx.addClass<Security>();
+    ASSERT_TRUE(security);
+    security->onboarding_protocol()  = Security::IEEE1905_PROVISIONING_PROTOCOL;
+    security->mic_algorithm()        = Security::HMAC_SHA256;
+    security->encryption_algorithm() = Security::AES_SIV;
+    ASSERT_TRUE(tx.addClass<wfa_map::tlvControllerCapability>());
+    ASSERT_TRUE(tx.finalize());
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    EXPECT_EQ(FREQ_6G, gate::controller_response_band(rx));
+    rx.getClass<Profile>()->profile() = Profile::MULTIAP_PROFILE_2;
+    EXPECT_EQ(FREQ_UNKNOWN, gate::controller_response_band(rx));
+    rx.getClass<Profile>()->profile() = Profile::MULTIAP_PROFILE_3;
+    rx.getClass<Security>()->mic_algorithm() = Security::RESERVED2;
+    EXPECT_EQ(FREQ_UNKNOWN, gate::controller_response_band(rx));
+}
+
+TEST(dpp_enrolment, rejects_teardown_partial_duplicate_stale_and_extra_configuration)
+{
+    using namespace beerocks;
+    AgentDB::sRadio a{"wlan0", ""}, b{"wlan1", ""};
+    a.front.iface_mac = source;
+    b.front.iface_mac = target;
+    auto check = [&](const std::vector<std::string> &objects, bool extra, bool accept) {
+        uint8_t bytes[512]{};
+        ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+        ASSERT_TRUE(tx.create(31, ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE));
+        for (const auto &json : objects) {
+            auto object = tx.addClass<wfa_map::tlvBssConfigurationResponse>();
+            ASSERT_TRUE(object && object->set_dpp_configuration_object(json.data(), json.size()));
+        }
+        if (extra) {
+            ASSERT_TRUE(tx.addClass<wfa_map::tlvProfile2Default802dotQSettings>());
+        }
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        EXPECT_EQ(accept, gate::no_bss_changes(rx, 31, {&a, &b}));
+        EXPECT_FALSE(gate::no_bss_changes(rx, 32, {&a, &b}));
+    };
+    const auto first  = dpp_bss::no_config(source);
+    const auto second = dpp_bss::no_config(target);
+    check({second, first}, false, true);
+    check({first}, false, false);
+    check({second, second}, false, false);
+    check({first, second}, true, false);
+    check({first, dpp_bss::no_config(other)}, false, false);
+    check({first, second.substr(0, second.size() - 2) + R"(,"bssid":"020000000003"}})"},
+          false, false);
+}
+
+TEST(dpp_enrolment, requires_local_secure_membership)
+{
+    using List = wfa_map::tlvAgentList;
+    uint8_t bytes[128]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(33, ieee1905_1::eMessageType::AGENT_LIST_MESSAGE));
+    auto list = tx.addClass<List>();
+    ASSERT_TRUE(list && list->alloc_agents(2));
+    for (size_t i = 0; i < 2; ++i) {
+        auto &agent            = std::get<1>(list->agents(i));
+        agent.al_mac           = i ? source : target;
+        agent.security         = List::IEEE1905_ENABLED;
+        agent.multi_ap_profile = List::MULTIAP_PROFILE_3;
+    }
+    ASSERT_TRUE(tx.finalize());
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    EXPECT_TRUE(beerocks::gate::secure_agent_list(rx, source));
+    EXPECT_FALSE(beerocks::gate::secure_agent_list(rx, other));
+    auto &agent    = std::get<1>(rx.getClass<List>()->agents(1));
+    agent.security = List::IEEE1905_NOT_ENABLED;
+    EXPECT_FALSE(beerocks::gate::secure_agent_list(rx, source));
+    agent.security = List::IEEE1905_ENABLED;
+    agent.al_mac   = target;
+    EXPECT_FALSE(beerocks::gate::secure_agent_list(rx, target));
+}
+
+TEST(dpp_enrolment, only_advertises_selected_sae_bsses_and_requires_pure_sae_on_six)
+{
+    using namespace beerocks;
+    AgentDB::sRadio radio{"wlan0", ""};
+    radio.front.iface_mac = controller;
+    radio.wifi_channel    = WifiChannel(5, FREQ_6G, BANDWIDTH_20);
+    auto &bss             = radio.front.bssids[0];
+    bss.mac               = source;
+    bss.ssid              = "home";
+    bss.enabled = bss.active = bss.fronthaul_bss = true;
+    bss.sae_mode = 1;
+    EXPECT_TRUE(gate::advertised_bss(radio, bss));
+    auto &mixed = radio.front.bssids[1];
+    mixed       = bss;
+    mixed.mac   = target;
+    mixed.sae_mode = 2;
+    EXPECT_FALSE(gate::advertised_bss(radio, mixed));
+    uint8_t bytes[256]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(32, ieee1905_1::eMessageType::BSS_CONFIGURATION_RESULT_MESSAGE));
+    ASSERT_TRUE(gate::add_bss_report(tx, {&radio}));
+    ASSERT_TRUE(tx.finalize());
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    auto report = rx.getClass<wfa_map::tlvBssConfigurationReport>();
+    ASSERT_TRUE(report);
+    ASSERT_EQ(1, report->number_of_reported_radios());
+    auto &entry = std::get<1>(report->radios(0));
+    EXPECT_EQ(controller, entry.ruid());
+    ASSERT_EQ(1, entry.number_of_bss());
+    EXPECT_EQ(source, std::get<1>(entry.bss_info(0)).bssid());
+    radio.wifi_channel = WifiChannel(44, FREQ_5G, BANDWIDTH_20);
+    EXPECT_TRUE(gate::advertised_bss(radio, mixed));
+    mixed.sae_mode = 0;
+    EXPECT_FALSE(gate::advertised_bss(radio, mixed));
+    bss.enabled = false;
+    EXPECT_FALSE(gate::advertised_bss(radio, bss));
+}
+
+TEST(steering_mandate, acknowledges_receipt_and_reports_a_missing_station_with_the_request_mid)
+{
+    using Error = wfa_map::tlvErrorCode;
+    for (bool associated : {false, true}) {
+        uint8_t bytes[128]{};
+        ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+        ASSERT_TRUE(beerocks::gate::steering_ack(tx, 0x8345, sta, associated));
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        EXPECT_EQ(ieee1905_1::eMessageType::ACK_MESSAGE, rx.getMessageType());
+        EXPECT_EQ(0x8345, rx.getMessageId());
+        auto error = rx.getClass<Error>();
+        if (associated) {
+            EXPECT_FALSE(error);
+        } else {
+            ASSERT_TRUE(error);
+            EXPECT_EQ(0x02, error->reason_code());
+            EXPECT_EQ(sta, error->sta_mac());
+        }
+    }
+}
+
+TEST(steering_mandate, requires_distinct_unicast_addresses_and_never_requests_disassociation)
 {
     uint8_t bytes[256]{};
     ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
@@ -205,9 +424,9 @@ TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_request
     auto tlv      = tx.addClass<Request>();
     ASSERT_TRUE(tlv);
     beerocks_message::sNodeBssSteerRequest out{};
-    auto accepts = [&]() { return beerocks::gate::steering_opportunity(*tlv, out); };
+    auto accepts = [&]() { return beerocks::gate::steering_mandate(*tlv, out); };
     tlv->bssid() = source;
-    tlv->steering_opportunity_window_sec() = 10;
+    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
     EXPECT_FALSE(accepts());
     ASSERT_TRUE(tlv->alloc_sta_list(1));
     ASSERT_TRUE(tlv->alloc_target_bssid_list(1));
@@ -231,9 +450,12 @@ TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_request
     EXPECT_EQ(out.disassoc_imminent, 0);
     EXPECT_EQ(out.abridged, 0);
 
-    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
+    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
     EXPECT_FALSE(accepts());
-    tlv->request_flags().request_mode  = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
+    tlv->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
+    tlv->request_flags().reserved = 0x10; // Link Removal Imminent in EasyMesh 6.1
+    EXPECT_FALSE(accepts());
+    tlv->request_flags().reserved      = 0;
     tlv->btm_disassociation_timer_ms() = 100;
     EXPECT_FALSE(accepts());
     tlv->btm_disassociation_timer_ms()                   = 0;
@@ -269,9 +491,9 @@ TEST(steering_opportunity, requires_distinct_unicast_addresses_and_never_request
     bss.target_bssid.oct[0] = 1;
     EXPECT_FALSE(accepts());
     bss.target_bssid                       = target;
-    tlv->steering_opportunity_window_sec() = 0;
-    EXPECT_FALSE(accepts());
     tlv->steering_opportunity_window_sec() = 10;
+    EXPECT_FALSE(accepts());
+    tlv->steering_opportunity_window_sec() = 0;
     tlv->sta_list_length()                 = 2;
     EXPECT_FALSE(accepts());
     tlv->sta_list_length()          = 1;
@@ -287,7 +509,7 @@ protected:
     Radio radio{"wlan1", "wlan1-sta"};
     beerocks::BeaconQueryQueue queue;
     beerocks_message::sNodeBssSteerRequest params{};
-    std::unordered_map<sMacAddr, Clock::time_point> cooldowns;
+    std::unordered_map<sMacAddr, beerocks::gate::SteeringOffer> cooldowns;
     const Clock::time_point start = Clock::now();
     uint8_t bytes[256]{};
     std::shared_ptr<wfa_map::tlvBeaconMetricsResponse> response;
@@ -314,6 +536,7 @@ protected:
         auto &bss         = radio.front.bssids.front();
         bss.mac           = source;
         bss.fronthaul_bss = true;
+        bss.active        = true;
         bss.enabled       = true;
         bss.sae_mode      = 1;
         bss.ssid          = "home";
@@ -503,9 +726,24 @@ TEST_F(SteeringObservation, ExpiresAndDoesNotSurviveReassociation)
     EXPECT_TRUE(consume(20s));
 }
 
+TEST_F(SteeringObservation, response_uses_the_mandate_source_even_after_reassociation)
+{
+    auto &offer = cooldowns[sta];
+    offer       = {start, source, controller};
+    radio.associated_clients.erase(sta);
+    EXPECT_TRUE(offer.accepts(controller, {}, start + 1s));
+    EXPECT_TRUE(offer.accepts(controller, source, start + 1s));
+    EXPECT_FALSE(offer.accepts(controller, target, start + 1s));
+    EXPECT_FALSE(offer.accepts(other, source, start + 1s));
+    EXPECT_FALSE(offer.accepts(controller, {}, start + 30s));
+    offer.controller = {};
+    EXPECT_FALSE(offer.accepts(controller, {}, start + 2s));
+    EXPECT_FALSE(offer.expired(start + 2s));
+}
+
 TEST_F(SteeringObservation, CooldownFollowsClientAcrossAssociationsOnly)
 {
-    cooldowns[sta] = start + 5min;
+    cooldowns[sta] = {start, source, controller};
     record();
     EXPECT_FALSE(consume());
     select_client(other);

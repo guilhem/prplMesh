@@ -28,7 +28,7 @@ namespace controller {
 namespace whm {
 
 namespace {
-constexpr std::chrono::milliseconds CONFIG_RENEW_TIMEOUT{3000};
+constexpr std::chrono::milliseconds CONFIG_REFRESH_TIMEOUT{3000};
 }
 
 WifiManager::WifiManager(std::shared_ptr<beerocks::EventLoop> event_loop, son::db *ctx_wifi_db)
@@ -56,30 +56,30 @@ WifiManager::WifiManager(std::shared_ptr<beerocks::EventLoop> event_loop, son::d
 bool WifiManager::bss_info_config_change()
 {
     if (!m_timer_manager) {
-        send_ap_config_renew_msg();
+        refresh_bss_info();
     }
 
     if (m_timer != beerocks::net::FileDescriptor::invalid_descriptor) {
         m_timer_manager->remove_timer(m_timer);
     }
     m_timer =
-        m_timer_manager->add_timer("ap_config_renew", CONFIG_RENEW_TIMEOUT, CONFIG_RENEW_TIMEOUT,
+        m_timer_manager->add_timer("refresh_bss_info", CONFIG_REFRESH_TIMEOUT, CONFIG_REFRESH_TIMEOUT,
                                    [this](int /*fd*/, beerocks::EventLoop & /*loop*/) {
                                        m_timer_manager->remove_timer(m_timer);
                                        m_timer = beerocks::net::FileDescriptor::invalid_descriptor;
-                                       send_ap_config_renew_msg();
+                                       refresh_bss_info();
                                        return true;
                                    });
     if (m_timer == beerocks::net::FileDescriptor::invalid_descriptor) {
-        LOG(WARNING) << "Failed to create a timer for send_renew_msg(), calling it immediately.";
-        send_ap_config_renew_msg();
+        LOG(WARNING) << "Failed to create a timer for refresh_bss_info(), calling it immediately.";
+        refresh_bss_info();
         return false;
     }
 
     return true;
 }
 
-bool WifiManager::send_ap_config_renew_msg()
+bool WifiManager::refresh_bss_info()
 {
     m_ctx_wifi_db->clear_bss_info_configuration();
     m_ctx_wifi_db->clear_mld_info_configuration();
@@ -106,17 +106,6 @@ bool WifiManager::send_ap_config_renew_msg()
         return false;
     }
 
-    // Update wifi credentials
-    uint8_t m_tx_buffer[beerocks::message::MESSAGE_BUFFER_LENGTH];
-    ieee1905_1::CmduMessageTx cmdu_tx(m_tx_buffer, sizeof(m_tx_buffer));
-    auto connected_agents = m_ctx_wifi_db->get_all_connected_agents();
-
-    if (!connected_agents.empty()) {
-        if (!son_actions::send_ap_config_renew_msg(cmdu_tx, *m_ctx_wifi_db)) {
-            LOG(ERROR) << "Failed son_actions::send_ap_config_renew_msg!";
-            return false;
-        }
-    }
     return true;
 }
 

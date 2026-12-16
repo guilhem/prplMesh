@@ -444,7 +444,7 @@ void Ieee1905Transport::handle_interface_pollin_event(int fd)
         return;
     }
 
-    uint8_t buf[ETH_FRAME_LEN];
+    uint8_t buf[ETH_FRAME_LEN + sizeof(ether_header_vlan) - sizeof(ether_header)];
     struct sockaddr_ll addr;
     socklen_t addr_len = sizeof(addr);
     ssize_t len = recvfrom(fd, buf, sizeof(buf), MSG_DONTWAIT | MSG_TRUNC, (struct sockaddr *)&addr,
@@ -457,13 +457,16 @@ void Ieee1905Transport::handle_interface_pollin_event(int fd)
                                                      << "\" (" << errno << ").");
         return;
     }
+    if (addr.sll_pkttype == PACKET_OUTGOING) {
+        return;
+    }
     if (len < (ssize_t)sizeof(struct ether_header)) {
         MAPF_WARN("received packet smaller than ethernet header size (dropped).");
         return;
     }
     if (len > int(sizeof(buf))) {
-        MAPF_WARN("received oversized packet (truncated).");
-        len = sizeof(buf);
+        MAPF_WARN("received oversized packet (dropped).");
+        return;
     }
 
     auto eh           = reinterpret_cast<struct ether_header *>(buf);
@@ -583,7 +586,28 @@ void Ieee1905Transport::set_al_mac_addr(const uint8_t *addr)
     if (!addr)
         return;
 
-    std::copy_n(addr, ETH_ALEN, al_mac_addr_);
+    if (!link_ || !std::equal(addr, addr + ETH_ALEN, al_mac_addr_)) {
+        // Repeated AL registrations on the same bridge must not reset active links.
+        link_.reset();
+        neighbors_map_.clear();
+        de_duplication_map_.clear();
+        std::copy_n(addr, ETH_ALEN, al_mac_addr_);
+        mesh_dpp::Mac local{};
+        std::copy_n(addr, ETH_ALEN, local.begin());
+        const auto mode = bpl::cfg_get_management_mode();
+        bool controller = mode == BPL_MGMT_MODE_MULTIAP_CONTROLLER_AGENT ||
+                          mode == BPL_MGMT_MODE_MULTIAP_CONTROLLER;
+        if (local != mesh_dpp::Mac{} && !(local[0] & 1) &&
+            (controller || mode == BPL_MGMT_MODE_MULTIAP_AGENT)) {
+            link_ = std::make_unique<mesh_dpp::Link>(local, controller, "/etc/prplmesh/dpp");
+            if (!link_->ready()) {
+                link_.reset();
+            }
+        }
+        if (!link_) {
+            MAPF_ERR("No usable DPP configuration. Network CMDUs are disabled.");
+        }
+    }
 
     // refresh packet filtering on all active interfaces to use the new AL MAC address
     for (auto it = network_interfaces_.begin(); it != network_interfaces_.end(); ++it) {

@@ -8,6 +8,7 @@
 
 #include "backhaul_manager.h"
 #include "../agent_db.h"
+#include "../gate/controller_discovery.h"
 #include "../agent_dm.h"
 
 #include "../tasks/capability_reporting_task.h"
@@ -40,12 +41,8 @@
 #include <tlvf/wfa_map/tlvBackhaulSteeringResponse.h>
 #include <tlvf/wfa_map/tlvProfile2AssociationStatusNotification.h>
 #include <tlvf/wfa_map/tlvProfile2MultiApProfile.h>
-#include <tlvf/wfa_map/tlvSearchedService.h>
-#include <tlvf/wfa_map/tlvSupportedService.h>
 
 #include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
-#include <tlvf/ieee_1905_1/tlvAutoconfigFreqBand.h>
-#include <tlvf/ieee_1905_1/tlvSearchedRole.h>
 
 // BPL Error Codes
 #include <bpl/bpl_cfg.h>
@@ -335,7 +332,6 @@ bool BackhaulManager::thread_init()
             ieee1905_1::eMessageType::HIGHER_LAYER_QUERY_MESSAGE,
             ieee1905_1::eMessageType::TOPOLOGY_DISCOVERY_MESSAGE,
             ieee1905_1::eMessageType::TOPOLOGY_QUERY_MESSAGE,
-            ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE,
             ieee1905_1::eMessageType::UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE,
         })) {
         LOG(ERROR) << "Failed subscribing to the Bus";
@@ -775,107 +771,10 @@ bool BackhaulManager::send_wired_controller_probe_search(const std::string &radi
         return false;
     }
 
-    ieee1905_1::tlvAutoconfigFreqBand::eValue freq_band =
-        ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_2_4_GHZ;
-    if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_24G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_2_4_GHZ;
-    } else if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_5G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_5_GHZ;
-    } else if (radio->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_6G) {
-        freq_band = ieee1905_1::tlvAutoconfigFreqBand::IEEE_802_11_6_GHZ;
-    } else {
-        LOG(DEBUG) << "Skipping wired controller probe on unsupported radio freq_type="
-                   << int(radio->wifi_channel.get_freq_type()) << ", iface=" << radio_iface;
+    if (!gate::controller_search(cmdu_tx, 0, db->bridge.mac, radio->wifi_channel.get_freq_type(),
+                                 db->device_conf.local_controller)) {
         return false;
     }
-
-    if (!cmdu_tx.create(0, ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_SEARCH_MESSAGE)) {
-        LOG(ERROR) << "cmdu creation of type AP_AUTOCONFIGURATION_SEARCH_MESSAGE has failed";
-        return false;
-    }
-
-    auto tlv_al_mac_address = cmdu_tx.addClass<ieee1905_1::tlvAlMacAddress>();
-    if (!tlv_al_mac_address) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvAlMacAddress failed";
-        return false;
-    }
-    tlv_al_mac_address->mac() = db->bridge.mac;
-
-    auto tlv_searched_role = cmdu_tx.addClass<ieee1905_1::tlvSearchedRole>();
-    if (!tlv_searched_role) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvSearchedRole failed";
-        return false;
-    }
-    tlv_searched_role->value() = ieee1905_1::tlvSearchedRole::REGISTRAR;
-
-    auto tlv_autoconfig_freq_band = cmdu_tx.addClass<ieee1905_1::tlvAutoconfigFreqBand>();
-    if (!tlv_autoconfig_freq_band) {
-        LOG(ERROR) << "addClass ieee1905_1::tlvAutoconfigFreqBand failed";
-        return false;
-    }
-    tlv_autoconfig_freq_band->value() = freq_band;
-
-    auto tlv_supported_service = cmdu_tx.addClass<wfa_map::tlvSupportedService>();
-    if (!tlv_supported_service) {
-        LOG(ERROR) << "addClass wfa_map::tlvSupportedService failed";
-        return false;
-    }
-
-    const uint8_t supported_services_count = db->device_conf.certification_mode ? 1 : 2;
-    if (!tlv_supported_service->alloc_supported_service_list(supported_services_count)) {
-        LOG(ERROR) << "alloc_supported_service_list failed";
-        return false;
-    }
-
-    for (int service_id = 0; service_id < tlv_supported_service->supported_service_list_length();
-         service_id++) {
-        auto supported_service = tlv_supported_service->supported_service_list(service_id);
-        if (!std::get<0>(supported_service)) {
-            LOG(ERROR) << "Invalid tlvSupportedService";
-            return false;
-        }
-
-        std::get<1>(supported_service) =
-            service_id == 0 ? wfa_map::tlvSupportedService::eSupportedService::MULTI_AP_AGENT
-                            : wfa_map::tlvSupportedService::eSupportedService::EM_AP_AGENT;
-    }
-
-    auto tlv_searched_service = cmdu_tx.addClass<wfa_map::tlvSearchedService>();
-    if (!tlv_searched_service) {
-        LOG(ERROR) << "addClass wfa_map::tlvSearchedService failed";
-        return false;
-    }
-    if (!tlv_searched_service->alloc_searched_service_list()) {
-        LOG(ERROR) << "alloc_searched_service_list failed";
-        return false;
-    }
-
-    auto searched_service = tlv_searched_service->searched_service_list(0);
-    if (!std::get<0>(searched_service)) {
-        LOG(ERROR) << "Failed accessing searched_service_list";
-        return false;
-    }
-    std::get<1>(searched_service) =
-        wfa_map::tlvSearchedService::eSearchedService::MULTI_AP_CONTROLLER;
-
-    const bool include_profile_tlv =
-        (db->device_conf.multi_ap_profile >
-         wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1) ||
-        db->device_conf.is_multiap_profile_1_as_of_r4;
-    if (include_profile_tlv) {
-        auto tlv_profile2_multi_ap_profile = cmdu_tx.addClass<wfa_map::tlvProfile2MultiApProfile>();
-        if (!tlv_profile2_multi_ap_profile) {
-            LOG(ERROR) << "addClass wfa_map::tlvProfile2MultiApProfile failed";
-            return false;
-        }
-        tlv_profile2_multi_ap_profile->profile() = db->device_conf.multi_ap_profile;
-    }
-
-    LOG(DEBUG) << "Sending wired controller probe AP-Autoconfiguration Search, radio_iface="
-               << radio_iface << ", wired_iface=" << wired_iface
-               << ", bridge_mac=" << db->bridge.mac
-               << ", multi_ap_profile=" << db->device_conf.multi_ap_profile
-               << (include_profile_tlv ? " with Profile TLV" : " without Profile TLV");
 
     // This probe is intentionally sent through the broker/transport only to discover whether the
     // controller is reachable on one of the wired candidates. A response restarts BackhaulManager
@@ -1104,8 +1003,7 @@ bool BackhaulManager::handle_wired_controller_detected(uint32_t iface_index)
 bool BackhaulManager::handle_wired_autoconfiguration_response(uint32_t iface_index,
                                                               ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    if (cmdu_rx.getMessageType() !=
-        ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE) {
+    if (gate::controller_response_band(cmdu_rx) == FREQ_UNKNOWN) {
         return false;
     }
 
@@ -2790,24 +2688,9 @@ bool BackhaulManager::handle_1905_1_message(ieee1905_1::CmduMessageRx &cmdu_rx,
      * false if the message needs to be forwarded by the calling function
      */
     switch (cmdu_rx.getMessageType()) {
-    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE: {
-        auto db = AgentDB::get();
-        if (src_mac != db->controller_info.bridge_mac) {
-            LOG(INFO) << "current controller_bridge_mac=" << db->controller_info.bridge_mac
-                      << " but renew came from src_mac=" << src_mac << ", ignoring";
-            return true;
-        }
-        // According to IEEE 1905.1, there should be a separate renew per frequency band. However,
-        // Multi-AP overrides this and says that all radios have to restart WSC when a renew is
-        // received. The actual handling is done in the slaves, so forward it to the slaves by
-        // returning false.
-        return false;
-    }
-    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE: {
-        // We should not handle vendor specific messages here, return false so the message will
-        // be forwarded and will not be passed to the task_pool.
-        return false;
-    }
+    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE:
+    case ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE:
+        return true;
     default: {
         // TODO add a warning once all vendor specific flows are replaced with EasyMesh
         // flows, since we won't expect a 1905 message not handled in this function

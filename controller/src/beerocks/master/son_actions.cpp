@@ -10,7 +10,6 @@
 
 #include "db/db_algo.h"
 #include "tasks/agent_monitoring_task.h"
-#include "tasks/association_handling_task.h"
 #include "tasks/bml_task.h"
 #include "tasks/btm_request_task.h"
 #include "tasks/client_steering_task.h"
@@ -28,6 +27,7 @@
 #include <tlvf/wfa_map/tlvAgentApMldConfiguration.h>
 #include <tlvf/wfa_map/tlvBackhaulStaMldConfiguration.h>
 #include <tlvf/wfa_map/tlvClientAssociationControlRequest.h>
+#include <tlvf/wfa_map/tlvClientInfo.h>
 #include <tlvf/wfa_map/tlvProfile2MultiApProfile.h>
 
 #include "controller.h"
@@ -53,40 +53,19 @@ void son_actions::handle_completed_connection(db &database, ieee1905_1::CmduMess
     new_event.mac = client_mac;
     tasks.push_event(database.get_bml_task_id(), bml_task::CONNECTION_CHANGE, &new_event);
 
-    auto new_hostap_mac      = database.get_sta_parent(client_mac);
-    auto previous_hostap_mac = client->get_previous_bss()
-                                   ? tlvf::mac_to_string(client->get_previous_bss()->bssid)
-                                   : network_utils::ZERO_MAC_STRING;
-    auto hostaps = database.get_active_radios();
-
-    hostaps.erase(new_hostap_mac); //next operations will be done only on the other APs
-
-    if (database.is_sta_wireless(client_mac)) {
-        LOG(DEBUG) << "node " << client_mac << " is wireless";
-        /*
-         * send disassociate request to previous hostap to clear STA mac from its list
-         */
-        auto recent = database.m_steering_offers.find(client->mac);
-        bool late_transition =
-            recent != database.m_steering_offers.end() &&
-            recent->second.source == tlvf::mac_from_string(previous_hostap_mac) &&
-            recent->second.target == tlvf::mac_from_string(new_hostap_mac);
-        if (!database.is_steering_candidate(client->mac) && !late_transition &&
-            !previous_hostap_mac.empty() &&
-            (previous_hostap_mac != network_utils::ZERO_MAC_STRING) &&
-            (previous_hostap_mac != new_hostap_mac)) {
-            disconnect_client(database, cmdu_tx, client_mac, previous_hostap_mac,
-                              eDisconnect_Type_Disassoc, 0);
-        }
-
-        /*
-         * launch association handling task for async actions
-         * and further handling of the new connection
-         */
-        auto new_task =
-            std::make_shared<association_handling_task>(database, cmdu_tx, tasks, client_mac);
-        tasks.add_task(new_task);
+    // Query both live notifications and stations recovered from a topology snapshot.
+    // Roaming never requires a controller-initiated disassociation on the old AP.
+    auto bss = client->get_bss();
+    if (!bss || !cmdu_tx.create(0, ieee1905_1::eMessageType::CLIENT_CAPABILITY_QUERY_MESSAGE)) {
+        return;
     }
+    auto info = cmdu_tx.addClass<wfa_map::tlvClientInfo>();
+    if (!info) {
+        return;
+    }
+    info->client_mac() = client->mac;
+    info->bssid()      = bss->bssid;
+    send_cmdu_to_agent(client->al_mac, cmdu_tx, database);
 }
 
 bool son_actions::add_station_to_default_location(db &database, std::string client_mac)
@@ -454,18 +433,7 @@ bool son_actions::send_cmdu_to_agent(const sMacAddr &dest_mac, ieee1905_1::CmduM
                                      db &database, const std::string &radio_mac)
 {
     if (cmdu_tx.getMessageType() == ieee1905_1::eMessageType::VENDOR_SPECIFIC_MESSAGE) {
-        if (!database.is_prplmesh(dest_mac)) {
-            // skip non-prplmesh agents
-            return false;
-        }
-        auto beerocks_header = message_com::get_beerocks_header(cmdu_tx);
-        if (!beerocks_header) {
-            LOG(ERROR) << "Failed getting beerocks_header!";
-            return false;
-        }
-
-        beerocks_header->actionhdr()->radio_mac() = tlvf::mac_from_string(radio_mac);
-        beerocks_header->actionhdr()->direction() = beerocks::BEEROCKS_DIRECTION_AGENT;
+        return false;
     }
 
     auto controller_ctx = database.get_controller_ctx();
@@ -475,52 +443,6 @@ bool son_actions::send_cmdu_to_agent(const sMacAddr &dest_mac, ieee1905_1::CmduM
     }
 
     return controller_ctx->send_cmdu_to_broker(cmdu_tx, dest_mac, database.get_local_bridge_mac());
-}
-
-bool son_actions::send_ap_config_renew_msg(ieee1905_1::CmduMessageTx &cmdu_tx, db &database,
-                                           const sMacAddr &dest_mac)
-{
-    // Create AP-Configuration renew message
-    auto cmdu_header =
-        cmdu_tx.create(0, ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE);
-    if (!cmdu_header) {
-        LOG(ERROR) << "Failed building IEEE1905 AP_AUTOCONFIGURATION_RENEW_MESSAGE";
-        return false;
-    }
-
-    // Set relay indicator to 0 in case it is a unicast renew
-    if (dest_mac != network_utils::MULTICAST_1905_MAC_ADDR) {
-        cmdu_header->flags().relay_indicator = false;
-    }
-
-    // Add MAC address TLV
-    auto tlvAlMac = cmdu_tx.addClass<ieee1905_1::tlvAlMacAddress>();
-    if (!tlvAlMac) {
-        LOG(ERROR) << "Failed addClass ieee1905_1::tlvAlMacAddress";
-        return false;
-    }
-    tlvAlMac->mac() = database.get_local_bridge_mac();
-
-    // Add Supported-Role TLV
-    auto tlvSupportedRole = cmdu_tx.addClass<ieee1905_1::tlvSupportedRole>();
-    if (!tlvSupportedRole) {
-        LOG(ERROR) << "Failed addClass ieee1905_1::tlvSupportedRole";
-        return false;
-    }
-    tlvSupportedRole->value() = ieee1905_1::tlvSupportedRole::REGISTRAR;
-
-    // Add Supported-Frequency-Band TLV
-    auto tlvSupportedFreqBand = cmdu_tx.addClass<ieee1905_1::tlvSupportedFreqBand>();
-    if (!tlvSupportedFreqBand) {
-        LOG(ERROR) << "Failed addClass ieee1905_1::tlvSupportedFreqBand";
-        return false;
-    }
-    // According to the Multi-AP Specification Version 2.0 section 7.1
-    // Ragardless of what is sent here, the Agent will handle the Renew eitherway
-    tlvSupportedFreqBand->value() = ieee1905_1::tlvSupportedFreqBand::eValue(0);
-
-    LOG(INFO) << "Send AP_AUTOCONFIGURATION_RENEW_MESSAGE " << dest_mac;
-    return son_actions::send_cmdu_to_agent(dest_mac, cmdu_tx, database);
 }
 
 bool son_actions::send_topology_query_msg(const sMacAddr &dest_mac,
@@ -538,6 +460,7 @@ bool son_actions::send_topology_query_msg(const sMacAddr &dest_mac,
             LOG(ERROR) << "addClass wfa_map::tlvProfile2MultiApProfile failed";
             return false;
         }
+        tlvProfile2MultiApProfile->profile() = wfa_map::tlvProfile2MultiApProfile::MULTIAP_PROFILE_3;
     }
     return send_cmdu_to_agent(dest_mac, cmdu_tx, database);
 }

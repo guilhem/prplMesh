@@ -12,6 +12,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 #include <bcl/beerocks_defines.h>
 #include <bcl/beerocks_mac_map.h>
@@ -83,7 +84,7 @@ public:
     bool prioritization_support;
 
     // DPP Onboarding procedure support
-    bool dpp_onboarding_support;
+    bool dpp_onboarding_support = false;
 
     // 802.1Q C-TAG Traffic Separation support
     bool traffic_separation_support = false;
@@ -139,8 +140,15 @@ public:
     std::string name;
     std::string ipv4;
 
-    /** Flag indicating whether this agent has pending M1-triggered requests and queries to be launched. */
-    bool is_m1_task_pending = false;
+    enum class Onboarding { UNKNOWN, DISCOVERED, WAIT_RESULT, OPERATIONAL };
+    Onboarding onboarding = Onboarding::UNKNOWN;
+    std::unordered_set<sMacAddr> pending_radios;
+    bool inventory_pending = false;
+
+    bool operational() const
+    {
+        return onboarding == Onboarding::OPERATIONAL && state == beerocks::STATE_CONNECTED;
+    }
 
     /**
      * Transient state used to clear a disabled controller Traffic Separation override. A sent
@@ -185,7 +193,6 @@ public:
         std::chrono::steady_clock::time_point last_seen;
 
         bool is_acs_enabled = false;
-        bool openwrt_managed = false; // Confirmed by this radio's r9 join.
 
         bool eht_supported = false;
         struct sWiFi7Capabilities {
@@ -470,8 +477,6 @@ public:
 
             /** True if the BSS supports Fronthaul connections */
             bool fronthaul = false;
-            // Live hostapd observation: 0 unknown/ineligible, 1 SAE, 2 SAE + PSK (CCMP).
-            uint8_t sae_mode = 0;
 
             /** True if the BSS supports Backhaul connections */
             bool backhaul = false;

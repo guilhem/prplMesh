@@ -39,8 +39,6 @@ using namespace beerocks;
 using namespace net;
 using namespace son;
 
-constexpr std::chrono::seconds M1_TASK_RESCHEDULE_DELAY{1};
-
 agent_monitoring_task::agent_monitoring_task(db &database_, ieee1905_1::CmduMessageTx &cmdu_tx_,
                                              task_pool &tasks_, const std::string &task_name_)
     : task(task_name_), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_)
@@ -49,46 +47,12 @@ agent_monitoring_task::agent_monitoring_task(db &database_, ieee1905_1::CmduMess
 
 void agent_monitoring_task::work()
 {
-    if (!m_ap_autoconfig_renew_sent) {
-        /**
-         * Usually, the ap-configuration sequence is started when the agent sends the ap-config
-         * search request message, to which the controller responds with the ap-config response
-         * message.
-         * But with the scenario presented in PPM-1390, the controller process is restarted and
-         * loads without ever receiving an ap-config search request message.
-         * To resolve this, we can initialize the ap-config "handshake" by sending a ap-config
-         * renew message, informing the agent of a newly restarted controller process.
-         * To make sure all the tasks in the controller are running correctly, we need to send
-         * the ap-config renew message after the controller finished its startup function,
-         * during the event loop handling.
-         * Doing this will give all the controller tasks enough time to finish their
-         * initialization.
-         * Since the agent_monitoring_task is responsible for handling the AGENT_JOIN as well as
-         * the WSC autoconfiguration, it was suggested as the best place to send the ap-config
-         * renew message from.
-         **/
-        son_actions::send_ap_config_renew_msg(cmdu_tx, database);
-        m_ap_autoconfig_renew_sent = true;
-    }
-
-    if (m_m1_task_defer_armed && std::chrono::steady_clock::now() < m_m1_task_not_before) {
-        return;
-    }
-
-    // Defer window has expired (or was not armed). Allow draining.
-    m_m1_task_defer_armed = false;
-
-    /**
-     * Launch at most one pending M1-triggered task per work() invocation.
-     *
-     * This prevents monopolizing the event loop and helps keep the controller
-     * responsive while draining queued agent requests and queries across
-     * successive work() calls.
-     **/
-    for (const auto &agent : database.get_all_connected_agents()) {
-        if (agent->is_m1_task_pending) {
-            execute_deferred_task(*agent);
-            agent->is_m1_task_pending = false;
+    // Send at most one inventory request batch per event-loop iteration.
+    for (const auto &entry : database.m_agents) {
+        auto &agent = *entry.second;
+        if (agent.inventory_pending && agent.operational()) {
+            agent.inventory_pending = false;
+            execute_deferred_task(agent);
             break;
         }
     }
@@ -98,9 +62,13 @@ bool agent_monitoring_task::handle_ieee1905_1_msg(const sMacAddr &src_mac,
                                                   ieee1905_1::CmduMessageRx &cmdu_rx)
 {
     switch (cmdu_rx.getMessageType()) {
-    case ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE: {
-        // Controller::handle_cmdu dispatches only validated joins.
-        return schedule_task(src_mac);
+    case ieee1905_1::eMessageType::BSS_CONFIGURATION_RESULT_MESSAGE: {
+        auto agent = database.m_agents.get(src_mac);
+        if (!agent || !agent->operational()) {
+            return false;
+        }
+        agent->inventory_pending = true;
+        break;
     }
     case ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE: {
         start_agent_monitoring(src_mac, cmdu_rx);
@@ -159,7 +127,8 @@ bool agent_monitoring_task::start_agent_monitoring(const sMacAddr &src_mac,
         return false;
     }
 
-    if (al_mac != src_mac || !database.is_prplmesh(src_mac)) {
+    auto agent = database.m_agents.get(src_mac);
+    if (al_mac != src_mac || !agent || !agent->operational()) {
         return false;
     }
 
@@ -185,25 +154,6 @@ bool agent_monitoring_task::start_agent_monitoring(const sMacAddr &src_mac,
     if (database.get_agent_monitoring_task_id() == db::TASK_ID_NOT_FOUND) {
         database.assign_agent_monitoring_task_id(id);
     }
-
-    return true;
-}
-
-bool agent_monitoring_task::schedule_task(const sMacAddr &src_mac)
-{
-    // Coalesce per-radio joins and request one inventory per agent.
-    auto agent = database.m_agents.get(src_mac);
-    if (!agent || !agent->is_prplmesh || agent->state != STATE_CONNECTED) {
-        return false;
-    }
-    // Mark the agent's M1-triggered requests and queries as pending.
-    agent->is_m1_task_pending = true;
-
-    // M1 messages may arrive in bursts from many agents, and also per radio
-    // from the same agent. Arm deferral so the corresponding requests and
-    // queries can be launched later in a coalesced manner.
-    m_m1_task_defer_armed = true;
-    m_m1_task_not_before  = std::chrono::steady_clock::now() + M1_TASK_RESCHEDULE_DELAY;
 
     return true;
 }

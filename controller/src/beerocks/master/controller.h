@@ -32,8 +32,6 @@
 #include <btl/broker_client_factory.h>
 
 #include <beerocks/tlvf/beerocks_message_control.h>
-#include <tlvf/WSC/m1.h>
-#include <tlvf/ieee_1905_1/tlvWsc.h>
 #include <tlvf/wfa_map/tlvApRadioBasicCapabilities.h>
 
 #include <cstddef>
@@ -380,25 +378,15 @@ private:
 
     bool handle_cmdu_1905_1_message(uint32_t iface_index, const sMacAddr &src_mac,
                                     ieee1905_1::CmduMessageRx &cmdu_rx);
-    bool handle_cmdu_control_message(const sMacAddr &src_mac,
-                                     std::shared_ptr<beerocks::beerocks_header> beerocks_header);
-
     bool handle_cmdu_1905_available_spectrum_inquiry_message(const sMacAddr &src_mac,
                                                              ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    void handle_cmdu_control_ieee1905_1_message(const std::string &src_mac,
-                                                ieee1905_1::CmduMessageRx &cmdu_rx);
-    bool handle_intel_slave_join(const sMacAddr &src_mac,
-                                 std::shared_ptr<wfa_map::tlvApRadioBasicCapabilities> radio_caps,
-                                 const std::shared_ptr<beerocks_message::cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION> &notification,
-                                 ieee1905_1::CmduMessageTx &cmdu_tx,
-                                 const std::shared_ptr<Agent> &agent);
 
     // 1905 messages handlers
     bool handle_cmdu_1905_autoconfiguration_search(uint32_t iface_index, const sMacAddr &src_mac,
                                                    ieee1905_1::CmduMessageRx &cmdu_rx);
-    bool handle_cmdu_1905_autoconfiguration_WSC(const sMacAddr &src_mac,
-                                                ieee1905_1::CmduMessageRx &cmdu_rx);
+    bool handle_bss_configuration_request(Agent &agent, ieee1905_1::CmduMessageRx &cmdu_rx);
+    bool handle_bss_configuration_result(Agent &agent, ieee1905_1::CmduMessageRx &cmdu_rx);
+    bool send_agent_list(const sMacAddr &dst_mac, const std::vector<sMacAddr> &members);
     bool handle_cmdu_1905_ap_metric_response(const sMacAddr &src_mac,
                                              ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_cmdu_1905_ap_capability_report(const sMacAddr &src_mac,
@@ -444,7 +432,7 @@ private:
     handle_cmdu_1905_bsta_mld_configuration_response_message(const sMacAddr &src_mac,
                                                              ieee1905_1::CmduMessageRx &cmdu_rx);
 
-    bool autoconfig_wsc_parse_radio_caps(
+    bool parse_radio_caps(
         const sMacAddr &radio_mac,
         std::shared_ptr<wfa_map::tlvApRadioBasicCapabilities> radio_caps);
 

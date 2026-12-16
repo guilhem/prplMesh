@@ -34,7 +34,6 @@ cACTION_CONTROL_SLAVE_JOINED_NOTIFICATION:
   cs_params: sApChannelSwitch
   low_pass_filter_on: uint8_t # configuration
   enable_repeater_mode: uint8_t
-  openwrt_managed: uint8_t
 
 cACTION_CONTROL_SLAVE_JOINED_RESPONSE:
   _type: class
@@ -43,7 +42,6 @@ cACTION_CONTROL_SLAVE_JOINED_RESPONSE:
     _length: ["beerocks::message::VERSION_LENGTH"]
   err_code: uint8_t #beerocks::eSlaveJoinResponseErrCode
   config: sSonConfig
-  openwrt_managed: uint8_t
 
 cACTION_CONTROL_ARP_QUERY_REQUEST:
   _type: class

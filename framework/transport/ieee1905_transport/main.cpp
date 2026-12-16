@@ -7,6 +7,7 @@
  */
 
 #include "ieee1905_transport.h"
+#include "dpp/link.h"
 
 #include <bcl/beerocks_backport.h>
 #include <bcl/beerocks_defines.h>
@@ -79,7 +80,7 @@ static void init_signals()
 static std::shared_ptr<EventLoop> create_event_loop()
 {
     // Create application event loop to wait for blocking I/O operations.
-    return std::make_shared<EventLoopImpl>();
+    return std::make_shared<EventLoopImpl>(std::chrono::milliseconds(500));
 }
 
 static std::shared_ptr<broker::BrokerServer>
@@ -157,6 +158,15 @@ create_bridge_state_manager(std::shared_ptr<NetlinkEventListener> netlink_event_
 
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && std::string(argv[1]) == "--dpp-uri") {
+        const auto uri = mesh_dpp::bootstrap_uri("/etc/prplmesh/dpp");
+        if (uri.empty()) {
+            std::cerr << "Cannot initialize private DPP identity" << std::endl;
+            return 1;
+        }
+        std::cout << uri << std::endl;
+        return 0;
+    }
     std::cout << "IEEE1905 Transport Process Start" << std::endl;
 
     ELPP_INITIALIZE_SYSLOG("prplmesh", 0, LOG_USER);
@@ -219,6 +229,7 @@ int main(int argc, char *argv[])
             continue;
         }
 
+        ieee1905_transport.tick();
         if (event_loop->run() < 0) {
             LOG(ERROR) << "Broker event loop failure!";
             break;

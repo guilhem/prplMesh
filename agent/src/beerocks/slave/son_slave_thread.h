@@ -9,9 +9,9 @@
 #ifndef _SON_SLAVE_THREAD_H
 #define _SON_SLAVE_THREAD_H
 
-#include <tlvf/wfa_map/tlvSteeringRequest.h>
 #include "agent_db.h"
 #include "agent_info_publisher.h"
+#include "gate/steering_offer.h"
 #include "tasks/service_prioritization_task.h"
 #include "tasks/task_pool.h"
 
@@ -91,6 +91,7 @@ public:
      * @return true on success and false otherwise.
      */
     bool send_cmdu(int fd, ieee1905_1::CmduMessageTx &cmdu_tx);
+    void notify_topology_change();
     bool send_operating_channel_report(const std::string &fronthaul_iface);
     uint8_t steering_sae_mode(const std::string &iface, const beerocks_message::sVapInfo &vap) const;
 
@@ -582,8 +583,7 @@ private:
     bool handle_monitor_ap_metrics_response(const std::string &fronthaul_iface, int fd,
                                             ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_1905_higher_layer_data_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);
-    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_steering_cooldowns;
-    void handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid);
+    std::unordered_map<sMacAddr, gate::SteeringOffer> m_steering_cooldowns;
     bool handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
                                         const sMacAddr &src_mac);
     bool handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx);

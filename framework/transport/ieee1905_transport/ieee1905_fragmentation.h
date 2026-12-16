@@ -73,6 +73,10 @@ bool ieee1905_fragment_cmdu(
     const uint8_t *cmdu, size_t length,
     const std::function<bool(uint8_t *fragment, size_t fragment_length)> &send_fragment);
 
+// Validate the complete TLV envelope and discard Ethernet padding after EOM.
+// last_length includes the header of the final fragment, excluding Ethernet.
+bool ieee1905_trim_padding(const uint8_t *cmdu, size_t &length, size_t last_length);
+
 /**
  * @brief Reassembles fragmented CMDUs received from the network.
  *

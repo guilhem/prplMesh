@@ -193,7 +193,7 @@ public:
     } device_conf;
 
     struct sControllerInfo {
-        bool prplmesh_controller;
+        bool prplmesh_controller = false;
         sMacAddr bridge_mac;
         wfa_map::tlvProfile2MultiApProfile::eMultiApProfile profile_support =
             wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::PRPLMESH_PROFILE_UNKNOWN;
@@ -206,7 +206,6 @@ public:
     struct sStatus {
         bool ap_autoconfiguration_completed = false;
         bool controller_connected           = false;
-        bool first_join_received              = false;
         uint32_t zwdfs_cac_remaining_time_sec;
     } statuses;
 
