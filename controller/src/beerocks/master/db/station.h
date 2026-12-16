@@ -183,7 +183,7 @@ public:
         uint8_t rsni;
     };
     const sBeaconObservation *
-    get_6ghz_beacon_since(std::chrono::steady_clock::time_point since) const;
+    get_steering_beacon_since(std::chrono::steady_clock::time_point since) const;
 
     bool get_beacon_measurement(const std::string &ap_mac_, uint8_t &rcpi, uint8_t &rsni);
     void set_beacon_measurement(const std::string &ap_mac_, uint8_t rcpi, uint8_t rsni);
@@ -239,7 +239,7 @@ private:
 
     void reset_association_evidence();
     uint32_t m_association_generation = 0;
-    std::unique_ptr<sBeaconObservation> m_latest_6ghz_beacon;
+    std::unique_ptr<sBeaconObservation> m_latest_steering_beacon;
     class beacon_measurement;
     std::unordered_map<std::string, std::shared_ptr<beacon_measurement>> m_beacon_measurements;
 

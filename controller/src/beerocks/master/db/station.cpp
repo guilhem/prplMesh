@@ -142,7 +142,7 @@ void Station::set_cross_rx_rssi(const std::string &ap_mac_, int8_t rssi, int8_t 
 void Station::reset_association_evidence()
 {
     ++m_association_generation;
-    m_latest_6ghz_beacon.reset();
+    m_latest_steering_beacon.reset();
 }
 
 void Station::clear_cross_rssi()
@@ -155,12 +155,12 @@ void Station::clear_cross_rssi()
 void Station::set_bSta(bool bSta) { m_is_bSta = bSta; }
 
 const Station::sBeaconObservation *
-Station::get_6ghz_beacon_since(std::chrono::steady_clock::time_point since) const
+Station::get_steering_beacon_since(std::chrono::steady_clock::time_point since) const
 {
-    if (!m_latest_6ghz_beacon || m_latest_6ghz_beacon->received < since) {
+    if (!m_latest_steering_beacon || m_latest_steering_beacon->received < since) {
         return nullptr;
     }
-    return m_latest_6ghz_beacon.get();
+    return m_latest_steering_beacon.get();
 }
 
 void Station::set_bss(std::shared_ptr<Agent::sRadio::sBss> bss)

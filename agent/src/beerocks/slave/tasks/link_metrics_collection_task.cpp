@@ -9,6 +9,7 @@
 #include "link_metrics_collection_task.h"
 
 #include "../agent_db.h"
+#include "../gate/steering_opportunity.h"
 #include "../helpers/link_metrics/ieee802_11_link_metrics_collector.h"
 #include "../helpers/link_metrics/ieee802_3_link_metrics_collector.h"
 #include "../helpers/media_type.h"
@@ -104,10 +105,8 @@ bool LinkMetricsCollectionTask::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx,
 
 void LinkMetricsCollectionTask::work()
 {
-    if (m_beacon_queries.empty()) {
-        return;
-    }
     const auto now = BeaconQueryQueue::Clock::now();
+    m_ap_queries.expire(now);
     for (auto it = m_beacon_queries.begin(); it != m_beacon_queries.end();) {
         auto &queue = it->second;
         if (!current_association(queue)) {
@@ -443,6 +442,15 @@ void LinkMetricsCollectionTask::handle_beacon_response(ieee1905_1::CmduMessageRx
     cmdu_rx.setMessageId(0);
     if (m_btl_ctx.forward_cmdu_to_controller(cmdu_rx)) {
         queue.responded = true;
+        auto db         = AgentDB::get();
+        if (db->steering_enabled && queue.controller == db->controller_info.bridge_mac) {
+            auto radio =
+                db->get_radio_by_mac(response->associated_sta_mac(), AgentDB::eMacType::CLIENT);
+            if (radio) {
+                gate::record_steering_beacon(*radio, queue, *response,
+                                             BeaconQueryQueue::Clock::now());
+            }
+        }
     }
 }
 
@@ -935,14 +943,8 @@ void LinkMetricsCollectionTask::handle_ap_metrics_query(ieee1905_1::CmduMessageR
 bool LinkMetricsCollectionTask::send_ap_metric_query_message(
     uint16_t mid, const std::unordered_set<sMacAddr> &bssid_list)
 {
-    auto db                 = AgentDB::get();
-    auto &ap_metric_queries = m_ap_metric_query[mid];
-    auto &requested_bssids  = m_ap_metric_query_requested_bssids[mid];
-    auto &pending_responses = m_ap_metric_query_pending_responses[mid];
-    ap_metric_queries.clear();
-    requested_bssids.clear();
-    pending_responses = 0;
-
+    auto db = AgentDB::get();
+    auto &collection = m_ap_queries.start(mid, std::chrono::steady_clock::now());
     for (const auto radio : db->get_radios_list()) {
         if (!radio) {
             continue;
@@ -959,7 +961,7 @@ bool LinkMetricsCollectionTask::send_ap_metric_query_message(
             }
             bssid_query.emplace_back(bssid.mac);
             if (bssid_list.empty() || bssid_list.find(bssid.mac) != bssid_list.end()) {
-                requested_bssids.insert(bssid.mac);
+                collection.requested.insert(bssid.mac);
             }
         }
 
@@ -992,10 +994,6 @@ bool LinkMetricsCollectionTask::send_ap_metric_query_message(
                 LOG(ERROR) << "Failed to get element of bssid_list";
             }
             std::get<1>(list) = bssid_query[i];
-
-            // responses are coming one by one - each bssid alone,
-            // so we keep track of each bssid in the query
-            ap_metric_queries.push_back({bssid_query[i]});
         }
 
         auto monitor_fd = m_btl_ctx.get_monitor_fd(radio->front.iface_name);
@@ -1004,15 +1002,14 @@ bool LinkMetricsCollectionTask::send_ap_metric_query_message(
             continue;
         }
 
-        ++pending_responses;
+        collection.outstanding.insert(bssid_query.begin(), bssid_query.end());
+        ++collection.pending;
     }
 
-    if (pending_responses == 0) {
+    if (!collection.pending) {
         LOG(ERROR) << "Failed sending AP_METRICS_QUERY_MESSAGE to monitor for mid=" << std::hex
                    << mid;
-        m_ap_metric_query.erase(mid);
-        m_ap_metric_query_requested_bssids.erase(mid);
-        m_ap_metric_query_pending_responses.erase(mid);
+        m_ap_queries.erase(mid);
         return false;
     }
     return true;
@@ -1024,6 +1021,7 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
     auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "Received AP_METRICS_RESPONSE_MESSAGE, mid=" << std::hex << mid;
 
+    std::vector<sRadioMetrics> radios;
     {
         auto db = AgentDB::get();
 
@@ -1053,6 +1051,12 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
          * is just a quick and dirty fix to pass 4.7.5 and 4.7.6 for M1
          * TODO: to be fixed as part of #1328
          */
+        const auto mid_index = mid;
+        auto collection = m_ap_queries.find(mid_index, std::chrono::steady_clock::now());
+        if (!collection || !collection->pending) {
+            LOG(DEBUG) << "Ignoring unsolicited or expired AP metrics for MID " << mid_index;
+            return;
+        }
         if (UINT16_MAX == mid) {
             mid = 0;
         }
@@ -1069,7 +1073,6 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
         radio_metrics.transmit      = in_radio_metrics_tlv->transmit();
         radio_metrics.receive_self  = in_radio_metrics_tlv->receive_self();
         radio_metrics.receive_other = in_radio_metrics_tlv->receive_other();
-        m_radio_ap_metric_response.push_back(radio_metrics);
 
         // bss metrics
         auto ap_metrics_tlv_list = cmdu_rx.getClassList<wfa_map::tlvApMetrics>();
@@ -1087,28 +1090,6 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
         if (affiliated_ap_metrics_tlv_list.empty()) {
             LOG(WARNING) << "got empty affiliated ap metrics response for mid=" << std::hex << mid;
         }
-
-        uint16_t mid_index = mid ?: UINT16_MAX; // UINT16_MAX used for internal AP_METRICS requests
-        auto ap_metric_queries_map = m_ap_metric_query.find(mid_index);
-        if (ap_metric_queries_map == m_ap_metric_query.end()) {
-            LOG(ERROR) << "No AP_Metrics_Query map found for MID : " << std::hex << mid_index
-                       << " found";
-            return;
-        }
-        auto requested_bssids_map = m_ap_metric_query_requested_bssids.find(mid_index);
-        if (requested_bssids_map == m_ap_metric_query_requested_bssids.end()) {
-            LOG(ERROR) << "No requested AP Metrics BSSIDs found for MID : " << std::hex
-                       << mid_index;
-            return;
-        }
-        auto pending_responses_map = m_ap_metric_query_pending_responses.find(mid_index);
-        if (pending_responses_map == m_ap_metric_query_pending_responses.end()) {
-            LOG(ERROR) << "No pending AP_Metrics responses found for MID : " << std::hex
-                       << mid_index;
-            return;
-        }
-
-        LOG(INFO) << "Found AP_Metrics_Query map for MID : " << std::hex << mid_index;
 
         for (const auto &ap_metrics_tlv : ap_metrics_tlv_list) {
             wfa_map::tlvApExtendedMetrics *ap_extended_metrics_tlv     = 0;
@@ -1135,14 +1116,7 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
                 }
             }
 
-            auto mac = std::find_if(ap_metric_queries_map->second.begin(),
-                                    ap_metric_queries_map->second.end(),
-                                    [&](sApMetricsQuery const &query) {
-                                        return ((query.bssid == bssid_tlv) &&
-                                                (mid_index == ap_metric_queries_map->first));
-                                    });
-
-            if (mac == ap_metric_queries_map->second.end()) {
+            if (!collection->outstanding.count(bssid_tlv)) {
                 LOG(ERROR) << "Failed search in ap_metric_query for bssid: " << bssid_tlv
                            << " from mid=" << std::hex << mid_index;
                 return;
@@ -1329,46 +1303,26 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
             }
 
             // Fill a response vector
-            m_ap_metric_response.push_back(
+            collection->bsses.push_back(
                 {std::move(metric), extended_metrics, std::move(traffic_stats_response),
                  std::move(link_metrics_response), std::move(extended_link_metrics_response),
                  std::move(qos_ctrl_response), affiliated_ap_metrics,
                  std::move(affiliated_sta_metrics)});
 
-            // Remove an entry from the processed query
-            ap_metric_queries_map->second.erase(
-                std::remove_if(ap_metric_queries_map->second.begin(),
-                               ap_metric_queries_map->second.end(),
-                               [&](sApMetricsQuery const &query) {
-                                   return ((mac->bssid == query.bssid) &&
-                                           (mid_index == ap_metric_queries_map->first));
-                               }),
-                ap_metric_queries_map->second.end());
+            collection->outstanding.erase(bssid_tlv);
         }
-        auto &pending_responses = pending_responses_map->second;
-        if (pending_responses == 0) {
-            LOG(DEBUG) << "pending AP_Metrics responses is already zero for MID : " << std::hex
-                       << mid_index;
+        if (!collection->finish_radio(radio_metrics)) {
             return;
         }
-
-        --pending_responses;
-        if (pending_responses > 0) {
-            LOG(DEBUG) << "Still expecting " << pending_responses
-                       << " AP metrics monitor responses.";
-            return;
+        if (!collection->outstanding.empty()) {
+            LOG(WARNING) << "Missing " << collection->outstanding.size()
+                         << " AP metrics entries for MID " << mid_index;
         }
 
-        if (!ap_metric_queries_map->second.empty()) {
-            LOG(WARNING) << "Missing " << ap_metric_queries_map->second.size()
-                         << " AP metrics entries for MID : " << std::hex << mid_index
-                         << ". Sending partial AP_METRICS_RESPONSE_MESSAGE";
-        }
-
-        auto requested_bssids = std::move(requested_bssids_map->second);
-        m_ap_metric_query.erase(ap_metric_queries_map);
-        m_ap_metric_query_requested_bssids.erase(requested_bssids_map);
-        m_ap_metric_query_pending_responses.erase(pending_responses_map);
+        auto requested_bssids = std::move(collection->requested);
+        auto bsses            = std::move(collection->bsses);
+        radios                = std::move(collection->radios);
+        m_ap_queries.erase(mid_index);
 
         // We received all responses - prepare and send response message to the controller
         auto cmdu_header =
@@ -1429,7 +1383,7 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
         };
 
         // Prepare tlvApMetrics for each processed query
-        for (const auto &response : m_ap_metric_response) {
+        for (const auto &response : bsses) {
             const bool report_bss_metrics = is_bssid_requested(response.metric.bssid);
             if (report_bss_metrics) {
                 auto ap_metrics_response_tlv = m_cmdu_tx.addClass<wfa_map::tlvApMetrics>();
@@ -1667,7 +1621,7 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
     }
 
     // add radios tlv
-    for (auto &response : m_radio_ap_metric_response) {
+    for (auto &response : radios) {
         auto out_radio_metrics_tlv = m_cmdu_tx.addClass<wfa_map::tlvProfile2RadioMetrics>();
         if (!out_radio_metrics_tlv) {
             LOG(ERROR) << "Failed to add class tlvProfile2RadioMetrics";
@@ -1687,11 +1641,6 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
             m_cmdu_tx, ieee1905_1::eMessageType::AP_METRICS_RESPONSE_MESSAGE)) {
         LOG(ERROR) << "Failed adding few TLVs in AP_METRICS_RESPONSE_MESSAGE";
     }
-
-    // Clear m_radio_ap_metric_response and m_ap_metric_response vectors
-    // after preparing response to the controller
-    m_ap_metric_response.clear();
-    m_radio_ap_metric_response.clear();
 
     LOG(DEBUG) << "Sending AP_METRICS_RESPONSE_MESSAGE, mid=" << std::hex << mid;
     m_btl_ctx.send_cmdu_to_controller({}, m_cmdu_tx);
@@ -2055,28 +2004,7 @@ void LinkMetricsCollectionTask::ap_metrics_reporting_cb(void)
      * TODO: to be fixed as part of #1328 - PPM-40
      */
 
-    /**
-     * AP Metrics Queries can be originated both from periodic or other sources.
-     * There is no differentiation in ap_metric_query about requested queries source.
-     * m_ap_metric_query can be converted to map (mid, requested bssid vector).
-     * Concurrent time based and explicit query based requests are problematic,
-     * especially, if periodic is triggered right after, explicits will be dropped.
-     * To fix existing problem (PPM-1203) of remained un-answered queries,
-     * query can be cleared in case of query is sent to all bissids.
-     */
-    m_ap_metric_query.clear();
-    m_ap_metric_query_requested_bssids.clear();
-    m_ap_metric_query_pending_responses.clear();
-
-    /**
-     * AP metrics response message will be sent only when there is respective AP metric
-     * query on queue(based on MID). Since AP metric query queue is cleared, AP metric responses also
-     * need to be cleared to avoid unnecessary stacking of responses which may lead to memory leak.
-     */
-    m_ap_metric_response.clear();
-    m_radio_ap_metric_response.clear();
-
-    /* Send ap_metrics query on all bssids exists on the Agent */
+    // A periodic collection must not cancel explicit controller queries.
     send_ap_metric_query_message(UINT16_MAX);
 }
 
@@ -2141,9 +2069,7 @@ void LinkMetricsCollectionTask::handle_event(uint8_t event_enum_value, const voi
             m_timer_manager->remove_timer(m_ap_metrics_reporting_info.report_timer);
         }
 
-        m_ap_metric_query.clear();
-        m_ap_metric_query_requested_bssids.clear();
-        m_ap_metric_query_pending_responses.clear();
+        m_ap_queries.clear();
         m_ap_metrics_reporting_info.reporting_interval_s = 0;
 
         break;

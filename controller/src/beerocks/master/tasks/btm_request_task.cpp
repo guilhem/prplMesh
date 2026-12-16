@@ -53,6 +53,10 @@ void btm_request_task::work()
             break;
         }
 
+        if (m_database.is_steering_candidate(station->mac)) {
+            finish();
+            break;
+        }
         int prev_task_id = station->btm_request_task_id;
         m_tasks.kill_task(prev_task_id);
         station->btm_request_task_id = id;

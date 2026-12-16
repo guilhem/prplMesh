@@ -37,6 +37,7 @@
 #include <bcl/beerocks_version.h>
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/sockets.h>
+#include <bcl/son/steering_config.h>
 #include <bcl/son/son_wireless_utils.h>
 #include <bcl/transaction.h>
 #include <bpl/bpl_board.h>
@@ -389,17 +390,20 @@ void Controller::start_mandatory_tasks()
 
     if (database.config.management_mode != BPL_MGMT_MODE_NOT_MULTIAP &&
         !database.setting_certification_mode()) {
-        auto &trial = database.config.voluntary;
-        trial       = VoluntarySteeringConfig::from_environment();
-        if (trial.suggest && !database.config.assoc_sta_traffic_stats_inclusion_policy) {
-            LOG(WARNING) << "6 GHz suggestions require STA traffic statistics. Observing only.";
-            trial.suggest = false;
-        }
-        if (trial.sta != beerocks::net::network_utils::ZERO_MAC) {
+        SteeringPolicy policy;
+        database.config.scoring_enabled = steering_enabled();
+        if (database.config.scoring_enabled &&
+            (!database.config.assoc_sta_traffic_stats_inclusion_policy ||
+             !database.config.assoc_sta_link_metrics_inclusion_policy || !policy.load())) {
+            LOG(WARNING) << "Band steering requires valid weights, STA link and traffic metrics";
+            // Keep legacy steering suppressed when the requested policy cannot run.
+        } else if (database.config.scoring_enabled) {
             m_task_pool.add_task(std::make_shared<VoluntarySteeringTask>(
-                database, cmdu_tx, [this](const sMacAddr &agent) {
+                database, cmdu_tx,
+                [this](const sMacAddr &agent) {
                     return son_actions::send_cmdu_to_agent(agent, cmdu_tx, database);
-                }));
+                },
+                VoluntarySteeringTask::Clock::now, policy));
         }
     }
 
@@ -2028,9 +2032,8 @@ bool Controller::handle_cmdu_1905_client_steering_btm_report_message(
     LOG(DEBUG) << "sending ACK message back to agent";
     son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database);
 
-    // The voluntary task receives the same CMDU through the task pool. Even a late
-    // refusal must not change legacy capability counters or kill a roaming task.
-    if (database.config.voluntary.enrolled(steering_btm_report->sta_mac())) {
+    // The voluntary task receives the same CMDU through the task pool.
+    if (database.is_steering_candidate(steering_btm_report->sta_mac())) {
         return true;
     }
 
@@ -2048,6 +2051,13 @@ bool Controller::handle_cmdu_1905_client_steering_btm_report_message(
     }
 
     int steering_task_id = client->steering_task_id;
+    // Reports have no request ID. Ignore a late refusal from the same source
+    // unless a subsequent steering task is waiting for its own report.
+    if (database.matches_steering_offer(client->mac, src_mac, steering_btm_report->bssid()) &&
+        !m_task_pool.is_task_running(steering_task_id) &&
+        !m_task_pool.is_task_running(client->btm_request_task_id)) {
+        return true;
+    }
     // Check if task is running before pushing the event
     if (m_task_pool.is_task_running(steering_task_id)) {
         m_task_pool.push_event(steering_task_id, client_steering_task::BTM_REPORT_RECEIVED,
@@ -3081,7 +3091,7 @@ bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
     // ACK the response even when no report is usable.
     auto response = cmdu_rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
     if (response) {
-        database.record_6ghz_beacon_metrics(src_mac, *response);
+        database.record_steering_beacon_metrics(src_mac, *response);
     }
 
     if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {

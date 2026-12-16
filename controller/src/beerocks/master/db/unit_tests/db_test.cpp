@@ -21,6 +21,7 @@
 #include "../db.h"
 #include "../../tasks/voluntary_steering_task.h"
 #include <tlvf/wfa_map/tlvApMetricQuery.h>
+#include <tlvf/wfa_map/tlvAssociatedStaLinkMetrics.h>
 #include <tlvf/wfa_map/tlvAssociatedStaTrafficStats.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsQuery.h>
 #include <tlvf/wfa_map/tlvSteeringBTMReport.h>
@@ -532,8 +533,8 @@ protected:
     Report &report() { return std::get<1>(response->measurement_report_list(0)); }
     const Station::sBeaconObservation *observe()
     {
-        m_db->record_6ghz_beacon_metrics(sender, *response);
-        return sta->get_6ghz_beacon_since({});
+        m_db->record_steering_beacon_metrics(sender, *response);
+        return sta->get_steering_beacon_since({});
     }
 };
 
@@ -548,8 +549,8 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
     EXPECT_EQ(127, seen->rcpi);
     EXPECT_EQ(48, seen->rsni);
     EXPECT_EQ(255U, seen->start_tsf);
-    EXPECT_EQ(seen, sta->get_6ghz_beacon_since(since));
-    EXPECT_EQ(nullptr, sta->get_6ghz_beacon_since(seen->received + std::chrono::seconds(1)));
+    EXPECT_EQ(seen, sta->get_steering_beacon_since(since));
+    EXPECT_EQ(nullptr, sta->get_steering_beacon_since(seen->received + std::chrono::seconds(1)));
 
     ASSERT_NO_FATAL_FAILURE(receive(256));
     report().channel() = 5;
@@ -564,8 +565,8 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
 
 TEST_F(DbBeaconObservation, rejects_unknown_or_unrelated_reports)
 {
-    m_db->record_6ghz_beacon_metrics(tlvf::mac_from_string(g_agent_mac), *response);
-    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+    m_db->record_steering_beacon_metrics(tlvf::mac_from_string(g_agent_mac), *response);
+    EXPECT_FALSE(sta->get_steering_beacon_since({}));
     target->enabled = false;
     EXPECT_FALSE(observe());
     target->enabled = true;
@@ -601,15 +602,15 @@ TEST_F(DbBeaconObservation, same_bss_refresh_preserves_tsf_until_a_new_associati
 {
     ASSERT_TRUE(observe());
     m_db->set_station_bss(sta, sta->get_bss());
-    ASSERT_TRUE(sta->get_6ghz_beacon_since({}));
+    ASSERT_TRUE(sta->get_steering_beacon_since({}));
     ASSERT_NO_FATAL_FAILURE(receive(1));
     EXPECT_EQ(255U, observe()->start_tsf);
 
     // A join notification resets measurements even if the previous disconnect was missed.
     sta->clear_cross_rssi();
-    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
+    EXPECT_FALSE(sta->get_steering_beacon_since({}));
     ASSERT_TRUE(observe());
-    EXPECT_EQ(1U, sta->get_6ghz_beacon_since({})->start_tsf);
+    EXPECT_EQ(1U, sta->get_steering_beacon_since({})->start_tsf);
 }
 
 TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_observation)
@@ -627,25 +628,7 @@ TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_obse
     ASSERT_TRUE(m_db->set_sta_state(g_client_mac, beerocks::STATE_CONNECTED));
     ASSERT_TRUE(observe());
     sta->set_bss(nullptr);
-    EXPECT_FALSE(sta->get_6ghz_beacon_since({}));
-}
-
-TEST(VoluntaryConfig, requires_explicit_mode_and_distinct_unicast_addresses)
-{
-    using Config   = son::VoluntarySteeringConfig;
-    const auto sta = tlvf::mac_from_string(g_client_mac);
-    auto config    = Config::parse("observe", g_client_mac, g_bssid_1, g_radio_mac_2);
-    EXPECT_EQ(sta, config.sta);
-    EXPECT_TRUE(config.enrolled(sta));
-    EXPECT_FALSE(config.owns(sta));
-    EXPECT_TRUE(Config::parse("suggest", g_client_mac, g_bssid_1, g_radio_mac_2).owns(sta));
-    for (const char *mode : {"", "on", "Suggest", "off"}) {
-        EXPECT_EQ(sMacAddr{}, Config::parse(mode, g_client_mac, g_bssid_1, g_radio_mac_2).sta);
-    }
-    for (const char *invalid : {"", "ff:ff:ff:ff:ff:ff", g_zero_mac, g_client_mac, g_bssid_1}) {
-        EXPECT_FALSE(Config::parse("suggest", g_client_mac, g_bssid_1, invalid).suggest);
-    }
-    EXPECT_FALSE(Config::parse("suggest", nullptr, g_bssid_1, g_radio_mac_2).suggest);
+    EXPECT_FALSE(sta->get_steering_beacon_since({}));
 }
 
 TEST(BandPath, never_treats_six_as_two_point_four)
@@ -654,7 +637,7 @@ TEST(BandPath, never_treats_six_as_two_point_four)
     using namespace son;
     EXPECT_EQ(BandPath::PhyEstimate, band_path(FREQ_5G, FREQ_24G));
     EXPECT_EQ(BandPath::PhyEstimate, band_path(FREQ_24G, FREQ_5G));
-    EXPECT_EQ(BandPath::Voluntary, band_path(FREQ_5G, FREQ_6G));
+    EXPECT_EQ(BandPath::Unsupported, band_path(FREQ_5G, FREQ_6G));
     EXPECT_EQ(BandPath::Unsupported, band_path(FREQ_6G, FREQ_5G));
     EXPECT_EQ(BandPath::Unsupported, band_path(FREQ_24G, FREQ_6G));
     EXPECT_EQ(BandPath::Unsupported, band_path(FREQ_5G, FREQ_UNKNOWN));
@@ -670,23 +653,31 @@ protected:
     Task::Clock::time_point now = Task::Clock::now();
     uint8_t output[512]{};
     ieee1905_1::CmduMessageTx tx{output, sizeof(output)};
-    std::unique_ptr<Task> trial;
+    std::unique_ptr<Task> steering;
     uint16_t source_mid = 0, target_mid = 0;
     unsigned queries = 0, offers = 0;
-    uint64_t tsf = 255;
+    uint64_t tsf          = 255;
+    uint8_t source_rcpi   = 100;
+    uint8_t primary_class = 131, target_class = 133, target_number = 7;
+    bool same_agent = false;
+    sMacAddr queried{};
 
     void SetUp() override
     {
         DbBeaconObservation::SetUp();
-        source                                  = sta->get_bss();
-        source->enabled                         = true;
-        source->fronthaul                       = true;
-        m_master_conf.voluntary                 = {sta->mac, source->bssid, target->bssid, true};
-        m_db->m_agents.get(sender)->is_prplmesh = true;
+        source                                                 = sta->get_bss();
+        source->enabled                                        = true;
+        source->fronthaul                                      = true;
+        m_master_conf.assoc_sta_link_metrics_inclusion_policy  = true;
+        m_master_conf.scoring_enabled                          = true;
+        m_master_conf.assoc_sta_traffic_stats_inclusion_policy = true;
+        m_db->m_agents.get(sender)->is_prplmesh                = true;
+        // Match the gateway's wired path so only the radio scores differ.
+        m_db->m_agents.get(remote)->backhaul.backhaul_iface_type = beerocks::IFACE_TYPE_ETHERNET;
         son::wireless_utils::sBssInfoConf profile{};
         profile.ssid                = g_ssid_1;
         profile.fronthaul           = true;
-        profile.network_key         = "trial passphrase";
+        profile.network_key         = "shared passphrase";
         profile.operating_class     = {128};
         profile.encryption_type     = WSC::eWscEncr::WSC_ENCR_AES;
         profile.authentication_type = WSC::eWscAuth(WSC::WSC_AUTH_SAE | WSC::WSC_AUTH_WPA2PSK);
@@ -694,13 +685,18 @@ protected:
         profile.operating_class     = {133};
         profile.authentication_type = WSC::WSC_AUTH_SAE;
         m_db->add_bss_info_configuration(profile);
-        trial = std::make_unique<Task>(
+        start({});
+    }
+
+    void start(son::SteeringPolicy policy)
+    {
+        steering = std::make_unique<Task>(
             *m_db, tx,
             [this](const sMacAddr &agent) {
                 capture(agent);
                 return true;
             },
-            [this] { return now; });
+            [this] { return now; }, policy);
     }
 
     // Decode the wire messages rather than inspecting internal decision state.
@@ -718,8 +714,8 @@ protected:
             ASSERT_EQ(1, query->bssid_list_length());
             ASSERT_TRUE(agent == sender || agent == remote);
             auto &bssid = std::get<1>(query->bssid_list(0));
-            EXPECT_EQ(agent == sender ? source->bssid : target->bssid, bssid);
-            (agent == sender ? source_mid : target_mid) = rx.getMessageId();
+            EXPECT_EQ(bssid == source->bssid || same_agent ? sender : remote, agent);
+            (bssid == source->bssid ? source_mid : target_mid) = rx.getMessageId();
             return;
         }
         case Message::BEACON_METRICS_QUERY_MESSAGE: {
@@ -728,9 +724,9 @@ protected:
             auto query = rx.getClass<wfa_map::tlvBeaconMetricsQuery>();
             ASSERT_TRUE(query);
             EXPECT_EQ(sta->mac, query->associated_sta_mac());
-            EXPECT_EQ(target->bssid, query->bssid());
+            queried = query->bssid();
             EXPECT_EQ(g_ssid_1, query->ssid_str());
-            EXPECT_EQ(131, query->operating_class());
+            EXPECT_EQ(primary_class, query->operating_class());
             EXPECT_EQ(target->radio.wifi_channel.get_channel(), query->channel_number());
             return;
         }
@@ -752,8 +748,8 @@ protected:
             ASSERT_EQ(1, request->target_bssid_list_length());
             auto &candidate = std::get<1>(request->target_bssid_list(0));
             EXPECT_EQ(target->bssid, candidate.target_bssid);
-            EXPECT_EQ(133, candidate.target_bss_operating_class);
-            EXPECT_EQ(7, candidate.target_bss_channel_number);
+            EXPECT_EQ(target_class, candidate.target_bss_operating_class);
+            EXPECT_EQ(target_number, candidate.target_bss_channel_number);
             return;
         }
         default:
@@ -764,7 +760,7 @@ protected:
     void advance(int seconds)
     {
         now += std::chrono::seconds(seconds);
-        trial->work();
+        steering->work();
     }
 
     void metrics(bool local, uint8_t load, uint32_t packets = 0, bool wrong_agent = false)
@@ -778,6 +774,14 @@ protected:
         metric->bssid()               = local ? source->bssid : target->bssid;
         metric->channel_utilization() = load;
         ASSERT_TRUE(metric->alloc_estimated_service_info_field(3));
+        if (local && source_rcpi) {
+            auto link = reply.addClass<wfa_map::tlvAssociatedStaLinkMetrics>();
+            ASSERT_TRUE(link && link->alloc_bssid_info_list(1));
+            link->sta_mac()                       = sta->mac;
+            auto &info                            = std::get<1>(link->bssid_info_list(0));
+            info.bssid                            = source->bssid;
+            info.sta_measured_uplink_rcpi_dbm_enc = source_rcpi;
+        }
         if (packets) {
             auto stats = reply.addClass<wfa_map::tlvAssociatedStaTrafficStats>();
             ASSERT_TRUE(stats);
@@ -787,16 +791,19 @@ protected:
         ASSERT_TRUE(reply.finalize());
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
-        trial->handle_ieee1905_1_msg(local != wrong_agent ? sender : remote, rx);
+        steering->handle_ieee1905_1_msg((local || same_agent) != wrong_agent ? sender : remote, rx);
     }
 
     void sample(uint8_t rcpi = 100, uint8_t load = 185, uint8_t other = 75)
     {
+        ASSERT_EQ(target->bssid, queried);
         metrics(true, load);
         metrics(false, other);
         receive(++tsf);
-        report().rcpi() = rcpi;
-        m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+        report().rcpi()     = rcpi;
+        report().op_class() = target_class;
+        report().channel()  = target_number;
+        m_db->record_steering_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
         advance(10);
     }
 
@@ -827,23 +834,217 @@ protected:
         ASSERT_TRUE(reply.finalize());
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
-        trial->handle_ieee1905_1_msg(sender, rx);
+        steering->handle_ieee1905_1_msg(sender, rx);
     }
 };
 
-TEST_F(Voluntary, observe_never_offers)
+TEST(SteeringPolicy, validates_relative_weights_and_gain)
 {
-    m_db->m_agents.get(sender)->is_prplmesh = false;
-    m_master_conf.voluntary.suggest         = false;
-    advance(0);
-    for (int i = 0; i < 5; ++i) {
-        sample();
+    son::SteeringPolicy policy;
+    EXPECT_TRUE(policy.load());
+    EXPECT_EQ(100, policy.total());
+    policy.weights = {0, 0, 0, 0, 0, 0};
+    EXPECT_FALSE(policy.load());
+    policy.weights.band = 1;
+    EXPECT_EQ(60, policy.score({0, 0, 0, 60, 0, 0}));
+    setenv("PRPLMESH_STEERING_preference_5g", "97", 1);
+    EXPECT_TRUE(policy.load());
+    EXPECT_EQ(97, policy.preference_5g);
+    unsetenv("PRPLMESH_STEERING_preference_5g");
+    for (auto invalid : {"", "0", "101", "-1", "25%", " 1", "999999999999"}) {
+        setenv("PRPLMESH_STEERING_min_gain", invalid, 1);
+        EXPECT_FALSE(policy.load());
     }
-    EXPECT_EQ(6U, queries);
+    unsetenv("PRPLMESH_STEERING_min_gain");
+}
+
+TEST_F(Voluntary, preference_can_move_an_idle_client_and_hysteresis_can_keep_it)
+{
+    advance(0);
+    for (int i = 0; i < 3; ++i) {
+        sample(100, 10, 10);
+    }
+    ASSERT_EQ(1U, offers);
+    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    advance(301);
+    // Previous refusal costs five points for this client and target.
+    for (int i = 0; i < 3; ++i) {
+        sample(100, 10, 10);
+        advance(10);
+    }
+    EXPECT_EQ(1U, offers);
+}
+
+TEST_F(Voluntary, refuses_missing_and_invalid_source_link_metrics)
+{
+    for (auto invalid : {0, 220, 255}) {
+        source_rcpi = invalid;
+        advance(10);
+        sample();
+        EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
+    }
     EXPECT_EQ(0U, offers);
 }
 
-TEST_F(Voluntary, suggest_requires_prplmesh_source_and_client_permission)
+TEST_F(Voluntary, evaluates_all_destinations_and_confirms_the_strongest_again)
+{
+    auto first = target;
+    auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
+    other->ssid    = g_ssid_1;
+    other->enabled = other->fronthaul = true;
+    advance(0);
+    sample(127);
+    target = other;
+    sample(85);
+    target = first;
+    sample(127);
+    sample(127);
+    ASSERT_EQ(0U, offers);
+    sample(127);
+    EXPECT_EQ(1U, offers);
+}
+
+TEST_F(Voluntary, later_destination_can_win_even_when_first_clears_the_margin)
+{
+    auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
+    other->ssid    = g_ssid_1;
+    other->enabled = other->fronthaul = true;
+    advance(0);
+    sample(85);
+    target = other;
+    sample(127);
+    sample(127);
+    ASSERT_EQ(0U, offers);
+    sample(127);
+    EXPECT_EQ(1U, offers);
+}
+
+TEST_F(Voluntary, never_steers_below_the_configured_gain)
+{
+    son::SteeringPolicy policy;
+    policy.min_gain = 7;
+    start(policy);
+    for (int i = 0; i < 3; ++i) {
+        advance(10);
+        sample(100, 10, 10);
+        EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
+    }
+    EXPECT_EQ(0U, offers);
+}
+
+TEST_F(Voluntary, two_point_four_to_six_distinguishes_overlapping_channel_numbers)
+{
+    using namespace beerocks;
+    source->radio.wifi_channel = WifiChannel(5, FREQ_24G, BANDWIDTH_20);
+    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
+    ASSERT_NO_FATAL_FAILURE(offer());
+}
+
+TEST_F(Voluntary, two_point_four_to_five_can_use_a_mixed_sae_profile)
+{
+    using namespace beerocks;
+    target->radio.wifi_channel = source->radio.wifi_channel;
+    source->radio.wifi_channel = WifiChannel(1, FREQ_24G, BANDWIDTH_20);
+    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
+    primary_class = 115;
+    target_class  = 128;
+    target_number = 42;
+    ASSERT_NO_FATAL_FAILURE(offer());
+}
+
+TEST_F(Voluntary, six_to_two_point_four_when_airtime_is_the_only_weight)
+{
+    using namespace beerocks;
+    source->radio.wifi_channel = target->radio.wifi_channel;
+    target->radio.wifi_channel = WifiChannel(5, FREQ_24G, BANDWIDTH_20);
+    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
+    primary_class = target_class = 81;
+    target_number = 5;
+    son::SteeringPolicy policy;
+    policy.weights = {0, 1, 0, 0, 0, 0};
+    start(policy);
+    ASSERT_NO_FATAL_FAILURE(offer());
+}
+
+TEST_F(Voluntary, weights_allow_a_return_from_six_to_five)
+{
+    using namespace beerocks;
+    std::swap(source->radio.wifi_channel, target->radio.wifi_channel);
+    primary_class = 115;
+    target_class  = 128;
+    target_number = 42;
+    son::SteeringPolicy policy;
+    policy.weights       = {0, 0, 0, 1, 0, 0};
+    policy.preference_5g = 90;
+    policy.preference_6g = 30;
+    start(policy);
+    ASSERT_NO_FATAL_FAILURE(offer());
+}
+
+TEST_F(Voluntary, two_point_four_on_the_same_agent_uses_independent_metrics)
+{
+    using namespace beerocks;
+    auto radio = m_db->m_agents.get(sender)->radios.add(tlvf::mac_from_string("42:55:66:77:00:07"));
+    radio->wifi_channel = WifiChannel(5, FREQ_24G, BANDWIDTH_20);
+    target              = radio->bsses.add(tlvf::mac_from_string("46:55:66:77:00:06"), *radio);
+    target->ssid        = g_ssid_1;
+    target->enabled = target->fronthaul = true;
+    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
+    sta->selected_bands = FREQ_24G;
+    same_agent          = true;
+    primary_class = target_class = 81;
+    target_number                = 5;
+    son::SteeringPolicy policy;
+    policy.weights = {0, 1, 0, 0, 0, 0};
+    start(policy);
+    ASSERT_NO_FATAL_FAILURE(offer());
+    EXPECT_NE(source_mid, target_mid);
+}
+
+TEST_F(Voluntary, matches_primary_and_numbered_vaps_by_complete_interface_name)
+{
+    m_master_conf.load_steer_on_vaps = "wlan0,wlan1.1";
+    source->radio.iface_name         = "wlan1";
+    target->radio.iface_name         = "wlan0";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid)); // No VAP list received yet.
+    target->update_vap_id(0);
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(source->bssid));
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(target->bssid));
+    m_master_conf.load_steer_on_vaps = "wlan0.01,wlan1.10";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(source->bssid));
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid));
+    m_master_conf.load_steer_on_vaps = "wlan0.0,wlan1";
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(source->bssid)); // VAP 1 is not the primary.
+    EXPECT_TRUE(m_db->is_vap_on_steer_list(target->bssid));
+    target->radio.iface_name.clear();
+    EXPECT_FALSE(m_db->is_vap_on_steer_list(target->bssid));
+    target->radio.iface_name         = "phy0-ap0";
+    m_master_conf.load_steer_on_vaps = "phy0-ap0,wlan1.1";
+    ASSERT_NO_FATAL_FAILURE(offer());
+}
+
+TEST_F(Voluntary, disabled_or_missing_traffic_policy_does_not_probe)
+{
+    m_master_conf.scoring_enabled = false;
+    advance(0);
+    m_master_conf.scoring_enabled                          = true;
+    m_master_conf.assoc_sta_traffic_stats_inclusion_policy = false;
+    advance(10);
+    EXPECT_EQ(0U, queries);
+    EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
+    m_master_conf.assoc_sta_traffic_stats_inclusion_policy = true;
+    advance(10);
+    ASSERT_EQ(1U, queries);
+    EXPECT_TRUE(m_db->is_steering_candidate(sta->mac));
+    sample();
+    sample();
+    m_master_conf.scoring_enabled = false;
+    sample();
+    EXPECT_EQ(0U, offers);
+    EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
+}
+
+TEST_F(Voluntary, requires_prplmesh_source_and_client_permission)
 {
     auto agent         = m_db->m_agents.get(sender);
     agent->is_prplmesh = false;
@@ -854,16 +1055,22 @@ TEST_F(Voluntary, suggest_requires_prplmesh_source_and_client_permission)
     sta->selected_bands = beerocks::FREQ_UNKNOWN;
     sta->confined       = true;
     advance(10);
+    sta->confined = false;
+    agent->disallowed_btm_steering_stations.add(sta);
+    advance(10);
+    agent->disallowed_btm_steering_stations.clear();
+    target->is_vbss = true;
+    advance(10);
     EXPECT_EQ(0U, queries);
     EXPECT_EQ(0U, offers);
 }
 
-TEST_F(Voluntary, requires_compatible_profiles_and_remote_six_ghz)
+TEST_F(Voluntary, requires_compatible_profiles_on_both_radios)
 {
     auto &profile       = m_db->get_bss_info_configuration().back();
     profile.network_key = "unrelated";
     advance(0);
-    profile.network_key         = "trial passphrase";
+    profile.network_key         = "shared passphrase";
     profile.authentication_type = WSC::WSC_AUTH_WPA2PSK;
     advance(10);
     profile.authentication_type = WSC::WSC_AUTH_SAE;
@@ -874,25 +1081,117 @@ TEST_F(Voluntary, requires_compatible_profiles_and_remote_six_ghz)
     EXPECT_EQ(0U, offers);
 }
 
+TEST_F(Voluntary, cycles_through_clients_and_ignores_late_measurements)
+{
+    auto first     = sta;
+    auto second    = m_db->m_stations.add(tlvf::mac_from_string(g_affiliated_sta_mac));
+    second->state  = beerocks::STATE_CONNECTED;
+    second->al_mac = sender;
+    m_db->set_station_bss(second, source);
+    advance(0);
+    ASSERT_EQ(1U, queries);
+    EXPECT_TRUE(m_db->is_steering_candidate(first->mac));
+    EXPECT_FALSE(m_db->is_steering_candidate(second->mac));
+    uint16_t old_mid = source_mid;
+    sta              = second;
+    advance(10); // No response from the first station.
+    ASSERT_EQ(2U, queries);
+    EXPECT_FALSE(m_db->is_steering_candidate(first->mac));
+    EXPECT_TRUE(m_db->is_steering_candidate(second->mac));
+    source_mid = old_mid;
+    metrics(true, 190);
+    metrics(false, 50);
+    receive(++tsf);
+    m_db->record_steering_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    sta = first;
+    advance(10); // The stale source metric cannot complete the second station's round.
+    ASSERT_EQ(3U, queries);
+    EXPECT_TRUE(m_db->is_steering_candidate(first->mac));
+    EXPECT_FALSE(m_db->is_steering_candidate(second->mac));
+    EXPECT_EQ(0U, offers);
+}
+
+TEST_F(Voluntary, refusal_and_reassociation_do_not_block_another_client)
+{
+    auto first = sta;
+    ASSERT_NO_FATAL_FAILURE(offer());
+    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    EXPECT_FALSE(m_db->is_steering_candidate(first->mac));
+    EXPECT_TRUE(m_db->matches_steering_offer(first->mac, sender, source->bssid));
+    EXPECT_FALSE(m_db->matches_steering_offer(first->mac, remote, source->bssid));
+    EXPECT_FALSE(m_db->matches_steering_offer(first->mac, sender, target->bssid));
+    ASSERT_TRUE(m_db->remove_sta(first->mac));
+    first         = m_db->m_stations.add(first->mac);
+    first->al_mac = sender;
+    first->state  = beerocks::STATE_CONNECTED;
+    m_db->set_station_bss(first, source);
+    sta         = m_db->m_stations.add(tlvf::mac_from_string(g_affiliated_sta_mac));
+    sta->al_mac = sender;
+    sta->state  = beerocks::STATE_CONNECTED;
+    m_db->set_station_bss(sta, source);
+    advance(10);
+    EXPECT_TRUE(m_db->is_steering_candidate(sta->mac));
+    sample();
+    sample();
+    sample();
+    ASSERT_EQ(2U, offers);
+    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    advance(220);
+    EXPECT_EQ(6U, queries);
+    sta = first;
+    advance(40);
+    EXPECT_EQ(7U, queries);
+    EXPECT_TRUE(m_db->is_steering_candidate(first->mac));
+}
+
+TEST_F(Voluntary, missing_response_releases_reservation_and_rotates_to_another_bss)
+{
+    auto first = target;
+    auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
+    other->ssid      = g_ssid_1;
+    other->enabled   = true;
+    other->fronthaul = true;
+    advance(0);
+    ASSERT_EQ(1U, queries);
+    advance(10);
+    EXPECT_TRUE(m_db->is_steering_candidate(sta->mac));
+    target = other;
+    ASSERT_EQ(2U, queries);
+    sample();
+    sample();
+    target->enabled = false;
+    sample();
+    EXPECT_EQ(0U, offers);
+    EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
+    target = first;
+    advance(10);
+    EXPECT_EQ(5U, queries);
+}
+
 TEST_F(Voluntary, restarts_on_weak_or_incomplete_round_and_same_bss_rejoin)
 {
     advance(0);
     sample();
-    sample(89);
+    sample(69);
+    advance(10);
     sample();
     sample(100, 185, 0);
+    advance(10);
     sample();
-    sample(100, 185, 150);
+    sample(100, 100, 200);
+    advance(10);
     sample();
     metrics(true, 185);
     metrics(false, 75, 0, true);
     receive(++tsf);
-    m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    m_db->record_steering_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    advance(10);
     advance(10);
     sample();
     sample();
     sta->clear_cross_rssi();
     sample();
+    advance(10);
     sample();
     sample();
     EXPECT_EQ(0U, offers);
@@ -907,6 +1206,7 @@ TEST_F(Voluntary, no_reuse_of_old_beacon_or_previous_channel)
     sample();
     metrics(true, 185);
     metrics(false, 75);
+    advance(10);
     advance(10);
     sample();
     sample();
@@ -927,15 +1227,16 @@ TEST_F(Voluntary, ignores_temporary_channel_and_stale_round)
     metrics(false, 75);
     receive(++tsf);
     report().channel() = 23;
-    m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    m_db->record_steering_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
     channel = beerocks::WifiChannel(5, beerocks::FREQ_6G, beerocks::BANDWIDTH_80);
+    advance(10);
     advance(10);
     sample();
     sample();
     metrics(true, 185);
     metrics(false, 75);
     receive(++tsf);
-    m_db->record_6ghz_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
+    m_db->record_steering_beacon_metrics(sender, *response, now + std::chrono::seconds(1));
     advance(20);
     EXPECT_EQ(0U, offers);
 }
@@ -946,7 +1247,7 @@ TEST_F(Voluntary, refusal_is_not_a_legacy_failure_and_starts_cooldown)
     btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
     advance(299);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     EXPECT_EQ(0, sta->steer_attempts->failed_6ghz_steer_attempts);
     EXPECT_TRUE(sta->supports_6ghz);
     EXPECT_EQ(source, sta->get_bss());
@@ -961,7 +1262,7 @@ TEST_F(Voluntary, accepted_without_reassociation_times_out)
     advance(31);
     advance(290);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
 }
 
 TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_success)
@@ -976,7 +1277,7 @@ TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_s
     advance(10);
     advance(290);
     EXPECT_EQ(3U, queries);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     advance(10);
     EXPECT_EQ(4U, queries);
 }
@@ -994,9 +1295,9 @@ TEST_F(Voluntary, requires_two_distinct_target_traffic_samples_and_cools_down_on
     metrics(false, 65, 123);
     advance(3);
     metrics(false, 65, 125, true);
-    EXPECT_EQ(0U, trial->successes());
+    EXPECT_EQ(0U, steering->successes());
     metrics(false, 65, 125);
-    EXPECT_EQ(1U, trial->successes());
+    EXPECT_EQ(1U, steering->successes());
     advance(301);
     m_db->set_station_bss(sta, source);
     sta->al_mac = sender;

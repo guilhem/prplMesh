@@ -101,6 +101,7 @@ public:
         uint16_t delta_ms                                      = 0;
         std::chrono::steady_clock::time_point last_update_time = std::chrono::steady_clock::now();
 
+        std::chrono::steady_clock::time_point last_rssi_sample{};
         int8_t rx_rssi_prev            = beerocks::RSSI_INVALID;
         int8_t rx_rssi_curr            = beerocks::RSSI_INVALID;
         int8_t rx_snr_curr             = beerocks::SNR_INVALID;

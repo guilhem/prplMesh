@@ -15,6 +15,7 @@
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_wireless_utils.h>
+#include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <beerocks/tlvf/enums/eDfsState.h>
 #include <beerocks/tlvf/structs/sSupportedBandwidth.h>
@@ -112,6 +113,8 @@ private:
 
 public:
     /* Agent Configuration */
+    const bool steering_enabled = son::steering_enabled();
+
     struct sDeviceConf {
         struct sFrontRadio {
             char ssid[beerocks::message::WIFI_SSID_MAX_LENGTH];
@@ -336,12 +339,24 @@ public:
                 std::copy_n(association_frame_, association_frame_length_,
                             association_frame.begin());
             }
-            sMacAddr bssid;
-            std::chrono::steady_clock::time_point association_time;
+            // A new association must replace the client, including its beacon evidence.
+            const sMacAddr bssid;
+            const std::chrono::steady_clock::time_point association_time;
             size_t association_frame_length;
             std::array<uint8_t, ASSOCIATION_FRAME_SIZE> association_frame;
             bool supports_11v;
             std::string wds_iface_name;
+
+            struct {
+                uint64_t tsf = 0;
+                std::chrono::steady_clock::time_point expires{};
+                sMacAddr controller{};
+                sMacAddr target{};
+                uint8_t primary_class = 0;
+                uint8_t primary       = 0;
+                uint8_t op_class      = 0;
+                uint8_t channel       = 0;
+            } steering_beacon;
         };
 
         wfa_map::tlvMetricReportingPolicy::sPolicy ap_metrics_reporting_policy{};

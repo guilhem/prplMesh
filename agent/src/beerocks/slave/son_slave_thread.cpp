@@ -402,9 +402,9 @@ bool slave_thread::thread_init()
         "ControllerConnectivityTask", db->device_conf.management_mode, *this, cmdu_tx);
     m_task_pool.add_task_check_mode<CapabilityReportingTask>(
         "CapabilityReportingTask", db->device_conf.management_mode, *this, cmdu_tx);
-    m_task_pool.add_task_check_mode<LinkMetricsCollectionTask>("LinkMetricsCollectionTask",
-                                                               db->device_conf.management_mode,
-                                                               *this, cmdu_tx, m_timer_manager);
+    m_link_metrics = m_task_pool.add_task_check_mode<LinkMetricsCollectionTask>(
+        "LinkMetricsCollectionTask", db->device_conf.management_mode, *this, cmdu_tx,
+        m_timer_manager);
     m_task_pool.add_task_check_mode<VbssTask>("VbssTask", db->device_conf.management_mode, *this,
                                               cmdu_tx);
 
@@ -1630,9 +1630,9 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         auto db = AgentDB::get();
 
         // A vendor request would bypass the standard per-station queue.
-        const auto trial = VoluntarySteeringConfig::from_environment();
-        if (trial.enrolled(request_in->params().sta_mac)) {
-            LOG(INFO) << "Ignoring competing vendor measurement for " << trial.sta;
+        if (m_link_metrics && m_link_metrics->has_beacon_query(request_in->params().sta_mac)) {
+            LOG(INFO) << "Ignoring competing vendor measurement for "
+                      << request_in->params().sta_mac;
             return true;
         }
         // override ssid in case of:
@@ -6509,21 +6509,17 @@ bool slave_thread::handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx
 
 void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv, uint16_t mid)
 {
-    const auto now   = std::chrono::steady_clock::now();
-    const auto trial = VoluntarySteeringConfig::from_environment();
+    const auto now = std::chrono::steady_clock::now();
+    auto db        = AgentDB::get();
     beerocks_message::sNodeBssSteerRequest params{};
-    if (now < m_next_steering_opportunity || !gate::steering_opportunity(trial, tlv, params)) {
+    if (!db->steering_enabled || !gate::steering_opportunity(tlv, params)) {
         return;
     }
 
-    auto db    = AgentDB::get();
-    auto radio = db->get_radio_by_mac(trial.source, AgentDB::eMacType::BSSID);
-    if (!radio || radio->wifi_channel.get_freq_type() != FREQ_5G ||
-        db->steering_policy.btm_steering_disallowed.count(trial.sta)) {
-        return;
-    }
-    auto sta = radio->associated_clients.find(trial.sta);
-    if (sta == radio->associated_clients.end() || sta->second.bssid != trial.source) {
+    auto radio = db->get_radio_by_mac(params.cur_bssid, AgentDB::eMacType::BSSID);
+    if (!radio || db->steering_policy.btm_steering_disallowed.count(params.mac) ||
+        !gate::consume_steering_beacon(*radio, db->controller_info.bridge_mac, params, now,
+                                       m_steering_cooldowns)) {
         return;
     }
     auto request = message_com::create_vs_message<
@@ -6534,21 +6530,29 @@ void slave_thread::handle_steering_opportunity(wfa_map::tlvSteeringRequest &tlv,
     request->params() = params;
     if (send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx)) {
         // Bound retries even if the controller restarts or loses the ACK.
-        m_next_steering_opportunity = now + std::chrono::minutes(5);
+        m_steering_cooldowns[params.mac] = now + std::chrono::minutes(5);
     }
 }
 
 bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
-                                                   const sMacAddr &src_mac)
+                                                  const sMacAddr &src_mac)
 {
-    const auto mid = cmdu_rx.getMessageId();
-
-    auto steering_request_tlv          = cmdu_rx.getClass<wfa_map::tlvSteeringRequest>();
-    auto steering_request_tlv_profile2 = cmdu_rx.getClass<wfa_map::tlvProfile2SteeringRequest>();
-    if (!steering_request_tlv && !steering_request_tlv_profile2) {
-        LOG(ERROR) << "addClass wfa_map::tlvSteeringRequest failed";
+    // A stale controller must not trigger a move or consume a cooldown.
+    if (src_mac == network_utils::ZERO_MAC ||
+        src_mac != AgentDB::get()->controller_info.bridge_mac) {
         return false;
     }
+    const auto mid = cmdu_rx.getMessageId();
+
+    // Do not let a second request override an opportunity with a mandate.
+    auto requests = cmdu_rx.getClassList<wfa_map::tlvSteeringRequest>();
+    auto profile2 = cmdu_rx.getClassList<wfa_map::tlvProfile2SteeringRequest>();
+    if (requests.size() + profile2.size() != 1) {
+        LOG(WARNING) << "Expected one steering request";
+        return false;
+    }
+    auto steering_request_tlv          = requests.empty() ? nullptr : requests.front();
+    auto steering_request_tlv_profile2 = profile2.empty() ? nullptr : profile2.front();
 
     LOG(DEBUG) << "Received CLIENT_STEERING_REQUEST_MESSAGE , mid=" << std::hex << int(mid);
 
@@ -6690,11 +6694,6 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
         return true;
     } else {
 
-        // A stale controller must not trigger a move or consume the cooldown.
-        if (src_mac == network_utils::ZERO_MAC ||
-            src_mac != AgentDB::get()->controller_info.bridge_mac) {
-            return false;
-        }
         // Acknowledge even if the local policy declines the opportunity.
         if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
             !send_cmdu_to_controller({}, cmdu_tx)) {

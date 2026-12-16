@@ -34,13 +34,10 @@ load_balancer_task::load_balancer_task(db &database_, ieee1905_1::CmduMessageTx 
 
 void load_balancer_task::work()
 {
-    /*
-    if (!database.settings_load_balancing()) {
-        TASK_LOG(INFO) << "load balancing disabled, killing task";
+    if (database.config.scoring_enabled) {
         finish();
         return;
     }
-    */
 
     switch (state) {
     case START: {

@@ -10,6 +10,7 @@
 #define _LINK_METRICS_COLLECTION_TASK_H_
 
 #include "agent_db.h"
+#include "ap_metrics_queries.h"
 #include "beacon_query_queue.h"
 #include "task.h"
 
@@ -49,6 +50,8 @@ public:
 
     void work() override;
     void handle_event(uint8_t event_enum_value, const void *event_obj) override;
+
+    bool has_beacon_query(const sMacAddr &sta) const { return m_beacon_queries.count(sta); }
 
     /**
      * @brief eEvent list is used on link metrics task.
@@ -238,19 +241,6 @@ private:
      */
     sApMetricsReportingInfo m_ap_metrics_reporting_info;
 
-    struct sApMetricsQuery {
-        sMacAddr bssid;
-    };
-
-    std::unordered_map<uint16_t, std::vector<sApMetricsQuery>> m_ap_metric_query;
-
-    /** BSSIDs requested by the Controller, excluding extra internal collection BSSIDs. */
-    std::unordered_map<uint16_t, std::unordered_set<sMacAddr>> m_ap_metric_query_requested_bssids;
-    /**
-     * Number of monitor AP_METRICS_RESPONSE messages expected per MID.
-     */
-    std::unordered_map<uint16_t, size_t> m_ap_metric_query_pending_responses;
-
     struct sStaTrafficStats {
         sMacAddr sta_mac;
         sMacAddr bssid;
@@ -333,8 +323,6 @@ private:
         std::vector<sAffiliatedStaMetrics> affiliated_sta_metrics;
     };
 
-    std::vector<sApMetricsResponse> m_ap_metric_response;
-
     struct sRadioMetrics {
         sMacAddr radio_uid;
         uint8_t noise;
@@ -342,7 +330,7 @@ private:
         uint8_t receive_self;
         uint8_t receive_other;
     };
-    std::vector<sRadioMetrics> m_radio_ap_metric_response;
+    ApMetricsQueries<sApMetricsResponse, sRadioMetrics> m_ap_queries;
 
     std::unordered_map<sMacAddr, BeaconQueryQueue> m_beacon_queries;
     uint16_t m_next_beacon_collection = 0;

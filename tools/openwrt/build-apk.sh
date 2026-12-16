@@ -53,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=7
+revision=8
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY

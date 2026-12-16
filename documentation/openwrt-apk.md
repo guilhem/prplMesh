@@ -55,71 +55,105 @@ For the optional [LuCI interface](luci.md), run `apk add luci-app-prplmesh`.
 Install `luci-i18n-prplmesh-fr` for French. Both packages work with either
 the split or the complete installation and leave service activation unchanged.
 
-## Observe one possible 5 to 6 GHz move
+## Band steering
 
-This experimental policy is **off by default**. It is for two separate mesh
-agents with a working controller. The controller may run on either node.
-Use the same release on all roles. Start with a test SSID and one non-MLO
-client that supports 6 GHz, active 802.11k measurements and 802.11v.
+Starting with **6.2.0-r8**, the controller can suggest a different band to
+a client on 2.4, 5 or 6 GHz. Radios can belong to the same agent or to
+different agents. The feature is **off by default**. When enabled it owns
+automatic client band selection and replaces the older optimal path and
+load balancing decisions for clients. The client can decline every offer.
 
-* Verify the published BSSIDs, SSID, passphrase and fronthaul settings on
-  both radios. Give the controller explicit matching BSS profiles. Use AES
-  and SAE on 6 GHz. A mixed WPA2/SAE source is acceptable if the client
-  negotiated SAE. A WPA2-only session cannot receive a suggestion.
-* Keep radio statistics, client measurements and the controller's
-  `assoc_sta_traffic_stats_inclusion_policy` enabled. The source needs full
-  hostapd or wpad with RRM, BSS transition support, management frame
-  notifications and the `STA` control interface. The live station entry must
-  expose authorization, `AKMSuiteSelector` and `ext_capab`.
-* Both modes reserve one client for this policy and suppress competing
-  legacy steering and vendor beacon requests. Other stations retain their
-  usual policy. Observation sends measurement requests and can cause short
-  off-channel scans.
+### Prepare the network
 
-On **both agents and the controller**, replace the example addresses below
-with the same client, source BSSID and target BSSID. Restarting prplMesh
-interrupts mesh management. Schedule this step on an isolated network.
+* Use the same release on all nodes. Configure matching fronthaul profiles
+  with the same SSID and passphrase, AES and SAE. A mixed WPA2/SAE profile
+  on 2.4 or 5 GHz works for clients that negotiated SAE. Use SAE on 6 GHz.
+* Use a non-MLO client with active 802.11k measurements and 802.11v.
+  The source needs full hostapd or wpad with RRM, BSS transition support,
+  management frame notifications and the `STA` control interface. The live
+  station entry must expose authorization, `AKMSuiteSelector` and `ext_capab`.
+* Enable radio statistics and client measurements. Enable both
+  `assoc_sta_link_metrics_inclusion_policy` and
+  `assoc_sta_traffic_stats_inclusion_policy` on the controller. Without
+  these the controller cannot compare signals and confirm transitions.
+* If the controller has a steering list, its combined `hostap_iface_steer_vaps`
+  entries must include both ends, including remote interfaces. Check the
+  names advertised by the agents.
+* On each access point, use `iw dev` to find the interface and frequency.
+  Run `iw dev phy1-ap0 survey dump` twice a few seconds apart, substituting
+  the actual interface. Check for `[in use]` and advancing channel time
+  on the active frequency. Check that busy time advances under traffic.
+
+Review Wi-Fi profiles first and keep a wired recovery path. Restarting
+prplMesh can reconfigure Wi-Fi. Use [Band steering in LuCI](luci.md#band-steering)
+or run these commands on each potential source agent, then on the controller.
+Enable all agents for moves in both directions.
 
 ```sh
-uci set prplmesh.config.six_ghz_sta='02:00:00:00:00:01'
-uci set prplmesh.config.six_ghz_source='02:00:00:00:00:02'
-uci set prplmesh.config.six_ghz_target='02:00:00:00:00:03'
-uci set prplmesh.config.six_ghz_mode='observe'
+uci set prplmesh.config.steering_enabled='1'
 uci commit prplmesh
 /etc/init.d/prplmesh restart
-logread -f | grep 'voluntary 6 GHz'
 ```
 
-Check the decision log on the controller. Every ten seconds it requests
-both AP loads and a 6 GHz beacon measurement. A candidate needs three
-consecutive favorable rounds. These initial thresholds need field validation.
+### Tune the controller
 
-| Evidence | Requirement |
-| --- | --- |
-| Beacon | New report for this association and target within the round, at most 15 seconds old, RCPI at least 90 (−65 dBm) |
-| Airtime | 5 GHz utilization at least 128/255 and at least 51/255 higher than 6 GHz |
-| Missing statistics | A zero load on either radio invalidates the round, including an idle radio reporting zero |
+Each component ranges from 0 to 100. The controller rounds the weighted
+average to the nearest integer. Weights are relative. Set a weight to zero
+to ignore a component in the score. The measurement requirements still apply.
 
-Only after checking `candidate=1` on a test network, change the mode to
-`suggest` on the source agent and controller. Use the same commit and restart
-commands. The target agent can remain in `observe` for radio statistics.
-A suggestion uses a Steering Opportunity. The source checks the actual
-station on the current VAP immediately before transmitting. Unsupported
-agents can ignore it. Missing traffic policy keeps the controller in
-observation mode.
+| UCI option in `prplmesh.config` | Default | Component |
+| --- | ---: | --- |
+| `steering_weight_capacity` | 30 | Radio channel width, 25 for 20 MHz, 50 for 40, 75 for 80, 100 for 160 or wider |
+| `steering_weight_airtime` | 25 | Available airtime, calculated from channel utilization |
+| `steering_weight_signal` | 15 | RCPI scaled linearly from −85 to −45 dBm and clamped |
+| `steering_weight_band` | 15 | Preference for the radio's band |
+| `steering_weight_backhaul` | 10 | Gateway or Ethernet 100, wireless 25, unknown 50 |
+| `steering_weight_history` | 5 | 100 by default, 0 for the client's most recently declined, unconfirmed or reversed destination for 30 minutes |
 
-The request has no disassociation timer, imminent flag or temporary block.
-The client decides whether to roam. Check for `associated and traffic resumed`
-on the controller. An accept alone does not count. The client must join
-the chosen BSSID and its packet counters must advance within 30 seconds.
-Refusal, an unconfirmed outcome or a return to the source starts a five-minute
-cooldown. Policy state is in memory. Restarting the process clears that state.
+Channel width and backhaul type are proxies. Actual client throughput and
+backhaul capacity may differ. The source signal is measured on the uplink
+by the access point. The destination signal is measured on the downlink by
+the client. Different transmit powers can bias this comparison.
 
-Set `six_ghz_mode` to `off`, commit and restart on every participating node
-to end the trial. Before a wider rollout, capture a request and response,
-confirm BTM flags, and compare packet loss and audio gaps at equal offered
-load. For primary channel 5 at 80 MHz, expect measurement class 131/channel 5
-and candidate class 133/center 7. A 2.4 GHz class 81/channel 5 must never qualify.
+The defaults for `steering_preference_2g`, `steering_preference_5g` and
+`steering_preference_6g` are 20, 60 and 100. With identical other inputs,
+6 GHz gains six points over 5 GHz even on a lightly loaded network.
+The default `steering_min_gain` is five points. Raising it to seven keeps
+the current band in that example.
+
+```sh
+uci set prplmesh.config.steering_min_gain='7'
+uci commit prplmesh
+/etc/init.d/prplmesh restart
+```
+
+Use whole numbers from 0 to 100, a positive minimum gain and at least one
+positive weight. Invalid settings prevent automatic steering. To stop the
+policy, set `steering_enabled` to `0`, commit and restart. Review the
+older roaming options before disabling this policy.
+
+### Inspect a decision
+
+Use `logread -f | grep 'task band steering'` on the controller or open the
+decision history in LuCI. The controller rotates through clients, probing
+one destination every ten seconds. Directed scans can briefly take clients
+off channel. It compares each target with the current connection and
+selects the largest qualifying gain. Ties use BSSID order. The winner must
+clear the margin for three consecutive rounds. Probing another destination
+resets the streak.
+
+Each round needs a new directed beacon within 15 seconds, a target signal
+of at least −75 dBm, source link metrics and positive utilization for both
+radios. A zero value can mean unavailable data, so even an idle radio
+reporting zero prevents a move. The source checks the recent beacon and
+live client before sending a voluntary 802.11v request without a disconnect
+timer or block.
+
+A move succeeds when the client joins the selected BSSID and packet counters
+advance there within 30 seconds. Look for `associated and traffic resumed`.
+Each offer starts a five-minute cooldown for that client. A return to the
+source during the tracking period restarts the cooldown. Restarting the
+controller clears its in-memory history.
 
 ## Build and verify a test feed
 

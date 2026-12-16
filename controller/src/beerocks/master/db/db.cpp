@@ -14,13 +14,13 @@
 #include <bcl/beerocks_utils.h>
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/sockets.h>
+#include <bcl/son/steering_beacon.h>
 #include <bcl/son/son_wireless_utils.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <bpl/bpl_cfg.h>
 #include <bpl/bpl_db.h>
 #include <cmath>
 #include <easylogging++.h>
-#include <endian.h>
 #include <tlvf/tlvftypes.h>
 
 #include <algorithm>
@@ -666,16 +666,11 @@ bool db::dm_set_multi_ap_sta_noise_param(Station &station, const uint8_t rcpi, c
                                      anpi + bss->radio.stats_info->noise);
 }
 
-void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
+void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
                                     wfa_map::tlvBeaconMetricsResponse &response,
                                     std::chrono::steady_clock::time_point received)
 {
-    using Report     = wfa_map::cMeasurementReportElement;
-    const auto count = response.measurement_report_list_length();
-    // TLVF models the fixed-size reports sent by the agent, without optional subelements.
-    if (response.reserved() != Report::BEACON_REPORT_RESP_SUCCESS || !count ||
-        response.length() + sizeof(response.type()) + sizeof(response.length()) !=
-            response.get_initial_size() + count * Report::get_initial_size()) {
+    if (!valid_beacon_response(response)) {
         return;
     }
 
@@ -686,34 +681,30 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
         return;
     }
     auto source = sta->get_bss();
-    if (!source || source->ssid.empty() || source->radio.wifi_channel.get_freq_type() != FREQ_5G ||
+    if (!source || source->ssid.empty() ||
         get_bss(source->bssid, src_mac) != source) {
         return;
     }
 
-    auto &latest = sta->m_latest_6ghz_beacon;
-    for (size_t i = 0; i < count; ++i) {
+    auto &latest = sta->m_latest_steering_beacon;
+    for (size_t i = 0; i < response.measurement_report_list_length(); ++i) {
         auto entry = response.measurement_report_list(i);
         if (!std::get<0>(entry)) {
             return;
         }
-        auto &report = std::get<1>(entry);
-        if (report.element_id() != Report::ID_MEASUREMENT_REPORT ||
-            report.length() != Report::get_initial_size() - 2 ||
-            report.measurement_type() != Report::TYPE_BEACON || report.measurement_req_mode() ||
-            report.rcpi() > RCPI_MAX ||
-            wireless_utils::which_freq_op_cls(report.op_class()) != FREQ_6G ||
-            !wireless_utils::is_channel_in_operating_class(report.op_class(), report.channel())) {
+        auto &report         = std::get<1>(entry);
+        const auto start_tsf = beacon_tsf(report);
+        if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
             continue;
         }
 
         auto target = get_bss(report.bssid());
         if (!target || !target->enabled || !target->fronthaul || target->ssid != source->ssid ||
-            agent->radios.get(target->radio.radio_uid)) {
+            target->radio.wifi_channel.get_freq_type() == source->radio.wifi_channel.get_freq_type()) {
             continue;
         }
         const auto &wifi = target->radio.wifi_channel;
-        if (wifi.get_freq_type() != FREQ_6G) {
+        if (wifi.get_freq_type() != wireless_utils::which_freq_op_cls(report.op_class())) {
             continue;
         }
         // A 20 MHz report identifies the primary channel. Wider classes use the center.
@@ -729,12 +720,6 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
             continue;
         }
 
-        // The embedded 802.11 element uses little-endian TSF, even though TLVF swaps
-        // multi-byte fields as network order. Compare only within this association.
-        const auto start_tsf = le64toh(htonll(report.start_time()));
-        if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
-            continue;
-        }
         if (!latest) {
             latest = std::make_unique<Station::sBeaconObservation>();
         }
@@ -745,7 +730,7 @@ void db::record_6ghz_beacon_metrics(const sMacAddr &src_mac,
                    report.channel(),
                    report.rcpi(),
                    report.rsni()};
-        LOG(DEBUG) << "6 GHz beacon observed by " << sta->mac << " on " << latest->bssid
+        LOG(DEBUG) << "Steering beacon observed by " << sta->mac << " on " << latest->bssid
                    << " class " << int(latest->op_class) << " channel " << int(latest->channel)
                    << " RCPI " << int(latest->rcpi) << " RSNI " << int(latest->rsni);
     }
@@ -2769,13 +2754,12 @@ bool db::set_radio_supported_channels(const sMacAddr &mac, beerocks::WifiChannel
         LOG(WARNING) << __FUNCTION__ << " - radio " << mac << " does not exist!";
         return false;
     }
-    std::vector<beerocks::WifiChannel> supported_channels_(channels, channels + length);
-    radio->supported_channels = supported_channels_;
-
-    if (radio->supported_channels.size() == 0) {
+    if (!channels || length <= 0) {
+        radio->supported_channels.clear();
         LOG(ERROR) << "No supported channels";
         return false;
     }
+    radio->supported_channels.assign(channels, channels + length);
 
     switch (radio->supported_channels[0].get_freq_type()) {
     case eFreqType::FREQ_24G:
@@ -2906,7 +2890,7 @@ bool db::add_hostap_supported_operating_class(const sMacAddr &radio_mac, uint8_t
     dm_add_ap_operating_classes(tlvf::mac_to_string(radio_mac), tx_power, operating_class,
                                 non_operable_channels);
 
-    set_radio_supported_channels(radio_mac, &supported_channels[0], supported_channels.size());
+    set_radio_supported_channels(radio_mac, supported_channels.data(), supported_channels.size());
     // dump new supported channels state
     // LOG(DEBUG) << "New supported channels for hostap" << radio_mac << " operating class "
     //            << int(operating_class) << std::endl
@@ -3266,37 +3250,32 @@ bool db::is_vap_on_steer_list(const sMacAddr &bssid)
         return true;
     }
 
-    std::shared_ptr<Agent::sRadio> radio = get_radio_by_bssid(bssid);
-    if (!radio) {
-        LOG(ERROR) << "No radio found for BSSID " << bssid;
+    auto bss = get_bss(bssid);
+    if (!bss || bss->get_vap_id() == IFACE_ID_INVALID) {
         return false;
     }
-
-    auto vap_name = get_radio_iface_name(radio->radio_uid);
-    if (vap_name == "INVALID") {
-        LOG(ERROR) << "vap name is invalid for bssid " << bssid;
+    const auto &iface = bss->radio.iface_name;
+    if (iface.empty() || iface == "N/A" || iface == "INVALID") {
         return false;
     }
+    auto names  = string_utils::str_split(config.load_steer_on_vaps, ',');
+    auto listed = [&names](const std::string &name) {
+        return !name.empty() && std::find(names.begin(), names.end(), name) != names.end();
+    };
 
-    auto vap_id = get_bss_vap_id(bssid);
-    if (vap_id == IFACE_ID_INVALID) {
-        LOG(ERROR) << "vap id is invalid for bssid " << bssid;
-        return false;
+    // Stock OpenWrt names the primary BSS after the interface announced by
+    // the agent (e.g. wlan0). Its VAP index in the hostapd list is zero.
+    auto vap_id = bss->get_vap_id();
+    if (vap_id == IFACE_VAP_ID_MIN && listed(iface)) {
+        return true;
     }
 
-    // consider vap_id shift when main vap_id is greater than 0
-    // (case of glinet where main vap is wlan0-1)
-    auto iface_ids = utils::get_ids_from_iface_string(vap_name);
+    // Some radios start at a numbered interface, e.g. wlan0-1.
+    auto iface_ids = utils::get_ids_from_iface_string(iface);
     if (iface_ids.vap_id >= IFACE_VAP_ID_MIN) {
         vap_id += iface_ids.vap_id;
     }
-
-    vap_name               = utils::get_iface_string_from_iface_vap_ids(vap_name, vap_id);
-    const auto &steer_vaps = config.load_steer_on_vaps;
-    if (steer_vaps.find(vap_name) == std::string::npos) {
-        return false;
-    }
-    return true;
+    return listed(utils::get_iface_string_from_iface_vap_ids(iface, vap_id));
 }
 
 std::string db::get_bss_by_ssid(const sMacAddr &radio_mac, const std::string &ssid)

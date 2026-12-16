@@ -1044,8 +1044,8 @@ bool Monitor::update_sta_stats(const std::chrono::steady_clock::time_point &time
                     if (sta_stats.rx_rssi_curr != int8_t(rssi_db)) {
                         station.node->set_last_change_time();
                     }
-                    sta_stats.rx_rssi_curr = int8_t(rssi_db);
-                    //LOG(INFO)  << sta_mac << ", rx_rssi=" << int(rssi_db);
+                    sta_stats.rx_rssi_curr     = int8_t(rssi_db);
+                    sta_stats.last_rssi_sample = std::chrono::steady_clock::now();
                 }
 
                 station.node->set_rx_rssi_ready(true);
@@ -1556,7 +1556,7 @@ void Monitor::handle_cmdu_vs_message(ieee1905_1::CmduMessageRx &cmdu_rx)
             return;
         }
 
-        int dialog_token;
+        int dialog_token = 0;
 
         // TODO: TEMPORARY CONVERSION!
         bwl::SBeaconRequest11k bwl_request;
@@ -1590,7 +1590,9 @@ void Monitor::handle_cmdu_vs_message(ieee1905_1::CmduMessageRx &cmdu_rx)
         bwl_request.new_ch_center_freq_seg_1 = request->params().new_ch_center_freq_seg_1;
         bwl_request.reporting_detail         = request->params().reporting_detail;
 
-        mon_wlan_hal->sta_beacon_11k_request(vap_node->get_iface(), bwl_request, dialog_token);
+        if (!mon_wlan_hal->sta_beacon_11k_request(vap_node->get_iface(), bwl_request, dialog_token)) {
+            return;
+        }
 
         sEvent11k event_11k = {tlvf::mac_to_string(request->params().sta_mac),
                                tlvf::mac_to_string(request->params().bssid), dialog_token,

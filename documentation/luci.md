@@ -18,11 +18,12 @@ apk add luci-i18n-prplmesh-fr  # Optional French translation
 ```
 
 Open LuCI again to load the new menu. The same packages work on both
-architectures. The screenshots below show simulated radio data in an
+architectures. The screenshots below show simulated radio data and decisions in an
 OpenWrt VM using the French translation.
 
 [Overview](images/luci/overview.png) · [Clients](images/luci/clients.png) ·
-[Band steering](images/luci/steering.png) · [Settings](images/luci/settings.png)
+[Band steering](images/luci/steering.png) · [Score weights](images/luci/weights.png) ·
+[Settings](images/luci/settings.png)
 
 ## Check a node
 
@@ -53,14 +54,51 @@ processes and reconfigure live Wi-Fi. Starting prplMesh can replace existing
 BSS profiles. Review the profiles and keep a wired recovery path before
 starting it separately. The app does not set `enabled` or change autostart.
 
-For a 5 to 6 GHz trial, follow the [radio and security prerequisites](openwrt-apk.md#observe-one-possible-5-to-6-ghz-move).
-In **Band steering**, select **Observe** and set the same client MAC and
-source and target BSSIDs on both agents and the controller. Each page saves
-only to its own node. **Suggest** requires explicit opt-in on the source
-and controller. The client can decline. Select **Off** to stop the trial
-while retaining the addresses. The controller view shows up to 25 matching
-events from the latest 250 local log entries, refreshed every 15 seconds.
-An empty history can mean the messages have rotated out.
+## Band steering
+
+Use native packages **6.2.0-r8** or newer on all nodes with LuCI
+**1.0.0-r2** or newer. Check the [network requirements](openwrt-apk.md#band-steering)
+first. Each page saves changes to the local node only. Steering starts
+disabled and clients can decline a move.
+
+1. On the controller, open **Settings**. Enable **Include client link
+   metrics** and **Include client traffic statistics**. Save and apply.
+2. On each access point that can suggest a move, open **Band steering**
+   and select **Enable band steering**. Include all agents to allow
+   moves in both directions. Save and apply on each node.
+3. On the controller, open **Band steering → Steering**. Set **Minimum
+   gain** and the three band preferences. Select **Enable band steering**
+   and apply. A combined controller and agent uses one switch.
+
+### Choose a policy
+
+Preferences range from 0 to 100. By default, 2.4 GHz gets 20, 5 GHz gets 60
+and 6 GHz gets 100. With identical other inputs and the default weights,
+a move from 5 to 6 GHz gains six points. The default **Minimum gain** of
+five allows this move after three qualifying rounds. Raise it to seven to
+keep that client on 5 GHz. Each client has a five-minute cooldown after an
+offer.
+
+Use **Score weights** on the controller to adjust the relative importance
+of each [criterion](openwrt-apk.md#tune-the-controller). Use whole numbers
+from 0 to 100 and keep at least one weight positive. A zero weight removes
+that criterion from the score. Safety checks and measurement requirements
+still apply. A zero band preference keeps the band eligible.
+
+### Check the outcome
+
+In **Recent controller decisions**, compare the current score with the
+target score and expand the target score to see each component. The gain
+is the target score minus the current one. **Incomplete measurements**
+means the controller lacked enough information to compare the two links.
+A client must join the target and exchange traffic for **Traffic resumed**
+to appear.
+
+The controller displays up to 25 matching events from the latest 250 local
+log entries and refreshes the list every 15 seconds. An empty history can
+mean the messages have rotated out. Clear **Enable band steering** on the
+controller and apply to stop this policy. Check the other roaming settings
+first because they can resume when this policy stops.
 
 ## Permissions
 

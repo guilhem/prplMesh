@@ -256,7 +256,7 @@ public:
     virtual bool sta_bss_steer(const sBtmRequestParams &params) = 0;
 
     // Only backends with live evidence of BTM and WPA3 support may opt in.
-    virtual bool can_suggest_6ghz(int8_t, const sMacAddr &) { return false; }
+    virtual bool can_suggest_transition(int8_t, const sMacAddr &) { return false; }
 
     /**
      * @brief Update wifi credentials.

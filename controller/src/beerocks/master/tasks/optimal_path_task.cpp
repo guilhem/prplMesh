@@ -72,7 +72,7 @@ void optimal_path_task::work()
         return;
     }
 
-    if (database.config.voluntary.enrolled(station->mac)) {
+    if (database.config.scoring_enabled && !station->is_bSta()) {
         finish();
         return;
     }

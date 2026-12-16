@@ -19,7 +19,6 @@
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_wireless_utils.h>
-#include <bcl/son/voluntary_steering_config.h>
 #include <bpl/bpl_board.h>
 
 #include <tlvf/common/eVapType.h>
@@ -166,7 +165,7 @@ public:
     typedef std::list<std::shared_ptr<beerocks_message::sConfigVapInfo>> vaps_list_t;
 
     typedef struct {
-        VoluntarySteeringConfig voluntary;
+        bool scoring_enabled = false;
         std::string vendor;
         std::string model;
         std::string load_steer_on_vaps;
@@ -695,6 +694,31 @@ public:
 
     beerocks::mac_map<Agent> m_agents;
     beerocks::mac_map<Station> m_stations;
+
+    // Reserve only the station currently being measured or awaiting a transition.
+    // Keep recent offers by MAC, since reassociation can replace a Station object.
+    sMacAddr m_steering_candidate{};
+    bool is_steering_candidate(const sMacAddr &mac) const
+    {
+        return mac != beerocks::net::network_utils::ZERO_MAC && mac == m_steering_candidate;
+    }
+
+    struct SteeringOffer {
+        sMacAddr source_agent;
+        sMacAddr source;
+        sMacAddr target;
+        std::chrono::steady_clock::time_point until;
+        bool on_target = false;
+    };
+    std::unordered_map<sMacAddr, SteeringOffer> m_steering_offers;
+
+    bool matches_steering_offer(const sMacAddr &sta, const sMacAddr &agent, const sMacAddr &bssid) const
+    {
+        auto it = m_steering_offers.find(sta);
+        return it != m_steering_offers.end() && it->second.source_agent == agent &&
+               it->second.source == bssid && std::chrono::steady_clock::now() < it->second.until;
+    }
+
     beerocks::mac_map<UnassociatedStation>
         m_unassociated_stations; //TODO discuss wether to use the same class Agent, or use this small new one....
 
@@ -942,7 +966,7 @@ public:
      * The agent may send MID zero. Receipt time alone cannot establish query freshness
      * or authorize steering. The existing roaming score never consumes these samples.
      */
-    void record_6ghz_beacon_metrics(const sMacAddr &src_mac,
+    void record_steering_beacon_metrics(const sMacAddr &src_mac,
                                     wfa_map::tlvBeaconMetricsResponse &response,
                                     std::chrono::steady_clock::time_point received =
                                         std::chrono::steady_clock::now());

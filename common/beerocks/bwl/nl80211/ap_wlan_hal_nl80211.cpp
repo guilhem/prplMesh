@@ -819,7 +819,7 @@ bool ap_wlan_hal_nl80211::sta_deauth(int8_t vap_id, const std::string &mac, uint
     return true;
 }
 
-bool ap_wlan_hal_nl80211::can_suggest_6ghz(int8_t vap_id, const sMacAddr &sta)
+bool ap_wlan_hal_nl80211::can_suggest_transition(int8_t vap_id, const sMacAddr &sta)
 {
     parsed_obj_map_t reply;
     if (!check_vap_id(vap_id) ||

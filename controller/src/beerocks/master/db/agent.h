@@ -546,7 +546,7 @@ public:
         sMacAddr backhaul_interface;
 
         //TODO: Implement diffrent iface types (PPM-1656)
-        beerocks::eIfaceType backhaul_iface_type;
+        beerocks::eIfaceType backhaul_iface_type = beerocks::IFACE_TYPE_UNSUPPORTED;
 
         // Local radio the backhaul station use. If `nullptr` the backhaul is wired.
         std::shared_ptr<Agent::sRadio> wireless_backhaul_radio;
