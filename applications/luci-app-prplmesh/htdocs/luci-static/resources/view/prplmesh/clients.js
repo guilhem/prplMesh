@@ -3,19 +3,15 @@
 'require view';
 'require rpc';
 'require poll';
+'require prplmesh as mesh';
 'require ui';
 
-const getDevices = rpc.declare({ object: 'iwinfo', method: 'devices', reject: true });
-const getInfo = rpc.declare({ object: 'iwinfo', method: 'info', params: [ 'device' ], reject: true });
 const getStations = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], reject: true });
 const getHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 
-async function getAP(device) {
-	const info = await L.resolveDefault(getInfo(device), null);
+async function getAP({ device, info }) {
 	if (!info?.mode)
 		return { device, unavailable: true };
-	if (info.mode !== 'Master' && info.mode !== 'ap')
-		return null;
 
 	const getClients = rpc.declare({
 		object: 'hostapd.' + device, method: 'get_clients', expect: { clients: {} }
@@ -74,15 +70,14 @@ return view.extend({
 	handleReset: null,
 
 	async load() {
-		const radios = await L.resolveDefault(getDevices(), null);
-		if (!Array.isArray(radios?.devices))
+		const radios = await mesh.accessPoints();
+		if (!radios)
 			return null;
 
 		const [ aps, hints ] = await Promise.all([
-			Promise.all(radios.devices.sort(L.naturalCompare).map(getAP)),
-			L.resolveDefault(getHints(), {})
+			Promise.all(radios.map(getAP)), L.resolveDefault(getHints(), {})
 		]);
-		return { aps: aps.filter(Boolean), hints };
+		return { aps, hints };
 	},
 
 	render(data) {

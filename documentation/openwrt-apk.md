@@ -57,17 +57,24 @@ the split or the complete installation and leave service activation unchanged.
 
 ## Band steering
 
-Starting with **6.2.0-r8**, the controller can suggest a different band to
-a client on 2.4, 5 or 6 GHz. Radios can belong to the same agent or to
-different agents. The feature is **off by default**. When enabled it owns
-automatic client band selection and replaces the older optimal path and
-load balancing decisions for clients. The client can decline every offer.
+With **6.2.0-r9**, OpenWrt owns every Wi-Fi setting. Configure SSIDs,
+security, channels, transmit power, bridges and VLANs in **Network →
+Wireless** and the OpenWrt network settings on each access point. prplMesh
+observes live APs and can suggest a different band on the local or a remote
+agent. Steering starts disabled. Clients can decline every suggestion.
 
 ### Prepare the network
 
-* Use the same release on all nodes. Configure matching fronthaul profiles
-  with the same SSID and passphrase, AES and SAE. A mixed WPA2/SAE profile
-  on 2.4 or 5 GHz works for clients that negotiated SAE. Use SAE on 6 GHz.
+* Use one controller and connect the agents over a trusted wired LAN.
+  Stop prplMesh on all nodes before updating. Upgrade all participants to
+  this fork's r9 before starting any of them. The controller acknowledges
+  discovery without sending a Wi-Fi profile. This exchange requires r9
+  peers and does not authenticate them. See [Upgrading from r8](luci.md#upgrading-from-r8)
+  to remove obsolete settings preserved by APK.
+* Use the same network, SSID and passphrase with SAE and CCMP on each
+  participating AP. prplMesh checks live AP capabilities and cannot check
+  passphrase equality. Mixed WPA2/SAE on 2.4 or 5 GHz works for clients
+  that negotiated SAE. Use SAE only on 6 GHz.
 * Use a non-MLO client with active 802.11k measurements and 802.11v.
   The source needs full hostapd or wpad with RRM, BSS transition support,
   management frame notifications and the `STA` control interface. The live
@@ -76,16 +83,17 @@ load balancing decisions for clients. The client can decline every offer.
   `assoc_sta_link_metrics_inclusion_policy` and
   `assoc_sta_traffic_stats_inclusion_policy` on the controller. Without
   these the controller cannot compare signals and confirm transitions.
-* If the controller has a steering list, its combined `hostap_iface_steer_vaps`
-  entries must include both ends, including remote interfaces. Check the
-  names advertised by the agents.
+* In **/etc/config/prplmesh**, bind each radio to its local primary AP.
+  Match `mandatory_interfaces` to those APs. A single-radio node using
+  `phy0-ap0` needs only the `radio0` binding and that single mandatory
+  interface. A radio's optional `hostap_iface_steer_vaps` lists eligible
+  local APs on that radio. Omitting it selects only the primary AP.
 * On each access point, use `iw dev` to find the interface and frequency.
   Run `iw dev phy1-ap0 survey dump` twice a few seconds apart, substituting
   the actual interface. Check for `[in use]` and advancing channel time
   on the active frequency. Check that busy time advances under traffic.
 
-Review Wi-Fi profiles first and keep a wired recovery path. Restarting
-prplMesh can reconfigure Wi-Fi. Use [Band steering in LuCI](luci.md#band-steering)
+Use [Band steering in LuCI](luci.md#band-steering)
 or run these commands on each potential source agent, then on the controller.
 Enable all agents for moves in both directions.
 
@@ -129,8 +137,8 @@ uci commit prplmesh
 
 Use whole numbers from 0 to 100, a positive minimum gain and at least one
 positive weight. Invalid settings prevent automatic steering. To stop the
-policy, set `steering_enabled` to `0`, commit and restart. Review the
-older roaming options before disabling this policy.
+policy, set `steering_enabled` to `0`, commit and restart. Measurements can continue
+with steering disabled.
 
 ### Inspect a decision
 

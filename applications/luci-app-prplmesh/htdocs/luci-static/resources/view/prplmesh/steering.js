@@ -109,7 +109,7 @@ return view.extend({
 		const nodes = [
 			E('h2', {}, [ _('Band steering') ]),
 			E('p', { 'class': 'cbi-map-descr' }, [
-				_('The controller compares 2.4, 5 and 6 GHz access points on the same network. Each client decides whether to move.')
+				_('Use prplMesh 6.2.0-r9 or later on every node. In Network → Wireless, set the same SSID and passphrase with SAE and CCMP on each participating access point. Clients decide whether to move.')
 			])
 		];
 		if (missing)

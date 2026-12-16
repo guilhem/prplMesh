@@ -6,7 +6,6 @@
 'require poll';
 'require prplmesh as mesh';
 
-const getInfo = rpc.declare({ object: 'iwinfo', method: 'info', params: [ 'device' ], reject: true });
 const getMap = rpc.declare({ object: 'luci.prplmesh', method: 'topology', reject: true });
 
 function text(value) {
@@ -54,7 +53,7 @@ return view.extend({
 	async load() {
 		const state = await mesh.status();
 		const radios = await Promise.all(state.radios.map(async r => ({
-			...r, info: r.iface ? await L.resolveDefault(getInfo(r.iface), null) : null
+			...r, info: r.iface ? await L.resolveDefault(mesh.info(r.iface), null) : null
 		})));
 		return { state, radios };
 	},

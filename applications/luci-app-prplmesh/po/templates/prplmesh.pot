@@ -1,16 +1,17 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:42
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:38
 msgid "%.1f Mbit/s"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:60
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:94
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:56
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:93
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:66
 msgid "%.3f GHz"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:62
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:58
 msgid "%d dBm"
 msgstr ""
 
@@ -26,54 +27,53 @@ msgstr ""
 msgid "6 GHz preference"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:92
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:87
 msgid "802.11k"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:92
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:87
 msgid "802.11v"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:41
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:40
 msgid "A query is already in progress."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:56
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:55
 msgid "AP interface"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:91
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:86
 msgid "Access point"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:114
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:105
 msgid "Administrator access is required to edit prplMesh settings."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:12
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:67
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:28
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:66
 msgid "Agent"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:35
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:34
 msgid "All clients"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:21
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:37
 msgid ""
-"Applying local changes can restart prplMesh and reconfigure live Wi-Fi "
-"networks. Review the profiles before applying."
+"Applying changes can restart prplMesh and briefly interrupt measurements and "
+"steering."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:27
 msgid "Available airtime"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "BSSID"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:97
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:30
 msgid "Backhaul"
 msgstr ""
@@ -82,19 +82,18 @@ msgstr ""
 msgid "Band preference"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:64
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:63
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:110
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:140
 #: applications/luci-app-prplmesh/root/usr/share/luci/menu.d/luci-app-prplmesh.json:22
 msgid "Band steering"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:92
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:44
 msgid "Bands"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "Channel"
 msgstr ""
 
@@ -102,16 +101,22 @@ msgstr ""
 msgid "Channel width"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:63
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:76
 msgid "Choose an interface that is not assigned to another radio."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:91
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:52
+msgid ""
+"Choose the primary AP interface for each radio. If the radio is offline, "
+"enter its Linux interface name."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:86
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:44
 msgid "Client"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:110
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:105
 msgid "Client data unavailable"
 msgstr ""
 
@@ -119,11 +124,10 @@ msgstr ""
 msgid "Client history"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:33
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:32
 msgid "Client measurements"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:96
 #: applications/luci-app-prplmesh/root/usr/share/luci/menu.d/luci-app-prplmesh.json:17
 msgid "Clients"
 msgstr ""
@@ -134,16 +138,12 @@ msgid ""
 "report for the target."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:102
-msgid "Configured Wi-Fi profiles"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:14
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:67
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:30
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:66
 msgid "Controller"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:13
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:29
 msgid "Controller and agent"
 msgstr ""
 
@@ -182,11 +182,7 @@ msgid ""
 "Enable this on the controller and every access point that can suggest a move."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:92
-msgid "Encryption"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:11
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:10
 msgid "Enter a single Linux interface name of up to 15 characters."
 msgstr ""
 
@@ -204,8 +200,8 @@ msgid ""
 "decisions appear from the last 250 local log entries."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:91
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:86
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "Frequency"
 msgstr ""
 
@@ -225,11 +221,11 @@ msgstr ""
 msgid "Give at least one criterion a positive weight."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:41
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:40
 msgid "Include client link metrics"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:45
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:44
 msgid "Include client traffic statistics"
 msgstr ""
 
@@ -237,44 +233,48 @@ msgstr ""
 msgid "Incomplete measurements"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:27
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:26
 msgid "Install prplmesh-cli on the controller to query the topology."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "Interface"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:119
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:57
+msgid ""
+"Leave empty to use only the primary AP. Otherwise list all eligible "
+"interfaces on this radio, including the primary AP if needed."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:114
 msgid "Local Wi-Fi clients"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:15
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:14
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:122
 msgid "Local device"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:112
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:111
 msgid "Local radios"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:64
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:63
 msgid "Local role"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:109
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:108
 msgid ""
 "Local services and radios refresh every 10 seconds. Only the controller can "
 "confirm which agents have joined."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:53
-msgid ""
-"Match the primary access point to the existing OpenWrt wireless sections. "
-"Changes affect prplMesh on this device only."
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:115
+msgid "Manage Wi-Fi in OpenWrt"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:114
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:113
 msgid "Mesh topology"
 msgstr ""
 
@@ -282,30 +282,26 @@ msgstr ""
 msgid "Minimum gain"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:95
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:94
 msgid "Missing"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:38
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:34
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:84
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:85
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:86
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:140
 msgid "No"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:112
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:107
 msgid "No clients connected"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:100
-msgid "No explicit profiles defined"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:111
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:106
 msgid "No local access points found"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:96
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:95
 msgid "No radios configured"
 msgstr ""
 
@@ -313,22 +309,22 @@ msgstr ""
 msgid "No recent steering decisions"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:90
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:89
 msgid "Not installed"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:34
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:33
 msgid "Off"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:121
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:116
 msgid ""
 "Only clients connected to this device are listed. Active beacon reports "
 "(802.11k) and BSS transition management (802.11v) do not guarantee 6 GHz "
 "support."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:36
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:35
 msgid "Only clients selected for steering"
 msgstr ""
 
@@ -336,7 +332,7 @@ msgstr ""
 msgid "Open the controller to see recent decisions."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:26
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:25
 msgid "Open the controller to view the mesh topology."
 msgstr ""
 
@@ -352,32 +348,24 @@ msgstr ""
 msgid "Prefer less busy channels."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:95
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:94
 msgid "Present"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:92
-msgid "Purpose"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:45
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:44
 msgid "Query controller"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:92
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:87
 msgid "RX / TX rate"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "Radio"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:52
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:51
 msgid "Radio bindings"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:83
-msgid "Radio section"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:16
@@ -392,7 +380,7 @@ msgstr ""
 msgid "Reduce the score after a declined or failed move."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:74
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:73
 msgid "Refresh failed. Showing the last known local state."
 msgstr ""
 
@@ -400,11 +388,11 @@ msgstr ""
 msgid "Request failed"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:45
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:44
 msgid "Required to confirm traffic after a voluntary transition."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:41
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:40
 msgid "Required to measure the current connection for band steering."
 msgstr ""
 
@@ -412,7 +400,7 @@ msgstr ""
 msgid "Returned to source"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:16
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:15
 msgid "Role"
 msgstr ""
 
@@ -420,12 +408,11 @@ msgstr ""
 msgid "Rounds"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:18
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:17
 msgid "Running"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:92
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "SSID"
 msgstr ""
 
@@ -433,7 +420,7 @@ msgstr ""
 msgid "Score weights"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:64
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:63
 msgid "Service enabled"
 msgstr ""
 
@@ -445,7 +432,7 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:91
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:86
 msgid "Signal"
 msgstr ""
 
@@ -453,25 +440,23 @@ msgstr ""
 msgid "Signal quality"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:64
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:63
 msgid "Start at boot"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:19
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:18
 msgid "Starting"
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:118
-msgid ""
-"Starting prplMesh can replace existing Wi-Fi profiles. Service activation is "
-"kept separate from these settings."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:124
 msgid "Steering"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:20
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:56
+msgid "Steering interfaces"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:19
 msgid "Stopped"
 msgstr ""
 
@@ -487,21 +472,15 @@ msgstr ""
 msgid "Target signal below −75 dBm"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:112
-msgid ""
-"The controller compares 2.4, 5 and 6 GHz access points on the same network. "
-"Each client decides whether to move."
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:43
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:42
 msgid "The controller did not return a map. Check the service and try again."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:28
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:27
 msgid "The controller is offline. No topology is available."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:42
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:41
 msgid "The controller returned an empty map."
 msgstr ""
 
@@ -509,12 +488,6 @@ msgstr ""
 msgid ""
 "The target must beat the current score by this many points for three rounds. "
 "Each client then has a five-minute cooldown after an offer."
-msgstr ""
-
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:103
-msgid ""
-"These are the saved prplMesh profiles. Changing a network under Wireless "
-"does not synchronize its passphrase here."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:44
@@ -529,11 +502,11 @@ msgstr ""
 msgid "Transition offered"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:67
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:66
 msgid "Transport"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:109
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:104
 msgid "Unable to read client data for %s."
 msgstr ""
 
@@ -541,15 +514,22 @@ msgstr ""
 msgid "Unconfirmed"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:37
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:21
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:33
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:20
 msgid "Unknown"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:17
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:16
 msgid ""
 "Use one controller per network. The controller package must be installed "
 "locally to select a controller role."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:112
+msgid ""
+"Use prplMesh 6.2.0-r9 or later on every node. In Network → Wireless, set the "
+"same SSID and passphrase with SAE and CCMP on each participating access "
+"point. Clients decide whether to move."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:125
@@ -566,27 +546,29 @@ msgstr ""
 msgid "View prplMesh status and administer local mesh settings"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:82
-msgid "Wi-Fi interface section"
-msgstr ""
-
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:26
 msgid "Wider channels indicate potential capacity. Actual throughput may vary."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:64
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:28
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:63
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:27
 msgid "Wired backhaul bridge"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:38
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:109
+msgid ""
+"With prplMesh 6.2.0-r9 or later on every node, OpenWrt manages Wi-Fi. These "
+"settings control local measurements and steering."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:34
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:84
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:85
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:86
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:140
 msgid "Yes"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:70
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:69
 msgid "hostapd socket"
 msgstr ""
 
@@ -594,16 +576,16 @@ msgstr ""
 msgid "prplMesh"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:22
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:38
 msgid ""
 "prplMesh is disabled. Saving changes prepares this device without starting "
 "the service."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:107
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:106
 msgid "prplMesh overview"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:117
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:108
 msgid "prplMesh settings"
 msgstr ""

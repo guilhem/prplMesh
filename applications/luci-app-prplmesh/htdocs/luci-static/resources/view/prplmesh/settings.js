@@ -3,7 +3,6 @@
 'require view';
 'require form';
 'require uci';
-'require ui';
 'require prplmesh as mesh';
 
 function checkInterface(sid, name) {
@@ -48,12 +47,26 @@ function general(m, state) {
 	}
 }
 
-function bindings(m) {
+function bindings(m, aps) {
 	const s = m.section(form.TableSection, 'wifi-device', _('Radio bindings'),
-		_('Match the primary access point to the existing OpenWrt wireless sections. Changes affect prplMesh on this device only.'));
+		_('Choose the primary AP interface for each radio. If the radio is offline, enter its Linux interface name.'));
 	s.addremove = false;
 
 	const iface = s.option(form.Value, 'hostap_iface', _('AP interface'));
+	const eligible = s.option(form.DynamicList, 'hostap_iface_steer_vaps', _('Steering interfaces'),
+		_('Leave empty to use only the primary AP. Otherwise list all eligible interfaces on this radio, including the primary AP if needed.'));
+	eligible.load = sid => uci.get('prplmesh', sid, 'hostap_iface_steer_vaps')?.split(',').filter(Boolean) || [];
+	eligible.write = (sid, names) => uci.set('prplmesh', sid, 'hostap_iface_steer_vaps', names.join(','));
+	eligible.validate = (sid, name) => !name || checkInterface(sid, name);
+
+	for (const { device, info } of aps || []) {
+		if (!info?.mode || checkInterface(null, device) !== true)
+			continue;
+
+		const label = info.frequency ? device + ' · ' + _('%.3f GHz').format(info.frequency / 1000) : device;
+		iface.value(device, label);
+		eligible.value(device, label);
+	}
 	iface.rmempty = false;
 	iface.validate = function(sid, name) {
 		// Reserve the previous names until the change has been saved. This also
@@ -72,52 +85,35 @@ function bindings(m) {
 			[ sid, 'hostap_iface_steer_vaps' ]
 		]) {
 			const list = uci.get('prplmesh', section, key)?.split(',');
-			if (list?.includes(previous))
-				uci.set('prplmesh', section, key, list.map(i => i === previous ? name : i).join(','));
+			if (list?.includes(previous)) {
+				const renamed = list.map(i => i === previous ? name : i);
+				uci.set('prplmesh', section, key, Array.from(new Set(renamed)).join(','));
+			}
 		}
 		uci.set('prplmesh', sid, 'hostap_iface', name);
 	};
-
-	for (const [ key, title ] of [
-		[ 'wireless_section', _('Wi-Fi interface section') ],
-		[ 'wireless_device', _('Radio section') ]
-	]) {
-		const option = s.option(form.Value, key, title);
-		option.datatype = 'uciname';
-		option.rmempty = false;
-	}
-}
-
-function profiles() {
-	const table = new ui.Table([ _('SSID'), _('Bands'), _('Encryption'), _('Purpose') ],
-		{ id: 'prplmesh-profiles' });
-	const rows = uci.sections('prplmesh', 'bss_profile').map(p => {
-		const purpose = [];
-		if (!/^(0|false|no|off)$/i.test(p.fronthaul)) purpose.push(_('Clients'));
-		if (/^(1|true|yes|on)$/i.test(p.backhaul)) purpose.push(_('Backhaul'));
-		return [ p.ssid, p.bands, p.encryption, purpose.join(', ') ].map(v => E('span', {}, [ v || '–' ]));
-	});
-	table.update(rows, E('em', {}, [ _('No explicit profiles defined') ]));
-	return E('div', { 'class': 'cbi-section' }, [
-		E('h3', {}, [ _('Configured Wi-Fi profiles') ]),
-		E('p', {}, [ _('These are the saved prplMesh profiles. Changing a network under Wireless does not synchronize its passphrase here.') ]),
-		E('div', { 'style': 'overflow-x: auto' }, [ table.render() ])
-	]);
 }
 
 return view.extend({
-	load: mesh.status,
+	async load() {
+		return Promise.all([ mesh.status(), L.hasViewPermission() ? mesh.accessPoints() : null ]);
+	},
 
-	async render(state) {
+	async render([ state, aps ]) {
 		if (!L.hasViewPermission()) {
 			this.handleSave = this.handleSaveApply = this.handleReset = null;
 			return E('p', {}, [ _('Administrator access is required to edit prplMesh settings.') ]);
 		}
 
 		const m = new form.Map('prplmesh', _('prplMesh settings'),
-			_('Starting prplMesh can replace existing Wi-Fi profiles. Service activation is kept separate from these settings.'));
+			_('With prplMesh 6.2.0-r9 or later on every node, OpenWrt manages Wi-Fi. These settings control local measurements and steering.'));
 		general(m, state);
-		bindings(m);
-		return E('div', {}, [ mesh.notice(state), await m.render(), profiles() ]);
+		bindings(m, aps);
+		return E('div', {}, [
+			mesh.notice(state),
+			E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', 'network', 'wireless') },
+				[ _('Manage Wi-Fi in OpenWrt') ]),
+			await m.render()
+		]);
 	}
 });

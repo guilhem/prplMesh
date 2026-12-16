@@ -15,17 +15,24 @@ function view(name, overrides = {}) {
         _: s => s,
         E: (tag, attrs, children) => ({ tag, attrs, children }),
         L: { hasViewPermission: () => false },
-        mesh: { roles: { 'Multi-AP-Agent': 'Agent', 'Multi-AP-Controller': 'Controller' }, notice() {} },
+        baseclass: { extend: obj => obj },
         ...overrides
     };
+    const lib = read('htdocs/luci-static/resources/prplmesh.js');
+    bindings.mesh = new Function(...Object.keys(bindings), lib)(...Object.values(bindings));
     const source = read('htdocs/luci-static/resources/view/prplmesh/' + name + '.js');
     return new Function(...Object.keys(bindings), source)(...Object.values(bindings));
 }
 
-test('all views load and read access cannot retrieve UCI profiles or execute commands', async () => {
+test('all views load and read access is limited to telemetry and writes are scoped to prplmesh', async () => {
     const policy = json('rpcd/acl.d')['luci-app-prplmesh'];
     assert.deepEqual(Object.keys(policy.read), ['ubus']);
-    assert.deepEqual(Object.keys(policy.read.ubus).sort(), ['hostapd.*', 'iwinfo', 'luci-rpc', 'luci.prplmesh']);
+    assert.deepEqual(policy.read.ubus, {
+        'luci.prplmesh': ['status', 'topology', 'decisions'],
+        iwinfo: ['devices', 'info', 'assoclist'],
+        'hostapd.*': ['get_clients'],
+        'luci-rpc': ['getHostHints']
+    });
     assert.deepEqual(policy.write, { uci: { prplmesh: ['read', 'write'] } });
     for (const [path, { action, depends }] of Object.entries(json('luci/menu.d'))) {
         if (action.type !== 'view') continue;
@@ -34,7 +41,8 @@ test('all views load and read access cannot retrieve UCI profiles or execute com
         const page = view(name);
         if (name === 'settings' || name === 'steering') {
             assert.deepEqual(depends.acl, ['luci-app-prplmesh']);
-            await page.render({ steering_enabled: false, controller: false });
+            const state = { steering_enabled: false, controller: false };
+            await page.render(name === 'settings' ? [state, null] : state);
         }
         assert.equal(page.handleSave, null);
         assert.equal(page.handleSaveApply, null);
@@ -42,10 +50,11 @@ test('all views load and read access cannot retrieve UCI profiles or execute com
     }
 });
 
-async function formOptions(page, values, controller = true, profiles = [], rows = [], state = {}) {
+async function formOptions(page, values, controller = true, state = {}, aps = null) {
     const options = {};
     const form = {
         Flag: Symbol.for('Flag'),
+        DynamicList: Symbol.for('DynamicList'),
         Map: class {
             section() { return this; }
             tab() {}
@@ -53,7 +62,8 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
             cfgsections() { return ['radio0', 'radio1']; }
             option(type, name) {
                 return options[name] = { type,
-                    value(key) { this.choices.push(key); }, choices: [],
+                    value(key, label) { this.choices.push(key); this.labels.push(label); },
+                    choices: [], labels: [],
                     depends() {},
                     formvalue: sid => values[sid + '.' + name],
                     cfgvalue: sid => values[sid + '.' + name]
@@ -63,16 +73,22 @@ async function formOptions(page, values, controller = true, profiles = [], rows 
         }
     };
     const uci = {
-        sections: () => profiles,
         get: (config, sid, key) => values[sid + '.' + key],
         set(config, sid, key, value) {
             assert.equal(config, 'prplmesh');
             values[sid + '.' + key] = value;
         }
     };
-    const ui = { Table: class { update(data) { rows.push(...data); } render() {} } };
-    const v = view(page, { form, uci, ui, poll: { add() {} }, L: { hasViewPermission: () => true } });
-    await v.render({ controller, role: 'Multi-AP-Agent', ...state });
+    const ui = { Table: class { render() {} } };
+    const L = { hasViewPermission: () => true, url: (...parts) => parts.join('/') };
+    const v = view(page, {
+        form, uci, ui, poll: { add() {} }, L,
+        _: s => s === '%.3f GHz' ? { format: v => v.toFixed(3) + ' GHz' } : s
+    });
+    const data = { controller, role: 'Multi-AP-Agent', ...state };
+    const dom = await v.render(page === 'settings' ? [data, aps] : data);
+    if (page === 'settings')
+        assert.match(JSON.stringify(dom), /admin\/network\/wireless/);
     return options;
 }
 
@@ -88,11 +104,11 @@ test('steering keeps scoring on controllers and requires both metrics policies',
             // LuCI passes the checkbox's HTML value even when the box is unchecked.
             const values = { 'config.steering_enabled': '0' };
             const state = { role, traffic_stats, link_metrics };
-            const options = await formOptions('steering', values, true, [], [], state);
+            const options = await formOptions('steering', values, true, state);
             assert.equal(options.steering_enabled.validate('config', '1'), true);
             values['config.steering_enabled'] = '1';
             assert.equal(options.steering_enabled.validate('config', '1') === true, traffic_stats && link_metrics);
-            const settings = await formOptions('settings', values, true, [], [], state);
+            const settings = await formOptions('settings', values, true, state);
             assert.equal(settings.assoc_sta_link_metrics_inclusion_policy.default, '1');
             assert.equal(settings.assoc_sta_traffic_stats_inclusion_policy.default, '1');
         }
@@ -101,7 +117,7 @@ test('steering keeps scoring on controllers and requires both metrics policies',
 
 test('scoring defaults, bounds and relative weights match the controller', async () => {
     const values = {};
-    const options = await formOptions('steering', values, true, [], [], { role: 'Multi-AP-Controller' });
+    const options = await formOptions('steering', values, true, { role: 'Multi-AP-Controller' });
     const defaults = {
         steering_min_gain: 5,
         steering_preference_2g: 20, steering_preference_5g: 60, steering_preference_6g: 100,
@@ -171,7 +187,7 @@ test('roles and radio renames keep related prplMesh options consistent', async (
     const values = {
         'config.mandatory_interfaces': 'phy0-ap0,phy1-ap0',
         'radio0.hostap_iface': 'phy0-ap0',
-        'radio0.hostap_iface_monitor_vaps': 'phy0-ap0,phy0-ap1',
+        'radio0.hostap_iface_monitor_vaps': 'phy0-ap0,phy0-ap1,phy0-ap2',
         'radio0.hostap_iface_steer_vaps': 'phy0-ap0',
         'radio1.hostap_iface': 'phy1-ap0'
     };
@@ -197,15 +213,60 @@ test('roles and radio renames keep related prplMesh options consistent', async (
     assert.equal(values['radio1.hostap_iface'], 'phy1-ap0');
 });
 
-test('profile summaries follow OpenWrt boolean defaults and omit key material', async () => {
-    const rows = [];
-    await formOptions('settings', {}, true, [
-        { ssid: 'Lab', key: 'secret' },
-        { fronthaul: 'OFF', backhaul: 'yes' },
-        { fronthaul: '1', backhaul: 'true' }
-    ], rows);
-    assert.deepEqual(rows.map(row => row[3].children[0]), ['Clients', 'Backhaul', 'Clients, Backhaul']);
-    assert.ok(!JSON.stringify(rows).includes('secret'));
+test('radio bindings show live APs only and work when iwinfo is offline', async () => {
+    const calls = {
+        'luci.prplmesh.status': { role: 'Multi-AP-Agent' },
+        'iwinfo.devices': { devices: ['phy1-ap0', 'sta0', 'phy0-ap0', 'unknown'] },
+        'iwinfo.info': dev => ({
+            'phy0-ap0': { mode: 'Master', frequency: 2412 },
+            'phy1-ap0': { mode: 'ap', frequency: 5220 },
+            sta0: { mode: 'Client', frequency: 5975 }
+        })[dev]
+    };
+    const rpc = { declare: ({ object, method }) => async arg => {
+        const response = calls[object + '.' + method];
+        if (!response) throw new Error('RPC unavailable');
+        return typeof response === 'function' ? response(arg) : response;
+    } };
+    const L = {
+        hasViewPermission: () => true,
+        resolveDefault: (p, fallback) => p.catch(() => fallback),
+        naturalCompare: (a, b) => a.localeCompare(b)
+    };
+    const settings = view('settings', { rpc, L });
+    const [state, aps] = await settings.load();
+    const options = await formOptions('settings', {}, false, state, aps);
+    assert.deepEqual(options.hostap_iface.choices, ['phy0-ap0', 'phy1-ap0']);
+    assert.deepEqual(options.hostap_iface.labels, ['phy0-ap0 · 2.412 GHz', 'phy1-ap0 · 5.220 GHz']);
+    assert.deepEqual(Object.keys(options), [
+        'management_mode', 'backhaul_wire_iface', 'clients_measurement_mode', 'hostap_iface', 'hostap_iface_steer_vaps'
+    ]);
+    delete calls['iwinfo.devices'];
+    const [, offline] = await settings.load();
+    assert.equal(offline, null);
+    const manual = await formOptions('settings', {}, false, state, offline);
+    assert.equal(manual.hostap_iface.validate('radio0', 'phy1-ap0'), true);
+});
+
+test('steering interface selection is explicit and scoped to one local radio', async () => {
+    const values = {
+        'radio0.hostap_iface': 'phy0-ap0',
+        'radio1.hostap_iface_steer_vaps': 'phy1-ap0'
+    };
+    const { hostap_iface_steer_vaps: eligible } = await formOptions('settings', values, false, {}, [
+        { device: 'phy0-ap0', info: { mode: 'Master' } },
+        { device: 'phy0-ap1', info: { mode: 'Master' } }
+    ]);
+    assert.equal(eligible.type, Symbol.for('DynamicList'));
+    assert.deepEqual(eligible.choices, ['phy0-ap0', 'phy0-ap1']);
+    assert.deepEqual(eligible.load('radio0'), []);
+    assert.equal(eligible.validate('radio0', ''), true);
+    assert.equal(eligible.validate('radio0', 'phy0-ap1'), true);
+    assert.notEqual(eligible.validate('radio0', 'phy0-ap0,phy0-ap1'), true);
+    eligible.write('radio0', ['phy0-ap0', 'phy0-ap1']);
+    assert.equal(values['radio0.hostap_iface_steer_vaps'], 'phy0-ap0,phy0-ap1');
+    assert.deepEqual(eligible.load('radio0'), ['phy0-ap0', 'phy0-ap1']);
+    assert.equal(values['radio1.hostap_iface_steer_vaps'], 'phy1-ap0');
 });
 
 test('local APs distinguish missing capabilities from negative reports', async () => {

@@ -16,15 +16,18 @@ sed -i -e "s/^PKG_HASH:=.*/PKG_HASH:=$hash/" \
 
 # Keep only prplMesh's install tree for the cross-compiled QEMU consumer.
 sed -i '/^include .*\/rules.mk$/a override CONFIG_AUTOREMOVE:=' "$package/Makefile"
+cp "$here/prplmesh.config" "$package/files/prplmesh.config"
 patch --batch --fuzz=0 -p1 -d "$package" <"$here/steering-uci.patch"
 
-# These files already contain the NBAPI guard or the required cstdint
-# include. Filter by path so offsets in unrelated hunks do not matter.
+# The fork includes the NBAPI and header fixes, reads live AP capabilities
+# and no longer builds the UCI credential/profile importer. Keep the helper
+# used to resolve hostapd interfaces by filtering the patch by file.
 cd "$package/patches"
 for patch in 100-stock-platform.patch 110-stock-wifi-hardening.patch; do
     awk '
         /^--- / {
-            drop = ($2 == "a/agent/src/beerocks/slave/CMakeLists.txt" ||
+            drop = ($2 == "a/framework/platform/bpl/cfg/uci/bpl_cfg_wifi.cpp" ||
+                    $2 == "a/agent/src/beerocks/slave/CMakeLists.txt" ||
                     $2 == "a/common/beerocks/bcl/include/bcl/beerocks_ucc_server_factory.h" ||
                     $2 == "a/framework/platform/bpl/cfg/linux/bpl_cfg_ifaces.cpp.in" ||
                     $2 == "a/framework/tlvf/src/include/tlvf/AssociationRequestFrame/assoc_frame_bitfields.h")

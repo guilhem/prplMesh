@@ -1,9 +1,11 @@
 # Manage prplMesh from LuCI
 
 Install **luci-app-prplmesh** on each OpenWrt device that you want to inspect.
-Use the [prplMesh packages](openwrt-apk.md) for the desired roles first. The
-app leaves role selection and service activation to the operator. It appears
-under **Network → prplMesh** when `/etc/config/prplmesh` exists.
+Use [prplMesh 6.2.0-r9](openwrt-apk.md) on every node with LuCI
+**1.0.0-r3**. The app appears under **Network → prplMesh** when
+`/etc/config/prplmesh` exists. Use **Network → Wireless** for Wi-Fi
+configuration and **Network → prplMesh** for measurements and voluntary
+band steering. Upgrading LuCI alone leaves older agents able to change Wi-Fi.
 
 ## Install the interface
 
@@ -18,12 +20,9 @@ apk add luci-i18n-prplmesh-fr  # Optional French translation
 ```
 
 Open LuCI again to load the new menu. The same packages work on both
-architectures. The screenshots below show simulated radio data and decisions in an
+architectures. The [Overview](images/luci/overview.png) and
+[Clients](images/luci/clients.png) screenshots show simulated data in an
 OpenWrt VM using the French translation.
-
-[Overview](images/luci/overview.png) · [Clients](images/luci/clients.png) ·
-[Band steering](images/luci/steering.png) · [Score weights](images/luci/weights.png) ·
-[Settings](images/luci/settings.png)
 
 ## Check a node
 
@@ -41,25 +40,42 @@ OpenWrt VM using the French translation.
 
 ## Change settings
 
-**Settings** edits the local UCI configuration. Check the wired backhaul,
-management role and radio mappings against the existing network configuration.
-The OpenWrt packages use a single bridge name such as `br-lan` on both roles.
-Changing a primary interface updates matching entries in the
-mandatory, monitoring and steering lists. The saved BSS profile summary
-omits keys. Changes made under **Network → Wireless** do not synchronize
-the saved prplMesh passwords.
+Under **Settings**, choose the role and wired backhaul bridge (for
+example, `br-lan`). Each **Radio bindings** row points to an existing AP
+on this device. Choose its primary interface, such as `phy0-ap0`, from
+the live list or type its Linux interface name if it is offline. Changing
+a binding updates matching entries in the local prplMesh mandatory,
+monitoring and steering lists. It does not rename the AP.
 
-**Save** stages changes in LuCI. **Save & Apply** may restart running
-processes and reconfigure live Wi-Fi. Starting prplMesh can replace existing
-BSS profiles. Review the profiles and keep a wired recovery path before
-starting it separately. The app does not set `enabled` or change autostart.
+For each radio, leave **Steering interfaces** empty to use only the
+primary AP. To include a secondary AP on that radio, list every eligible
+local interface, for example `phy0-ap0` and `phy0-ap1` on separate rows.
+Keep guest networks out of the list. When upgrading, remove any remote
+interface names from this field. Select those interfaces on their own agent.
+
+**Save** stages local changes in LuCI. Review any other pending changes
+before **Save & Apply**, which can also apply edits from other LuCI pages.
+Applying prplMesh changes can restart its processes. The app leaves
+service activation and autostart unchanged.
+
+### Upgrading from r8
+
+After upgrading the native packages on every node, check that **Network →
+Wireless** has the intended networks and credentials. APK can preserve the
+previous `/etc/config/prplmesh` file. In that file only, remove any old
+`config bss_profile` sections and the `key_passphrase`, `ssid`, `mode_enabled`,
+`mem_only_psk` and `use_explicit_bss_profiles` options in the `config`
+section. Keep the `wifi-device` bindings and steering preferences. The new
+app does not automatically erase old credentials.
 
 ## Band steering
 
-Use native packages **6.2.0-r8** or newer on all nodes with LuCI
-**1.0.0-r2** or newer. Check the [network requirements](openwrt-apk.md#band-steering)
-first. Each page saves changes to the local node only. Steering starts
-disabled and clients can decline a move.
+Configure each access point independently in **Network → Wireless**.
+Use the same network, SSID and passphrase with SAE and CCMP on every
+participating AP. prplMesh checks advertised security but cannot verify
+that passphrases match. Check the [network requirements](openwrt-apk.md#band-steering)
+before enabling steering. Each page saves changes to the local node only.
+Steering starts disabled and clients can decline a move.
 
 1. On the controller, open **Settings**. Enable **Include client link
    metrics** and **Include client traffic statistics**. Save and apply.
@@ -97,8 +113,7 @@ to appear.
 The controller displays up to 25 matching events from the latest 250 local
 log entries and refreshes the list every 15 seconds. An empty history can
 mean the messages have rotated out. Clear **Enable band steering** on the
-controller and apply to stop this policy. Check the other roaming settings
-first because they can resume when this policy stops.
+controller and apply to stop this policy.
 
 ## Permissions
 
@@ -107,8 +122,9 @@ standard LuCI session and base permissions. They can see local clients,
 status, topology and filtered decisions. The app grants no direct command
 execution or general log access. Reserve write access for trusted
 administrators. It includes UCI read and write access to the entire
-`prplmesh` configuration, including Wi-Fi credentials. Other ACLs granted
-to the same account can independently provide broader permissions.
+`prplmesh` configuration, including any old credentials retained during
+an upgrade. This ACL grants no access to the `wireless` UCI configuration.
+Other ACLs granted to the same account can provide broader permissions.
 
 ## Build and check
 

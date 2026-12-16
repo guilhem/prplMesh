@@ -53,7 +53,7 @@ work=$(mktemp -d "$tmp/prpl.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 release=25.12.6
-revision=8
+revision=9
 version=6.2.0-r$revision
 key=${APK_SIGNING_KEY-}
 unset APK_SIGNING_KEY
@@ -129,7 +129,17 @@ sign_and_test() (
         "${install[@]}" --initdb "$choice=$version"
         bin=$root/usr/libexec/prplmesh/bin
         test -x "$bin/beerocks_agent"
-        grep -Eq "^[[:space:]]*option enabled '0'$" "$root/etc/config/prplmesh"
+        config=$root/etc/config/prplmesh
+        grep -Eq "^[[:space:]]*option enabled '0'$" "$config"
+        grep -Eq "^[[:space:]]*option steering_enabled '0'$" "$config"
+        if grep -Eq '^[[:space:]]*(config bss_profile|option (ssid|key_passphrase|mode_enabled|use_explicit_bss_profiles))([[:space:]]|$)' "$config"; then
+            echo "Wi-Fi profiles must stay in OpenWrt" >&2
+            exit 1
+        fi
+        if compgen -G "$root/usr/lib/libprplmesh_hostapd.so*" >/dev/null; then
+            echo "Unexpected hostapd configuration library" >&2
+            exit 1
+        fi
         if [[ $choice == prplmesh-agent ]]; then
             grep -q "option management_mode 'Multi-AP-Agent'" "$root/etc/config/prplmesh"
             test ! -e "$bin/beerocks_controller"
