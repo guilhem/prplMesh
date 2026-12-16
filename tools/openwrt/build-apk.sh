@@ -129,6 +129,7 @@ sign_and_test() (
         "${install[@]}" --initdb "$choice=$version"
         bin=$root/usr/libexec/prplmesh/bin
         test -x "$bin/beerocks_agent"
+        "$here/../../tests/openwrt/test_init.sh" "$root/etc/init.d/prplmesh"
         config=$root/etc/config/prplmesh
         grep -Eq "^[[:space:]]*option enabled '0'$" "$config"
         grep -Eq "^[[:space:]]*option steering_enabled '0'$" "$config"
