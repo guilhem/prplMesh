@@ -216,6 +216,16 @@ int cfg_get_certification_mode()
     return retVal;
 }
 
+int cfg_get_hostap_iface_steer_vaps(int32_t radio_num, char *vaps)
+{
+    std::string ifname;
+    if (!vaps || cfg_get_hostap_iface(radio_num, ifname) != RETURN_OK) {
+        return RETURN_ERR;
+    }
+    mapf::utils::copy_string(vaps, (ifname + ".0").c_str(), BPL_LOAD_STEER_ON_VAPS_LEN);
+    return RETURN_OK;
+}
+
 int cfg_get_load_steer_on_vaps(int num_of_interfaces,
                                char load_steer_on_vaps[BPL_LOAD_STEER_ON_VAPS_LEN])
 {

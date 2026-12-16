@@ -122,6 +122,14 @@ inline bool consume_steering_beacon(
     if (sta == radio.associated_clients.end() || sta->second.bssid != params.cur_bssid) {
         return false;
     }
+    // A BSS may have changed since the beacon report. Recheck the local
+    // radio's eligibility immediately before consuming this observation.
+    if (std::none_of(radio.front.bssids.begin(), radio.front.bssids.end(), [&](const auto &bss) {
+            return bss.mac == params.cur_bssid && bss.enabled && bss.fronthaul_bss &&
+                   (bss.sae_mode == 1 || bss.sae_mode == 2);
+        })) {
+        return false;
+    }
     auto &seen         = sta->second.steering_beacon;
     const auto &target = params.target;
     // The controller requests a primary channel and may advertise a wider center.

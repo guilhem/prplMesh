@@ -48,6 +48,7 @@ enum eDHCPOp: uint8_t {
 typedef struct sVapInfo {
     char iface_name[beerocks::message::IFACE_NAME_LENGTH];
     sMacAddr mac;
+    uint8_t sae_mode;
     char ssid[beerocks::message::WIFI_SSID_MAX_LENGTH];
     uint8_t fronthaul_vap;
     //boolean
@@ -1525,6 +1526,7 @@ typedef struct sClient {
 typedef struct sBssidVapId {
     sMacAddr bssid;
     int8_t vap_id;
+    uint8_t sae_mode;
     void struct_swap(){
         bssid.struct_swap();
     }

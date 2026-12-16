@@ -314,6 +314,8 @@ protected:
         auto &bss         = radio.front.bssids.front();
         bss.mac           = source;
         bss.fronthaul_bss = true;
+        bss.enabled       = true;
+        bss.sae_mode      = 1;
         bss.ssid          = "home";
         queue.controller  = controller;
         queue.active.sent = 1;
@@ -360,6 +362,21 @@ protected:
                                                        cooldowns);
     }
 };
+
+TEST_F(SteeringObservation, DeclinesAfterOpenWrtOrLocalPolicyChangesTheSource)
+{
+    record();
+    auto &bss = radio.front.bssids.front();
+    bss.enabled = false;
+    EXPECT_FALSE(consume());
+    bss.enabled  = true;
+    bss.sae_mode = 0;
+    EXPECT_FALSE(consume());
+    bss.sae_mode = 255;
+    EXPECT_FALSE(consume());
+    bss.sae_mode = 2;
+    EXPECT_TRUE(consume());
+}
 
 TEST_F(SteeringObservation, AcceptsAllSixCrossBandDirectionsOnly)
 {

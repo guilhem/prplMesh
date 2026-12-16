@@ -8,6 +8,7 @@
 
 #include "nl80211_socket.h"
 
+#include <linux/nl80211.h>
 #include <netlink/genl/ctrl.h>
 #include <netlink/genl/family.h>
 #include <netlink/genl/genl.h>
@@ -67,6 +68,16 @@ bool nl80211_socket::send_receive_msg(int command, int flags,
                                       std::function<bool(struct nl_msg *msg)> msg_create,
                                       std::function<void(struct nl_msg *msg)> msg_handle)
 {
+    switch (command) {
+    case NL80211_CMD_GET_INTERFACE:
+    case NL80211_CMD_GET_WIPHY:
+    case NL80211_CMD_GET_STATION:
+    case NL80211_CMD_GET_SURVEY:
+        break;
+    default:
+        return false;
+    }
+
     return netlink_socket::send_receive_msg(
         [&](struct nl_msg *msg) -> bool {
             // Initialize the netlink message

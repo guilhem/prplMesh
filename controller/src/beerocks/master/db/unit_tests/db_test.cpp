@@ -19,6 +19,7 @@
 #include <tlvf/CmduMessageTx.h>
 
 #include "../db.h"
+#include "../../openwrt_messages.h"
 #include "../../tasks/voluntary_steering_task.h"
 #include <tlvf/wfa_map/tlvApMetricQuery.h>
 #include <tlvf/wfa_map/tlvAssociatedStaLinkMetrics.h>
@@ -37,6 +38,58 @@ using ::testing::Return;
 using ::testing::SaveArg;
 using ::testing::StrEq;
 using ::testing::StrictMock;
+
+TEST(OpenWrtMessages, JoinWithoutProvisioning)
+{
+    using Message = ieee1905_1::eMessageType;
+    using Join    = beerocks_message::cACTION_CONTROL_SLAVE_JOINED_RESPONSE;
+    uint8_t bytes[2048]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(1, Message::AP_AUTOCONFIGURATION_WSC_MESSAGE));
+    ASSERT_TRUE(tx.addClass<wfa_map::tlvApRadioIdentifier>());
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+    auto join = beerocks::message_com::add_vs_tlv<Join>(tx);
+    ASSERT_TRUE(join);
+    join->openwrt_managed() = 1;
+    ASSERT_TRUE(son::allowed_controller_message(tx, false));
+    ASSERT_TRUE(tx.finalize());
+
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    EXPECT_FALSE(rx.getClass<ieee1905_1::tlvWsc>());
+    ASSERT_TRUE(rx.getClass<wfa_map::tlvApRadioIdentifier>());
+    auto header = beerocks::message_com::parse_intel_vs_message(rx);
+    ASSERT_TRUE(header);
+    auto response = header->addClass<Join>();
+    ASSERT_TRUE(response);
+    EXPECT_EQ(1, response->openwrt_managed());
+}
+
+TEST(OpenWrtMessages, OnlyMeasurementsAndVoluntaryMoves)
+{
+    using Message = ieee1905_1::eMessageType;
+    using Request = wfa_map::tlvSteeringRequest;
+    uint8_t bytes[2048]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(1, Message::CHANNEL_SELECTION_REQUEST_MESSAGE));
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+    ASSERT_TRUE(tx.create(2, Message::CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE));
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+    ASSERT_TRUE(tx.create(3, Message::BEACON_METRICS_QUERY_MESSAGE));
+    EXPECT_TRUE(son::allowed_controller_message(tx, false));
+    ASSERT_TRUE(tx.create(4, Message::MULTI_AP_POLICY_CONFIG_REQUEST_MESSAGE));
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+    ASSERT_TRUE(tx.addClass<wfa_map::tlvMetricReportingPolicy>());
+    EXPECT_TRUE(son::allowed_controller_message(tx, false));
+    ASSERT_TRUE(tx.create(5, Message::CLIENT_STEERING_REQUEST_MESSAGE));
+    auto request = tx.addClass<Request>();
+    ASSERT_TRUE(request);
+    request->request_flags().request_mode = Request::REQUEST_IS_A_STEERING_OPPORTUNITY;
+    EXPECT_FALSE(son::allowed_controller_message(tx, false));
+    EXPECT_TRUE(son::allowed_controller_message(tx, true));
+    request->request_flags().btm_disassociation_imminent_bit = 1;
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+}
 
 namespace {
 
@@ -655,7 +708,7 @@ protected:
     ieee1905_1::CmduMessageTx tx{output, sizeof(output)};
     std::unique_ptr<Task> steering;
     uint16_t source_mid = 0, target_mid = 0;
-    unsigned queries = 0, offers = 0;
+    unsigned queries = 0, reverse_queries = 0, offers = 0;
     uint64_t tsf          = 255;
     uint8_t source_rcpi   = 100;
     uint8_t primary_class = 131, target_class = 133, target_number = 7;
@@ -674,17 +727,9 @@ protected:
         m_db->m_agents.get(sender)->is_prplmesh                = true;
         // Match the gateway's wired path so only the radio scores differ.
         m_db->m_agents.get(remote)->backhaul.backhaul_iface_type = beerocks::IFACE_TYPE_ETHERNET;
-        son::wireless_utils::sBssInfoConf profile{};
-        profile.ssid                = g_ssid_1;
-        profile.fronthaul           = true;
-        profile.network_key         = "shared passphrase";
-        profile.operating_class     = {128};
-        profile.encryption_type     = WSC::eWscEncr::WSC_ENCR_AES;
-        profile.authentication_type = WSC::eWscAuth(WSC::WSC_AUTH_SAE | WSC::WSC_AUTH_WPA2PSK);
-        m_db->add_bss_info_configuration(profile);
-        profile.operating_class     = {133};
-        profile.authentication_type = WSC::WSC_AUTH_SAE;
-        m_db->add_bss_info_configuration(profile);
+        m_db->m_agents.get(remote)->is_prplmesh = true;
+        source->radio.openwrt_managed = target->radio.openwrt_managed = true;
+        source->sae_mode = target->sae_mode = 1;
         start({});
     }
 
@@ -719,13 +764,21 @@ protected:
             return;
         }
         case Message::BEACON_METRICS_QUERY_MESSAGE: {
-            ++queries;
-            EXPECT_EQ(sender, agent);
             auto query = rx.getClass<wfa_map::tlvBeaconMetricsQuery>();
             ASSERT_TRUE(query);
             EXPECT_EQ(sta->mac, query->associated_sta_mac());
             queried = query->bssid();
             EXPECT_EQ(g_ssid_1, query->ssid_str());
+            if (sta->get_bss() == target && !same_agent) {
+                ++reverse_queries;
+                EXPECT_EQ(remote, agent);
+                EXPECT_EQ(source->bssid, queried);
+                EXPECT_EQ(115, query->operating_class());
+                EXPECT_EQ(source->radio.wifi_channel.get_channel(), query->channel_number());
+                return;
+            }
+            ++queries;
+            EXPECT_EQ(sender, agent);
             EXPECT_EQ(primary_class, query->operating_class());
             EXPECT_EQ(target->radio.wifi_channel.get_channel(), query->channel_number());
             return;
@@ -892,6 +945,7 @@ TEST_F(Voluntary, evaluates_all_destinations_and_confirms_the_strongest_again)
     auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
     other->ssid    = g_ssid_1;
     other->enabled = other->fronthaul = true;
+    other->sae_mode = 1;
     advance(0);
     sample(127);
     target = other;
@@ -909,6 +963,7 @@ TEST_F(Voluntary, later_destination_can_win_even_when_first_clears_the_margin)
     auto other = target->radio.bsses.add(tlvf::mac_from_string("46:55:66:77:00:05"), target->radio);
     other->ssid    = g_ssid_1;
     other->enabled = other->fronthaul = true;
+    other->sae_mode = 1;
     advance(0);
     sample(85);
     target = other;
@@ -936,16 +991,15 @@ TEST_F(Voluntary, two_point_four_to_six_distinguishes_overlapping_channel_number
 {
     using namespace beerocks;
     source->radio.wifi_channel = WifiChannel(5, FREQ_24G, BANDWIDTH_20);
-    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
     ASSERT_NO_FATAL_FAILURE(offer());
 }
 
 TEST_F(Voluntary, two_point_four_to_five_can_use_a_mixed_sae_profile)
 {
     using namespace beerocks;
+    source->sae_mode = target->sae_mode = 2;
     target->radio.wifi_channel = source->radio.wifi_channel;
     source->radio.wifi_channel = WifiChannel(1, FREQ_24G, BANDWIDTH_20);
-    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
     primary_class = 115;
     target_class  = 128;
     target_number = 42;
@@ -957,7 +1011,6 @@ TEST_F(Voluntary, six_to_two_point_four_when_airtime_is_the_only_weight)
     using namespace beerocks;
     source->radio.wifi_channel = target->radio.wifi_channel;
     target->radio.wifi_channel = WifiChannel(5, FREQ_24G, BANDWIDTH_20);
-    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
     primary_class = target_class = 81;
     target_number = 5;
     son::SteeringPolicy policy;
@@ -989,7 +1042,8 @@ TEST_F(Voluntary, two_point_four_on_the_same_agent_uses_independent_metrics)
     target              = radio->bsses.add(tlvf::mac_from_string("46:55:66:77:00:06"), *radio);
     target->ssid        = g_ssid_1;
     target->enabled = target->fronthaul = true;
-    m_db->get_bss_info_configuration().front().operating_class.push_back(81);
+    radio->openwrt_managed = true;
+    target->sae_mode = 2;
     sta->selected_bands = FREQ_24G;
     same_agent          = true;
     primary_class = target_class = 81;
@@ -1065,17 +1119,20 @@ TEST_F(Voluntary, requires_prplmesh_source_and_client_permission)
     EXPECT_EQ(0U, offers);
 }
 
-TEST_F(Voluntary, requires_compatible_profiles_on_both_radios)
+TEST_F(Voluntary, requires_live_compatible_security_and_openwrt_join_on_both_radios)
 {
-    auto &profile       = m_db->get_bss_info_configuration().back();
-    profile.network_key = "unrelated";
+    target->sae_mode = 0;
     advance(0);
-    profile.network_key         = "shared passphrase";
-    profile.authentication_type = WSC::WSC_AUTH_WPA2PSK;
+    target->sae_mode = 2; // Mixed WPA2/SAE is not eligible on 6 GHz.
     advance(10);
-    profile.authentication_type = WSC::WSC_AUTH_SAE;
-    target->radio.wifi_channel =
-        beerocks::WifiChannel(5, beerocks::FREQ_24G, beerocks::BANDWIDTH_20);
+    target->sae_mode = 1;
+    source->sae_mode = 0;
+    advance(10);
+    source->sae_mode = 2;
+    target->radio.openwrt_managed = false;
+    advance(10);
+    target->radio.openwrt_managed = true;
+    source->radio.openwrt_managed = false;
     advance(10);
     EXPECT_EQ(0U, queries);
     EXPECT_EQ(0U, offers);
@@ -1151,6 +1208,7 @@ TEST_F(Voluntary, missing_response_releases_reservation_and_rotates_to_another_b
     other->ssid      = g_ssid_1;
     other->enabled   = true;
     other->fronthaul = true;
+    other->sae_mode = 1;
     advance(0);
     ASSERT_EQ(1U, queries);
     advance(10);
@@ -1272,6 +1330,7 @@ TEST_F(Voluntary, late_roam_starts_a_new_cooldown_on_return_without_counting_a_s
     m_db->set_station_bss(sta, target);
     sta->al_mac = remote;
     advance(310);
+    EXPECT_EQ(1U, reverse_queries);
     m_db->set_station_bss(sta, source);
     sta->al_mac = sender;
     advance(10);
@@ -1299,6 +1358,7 @@ TEST_F(Voluntary, requires_two_distinct_target_traffic_samples_and_cools_down_on
     metrics(false, 65, 125);
     EXPECT_EQ(1U, steering->successes());
     advance(301);
+    EXPECT_EQ(1U, reverse_queries);
     m_db->set_station_bss(sta, source);
     sta->al_mac = sender;
     advance(10);

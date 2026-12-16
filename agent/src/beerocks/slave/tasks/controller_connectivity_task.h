@@ -50,12 +50,6 @@ public:
         CONTROLLER_DISCOVERED,
     };
 
-    // Distinguishes a routine Backhaul Manager restart from an explicit handoff to the fronthaul
-    // teardown/reset flow without introducing another persistent recovery flag.
-    struct sBackhaulDisconnectedEvent {
-        bool teardown_fronthaul = false;
-    };
-
     void work() override;
     void handle_event(uint8_t event_enum_value, const void *event_obj) override;
     bool handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx, uint32_t iface_index,
@@ -88,8 +82,6 @@ private:
         WAIT_RESPONSE_FROM_CONTROLLER,
         CONNECTION_TIMEOUT,
         BACKHAUL_LINK_DISCONNECTED,
-        RECONNECTION,
-        WAIT_FOR_RECONNECT,
     };
 
     struct sConfigurationParams {
@@ -140,20 +132,6 @@ private:
      * @brief Last time point when heartbeat message is being send to Controller
      */
     std::chrono::steady_clock::time_point m_last_heartbeat_send_time;
-
-    /**
-     * @brief Absolute deadline for recovering from a confirmed Controller outage.
-     *
-     * A default-constructed value means that no Controller recovery is pending. Together with
-     * AgentDB::statuses.controller_connected, it distinguishes an active bounded recovery attempt
-     * from normal Controller discovery while disconnected.
-     */
-    std::chrono::steady_clock::time_point reconnect_timeout{};
-
-    /**
-     * @brief Maximum Controller recovery period in seconds.
-     */
-    const int RECONNECT_TIMEOUT_SEC = 120;
 
     /**
      * @brief Convert enum of task state to string.
@@ -250,15 +228,6 @@ private:
      * @return true on success and false otherwise.
      */
     bool send_disconnect_to_backhaul_manager();
-
-    /**
-     * @brief Sends BACKHAUL_RECONNECT_COMMAND to Backhaul Manager
-     *
-     * This could be triggered for unsuccessful backhaul link or loosed controller connection.
-     *
-     * @return true on success and false otherwise.
-     */
-    bool send_reconnect_to_backhaul_manager();
 
     /**
      * @brief Reads agent configuration to enable/disable the task.

@@ -185,6 +185,7 @@ public:
         std::chrono::steady_clock::time_point last_seen;
 
         bool is_acs_enabled = false;
+        bool openwrt_managed = false; // Confirmed by this radio's r9 join.
 
         bool eht_supported = false;
         struct sWiFi7Capabilities {
@@ -469,6 +470,8 @@ public:
 
             /** True if the BSS supports Fronthaul connections */
             bool fronthaul = false;
+            // Live hostapd observation: 0 unknown/ineligible, 1 SAE, 2 SAE + PSK (CCMP).
+            uint8_t sae_mode = 0;
 
             /** True if the BSS supports Backhaul connections */
             bool backhaul = false;

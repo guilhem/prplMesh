@@ -103,52 +103,11 @@ private:
     void handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx);
 
     /**
-     * @brief Handles CMDU message received from dpp_onboarding_task.
+     * @brief Handle incoming IEEE 1905 measurement requests.
      *
      * @param cmdu_rx Received CMDU to be handled.
      */
     void handle_cmdu_ieee1905_1_message(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles DPP CCE Indication message.
-     *
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_dpp_cce_indication_message(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles Direct Encap DPP message.
-     *
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_direct_encap_dpp_message(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles Virtual BSS Request message.
-     *
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_virtual_bss_request(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles Virtual BSS Move Cancel Message
-     *
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_virtual_bss_move_cancel_request(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles the request for the security context of a given vbss client
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_vbss_security_request(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles Virtual BSS Move preparation Request message.
-     *
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_virtual_bss_move_preparation_request(ieee1905_1::CmduMessageRx &cmdu_rx);
 
     /*
      * @brief Handles unassoc sta link metrics query
@@ -156,13 +115,6 @@ private:
      * @param cmdu_rx Received CMDU to be handled.
      */
     void handle_unassoc_sta_link_metrics_query_message(ieee1905_1::CmduMessageRx &cmdu_rx);
-
-    /**
-     * @brief Handles Trigger Channel Switch Announcement requests
-     * 
-     * @param cmdu_rx Received CMDU to be handled.
-     */
-    void handle_trigger_channel_switch_announcement_request(ieee1905_1::CmduMessageRx &cmdu_rx);
 
     /**
      * @brief Runs the Finite State Machine of the AP manager.
@@ -191,61 +143,12 @@ private:
      */
     bool create_ap_wlan_hal(const bwl::hal_conf_t &hal_conf);
 
-    /**
-     * @brief Apply QoS management settings to one BSS.
-     *
-     * @param bssid BSSID to configure.
-     * @param mscs_enable Whether MSCS is enabled.
-     * @param scs_enable Whether SCS is enabled.
-     * @return true on success, false otherwise.
-     */
-    bool apply_qos_management_settings(const sMacAddr &bssid, bool mscs_enable, bool scs_enable);
-
-    /**
-     * @brief Apply QoS management settings to all fronthaul VAPs.
-     *
-     * @param mscs_enable Whether MSCS is enabled.
-     * @param scs_enable Whether SCS is enabled.
-     * @return true on success, false otherwise.
-     */
-    bool apply_qos_management_settings_to_fronthaul_vaps(bool mscs_enable, bool scs_enable);
     void send_heartbeat();
     void send_steering_return_status(beerocks_message::eActionOp_APMANAGER ActionOp,
                                      int32_t status);
     void remove_client_from_disallowed_list(const sMacAddr &mac, const sMacAddr &bssid);
     void allow_expired_clients();
     bool register_ext_events_handlers(int fd);
-
-    /**
-     * @brief Create a new BSS and register handlers for it.
-     *
-     * @param ifname the interface name.
-     * @param bss_conf the configuration for the new BSS.
-     * @param bridge the bridge name.
-     * @param vbss whether the new BSS is a VBSS or not.
-     *
-     * @return true on success, false otherwise.
-     */
-    bool add_bss(std::string &ifname, son::wireless_utils::sBssInfoConf &bss_conf,
-                 std::string &bridge, bool vbss);
-
-    /**
-     * @brief Remove a BSS and its external event handlers.
-     *
-     * @param ifname the interface name.
-     *
-     * @return true on success, false otherwise.
-     */
-    bool remove_bss(std::string &ifname);
-
-    /**
-     * @brief Get the interface name to be used for a VBSS, based on its BSSID.
-     *
-     * @param bssid the BSSID of the VBSS.
-     *
-     * @return The interface name for the VBSS.
-     */
-    std::string get_vbss_interface_name(const sMacAddr &bssid);
 
     // Class constants
     static constexpr uint8_t BEACON_TRANSMIT_TIME_MS = 100;
@@ -286,15 +189,6 @@ private:
     };
 
     std::list<pending_disable_vap_t> pending_disable_vaps;
-
-    /**
-     * @brief QoS management settings deferred until the AP HAL is ready.
-     */
-    struct sPendingQosManagementSettings {
-        bool valid       = false;
-        bool mscs_enable = false;
-        bool scs_enable  = false;
-    } m_pending_qos_management_settings;
 
     /**
      * File descriptor to the external events queue.
@@ -370,11 +264,6 @@ private:
     // Poll CAC cancellation without blocking HAL event processing.
     int m_cancel_cac_timer = beerocks::net::FileDescriptor::invalid_descriptor;
     void send_cancel_cac_response(uint16_t message_id, bool success);
-
-    /**
-     * File descriptor of the timer to resume deauthenticating unknown stations.
-     */
-    int m_vbss_deauth_unknown_stas_timer = beerocks::net::FileDescriptor::invalid_descriptor;
 
     /**
      * CMDU client connected to the the CMDU server running in slave.

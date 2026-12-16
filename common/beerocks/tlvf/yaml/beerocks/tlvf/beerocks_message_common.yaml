@@ -30,6 +30,7 @@ sVapInfo:
     _type: char
     _length: ["beerocks::message::IFACE_NAME_LENGTH"]
   mac: sMacAddr
+  sae_mode: uint8_t
   ssid:
     _type: char
     _length: ["beerocks::message::WIFI_SSID_MAX_LENGTH"]
@@ -1147,6 +1148,7 @@ sBssidVapId:
   _type: struct
   bssid: sMacAddr
   vap_id: int8_t
+  sae_mode: uint8_t
 
 sUnassociatedStationInfo:
   _type: struct

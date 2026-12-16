@@ -146,13 +146,10 @@ private:
     int m_unassoc_measure_window_size = 0;
     int m_unassoc_measure_delay       = 0;
 
-    bool m_drop_csa = false;
-    std::chrono::steady_clock::time_point m_csa_event_filtering_timestamp;
     // (re)association requests. only the last one is stored to
     // include it in STA-CONNECTED:
     std::unordered_map<std::string, std::shared_ptr<sMGMT_FRAME_NOTIFICATION>>
         m_latest_assoc_frame = {};
-    uint16_t m_aid           = 2007; // AIDs must be in the range 1-2007
 };
 
 } // namespace nl80211

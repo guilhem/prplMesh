@@ -57,8 +57,16 @@ int cfg_get_hostap_iface_steer_vaps(int32_t radio_num,
         return RETURN_ERR;
     }
 
-    return cfg_get_prplmesh_radio_param(radio_num, "hostap_iface_steer_vaps",
-                                        hostap_iface_steer_vaps, BPL_LOAD_STEER_ON_VAPS_LEN);
+    OptionsUnorderedMap options;
+    if (!uci_get_section("prplmesh", "wifi-device", "radio" + std::to_string(radio_num), options)) {
+        return RETURN_ERR;
+    }
+    const auto &vaps = options["hostap_iface_steer_vaps"];
+    if (vaps.size() >= BPL_LOAD_STEER_ON_VAPS_LEN) {
+        return RETURN_ERR;
+    }
+    mapf::utils::copy_string(hostap_iface_steer_vaps, vaps.c_str(), BPL_LOAD_STEER_ON_VAPS_LEN);
+    return RETURN_OK;
 }
 
 int cfg_is_non_prplmesh_controller()
@@ -491,40 +499,6 @@ int cfg_get_preferred_radio_band(int *preferred_radio_band)
 }
 
 int cfg_get_backhaul_vaps(char *backhaul_vaps_buf, const int buf_len) { return 0; }
-
-int cfg_get_beerocks_credentials(const int radio_dir, char ssid[BPL_SSID_LEN],
-                                 char pass[BPL_PASS_LEN], char sec[BPL_SEC_LEN])
-{
-    int retVal = 0;
-
-    retVal |= cfg_get_prplmesh_param("ssid", ssid, BPL_SSID_LEN);
-    retVal |= cfg_get_prplmesh_param("mode_enabled", sec, BPL_SEC_LEN);
-    if (!strcmp(sec, "WEP-64") || !strcmp(sec, "WEP-128")) {
-        retVal |= cfg_get_prplmesh_param("wep_key", pass, BPL_PASS_LEN);
-    } else {
-        retVal |= cfg_get_prplmesh_param("key_passphrase", pass, BPL_PASS_LEN);
-    }
-
-    return retVal;
-}
-
-int cfg_get_security_policy()
-{
-    int retVal = -1;
-    if (cfg_get_prplmesh_param_int("mem_only_psk", &retVal) == RETURN_ERR) {
-        MAPF_ERR("cfg_get_security_policy: Failed to read mem_only_psk parameter\n");
-        return RETURN_ERR;
-    }
-    return retVal;
-}
-
-int cfg_notify_onboarding_completed(const char ssid[BPL_SSID_LEN], const char pass[BPL_PASS_LEN],
-                                    const char sec[BPL_SEC_LEN], const std::string &iface_name,
-                                    const int success)
-{
-    //return (sl_beerocks_notify_onboarding_completed(ssid, pass, sec, iface_name, success) ? 0 : -1);
-    return 0;
-}
 
 int cfg_notify_error(int code, const char data[BPL_ERROR_STRING_LEN]) { return 0; }
 

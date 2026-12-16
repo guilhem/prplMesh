@@ -381,7 +381,6 @@ private:
     std::set<std::string> pending_slave_sta_ifaces;
 
     const std::string m_beerocks_temp_path;
-    const uint16_t m_ucc_listener_port;
 
 public:
     std::vector<std::shared_ptr<sRadioInfo>> m_radios_info;
@@ -447,7 +446,6 @@ private:
     bool send_wired_controller_probe_on_candidate(const std::string &wired_iface);
     bool send_wired_controller_probe_search(const std::string &radio_iface,
                                             const std::string &wired_iface);
-    bool remove_wireless_backhaul_ifaces_from_bridge();
     bool register_wan_monitor_handlers();
     void unregister_wan_monitor_handlers();
     bool handle_wan_monitor_events();
@@ -458,12 +456,6 @@ private:
 
     wan_monitor wan_mon;
     int m_wan_monitor_fd = beerocks::net::FileDescriptor::invalid_descriptor;
-    // Runtime fallback guard. Set after wired controller discovery timeout and kept across the
-    // BackhaulManager restart so the next ENABLED pass can try wireless onboarding.
-    bool m_skip_wired_backhaul = false;
-    // Set only when an established backhaul is confirmed lost. Other RESTART users must not cause
-    // the Agent to tear down its fronthaul BSSs.
-    bool m_teardown_fronthaul_on_disconnect = false;
     // A disconnect can interrupt CONNECTED before it notifies the Agent. Resume that state on
     // reconnect so the Agent can start AP autoconfiguration.
     bool m_reconnect_pending_connection = false;

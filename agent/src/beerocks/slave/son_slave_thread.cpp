@@ -100,7 +100,6 @@ constexpr int MONITOR_HEARTBEAT_RETRIES                               = 10;
 constexpr int AP_MANAGER_HEARTBEAT_TIMEOUT_SEC                        = 10;
 constexpr int AP_MANAGER_HEARTBEAT_RETRIES                            = 10;
 constexpr std::chrono::seconds WAIT_FOR_FRONTHAUL_JOINED_TIMEOUT_SEC  = std::chrono::seconds(60);
-constexpr std::chrono::seconds FRONTHAUL_BSS_TEARDOWN_TIMEOUT{30};
 constexpr std::chrono::milliseconds MLO_WDS_DISCONNECT_GRACE_PERIOD{500};
 
 //////////////////////////////////////////////////////////////////////////////
@@ -128,18 +127,7 @@ const std::set<ieee1905_1::eMessageType> easymesh_message_types = {
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE,
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_WSC_MESSAGE,
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RENEW_MESSAGE,
-    ieee1905_1::eMessageType::AP_MLD_CONFIGURATION_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::BSTA_MLD_CONFIGURATION_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::CLIENT_SECURITY_CONTEXT_REQUEST_MESSAGE,
     ieee1905_1::eMessageType::MULTI_AP_POLICY_CONFIG_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::SERVICE_PRIORITIZATION_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::DPP_CCE_INDICATION_MESSAGE,
-    ieee1905_1::eMessageType::VIRTUAL_BSS_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::VIRTUAL_BSS_MOVE_PREPARATION_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::VIRTUAL_BSS_MOVE_CANCEL_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::VIRTUAL_BSS_RESPONSE_MESSAGE,
-    ieee1905_1::eMessageType::TRIGGER_CHANNEL_SWITCH_ANNOUNCEMENT_REQUEST_MESSAGE,
-    ieee1905_1::eMessageType::CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE,
     ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE,
     ieee1905_1::eMessageType::AP_METRICS_QUERY_MESSAGE,
     ieee1905_1::eMessageType::ASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE,
@@ -185,7 +173,7 @@ slave_thread::slave_thread(sAgentConfig conf, beerocks::logging &logger_)
             auto &radio_manager                    = m_radio_managers[fronthaul_iface];
             radio_manager.stop_on_failure_attempts = db->device_conf.stop_on_failure_attempts;
 
-            auto radio = db->add_radio(fronthaul_iface, radio_conf.backhaul_wireless_iface);
+            auto radio = db->add_radio(fronthaul_iface, {});
             if (!radio) {
                 m_constructor_failed = true;
                 // No need to print here anything, 'add_radio()' does it internally
@@ -210,15 +198,6 @@ slave_thread::~slave_thread()
 {
     LOG(DEBUG) << "destructor - agent_reset()";
     stop_slave_thread();
-}
-
-bool slave_thread::is_traffic_separation_supported() const
-{
-    auto db = AgentDB::get();
-
-    return db->device_conf.is_multiap_profile_1_as_of_r4 ||
-           db->device_conf.multi_ap_profile >
-               wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1;
 }
 
 bool slave_thread::thread_init()
@@ -367,9 +346,6 @@ bool slave_thread::thread_init()
     m_tasks_timer = m_timer_manager->add_timer(
         "Agent Tasks", tasks_timer_period, tasks_timer_period,
         [&, tasks_timer_period](int fd, beerocks::EventLoop &loop) {
-            if (m_fronthaul_bss_teardown.active()) {
-                return true;
-            }
             // Allow tasks to execute up to 80% of the timer period
             m_task_pool.run_tasks(int(double(tasks_timer_period.count()) * 0.8));
             return true;
@@ -384,20 +360,6 @@ bool slave_thread::thread_init()
     m_task_pool.add_task_check_mode<ApAutoConfigurationTask>(
         "ApAutoConfigurationTask", db->device_conf.management_mode, *this, cmdu_tx);
 
-    // Plain Profile-1 agents skip TS task registration.
-    // The R4 compatibility mode is tracked separately and still enables TS handling.
-    if (is_traffic_separation_supported()) {
-        m_task_pool.add_task_check_mode<TrafficSeparationTask>(
-            "TrafficSeparationTask", db->device_conf.management_mode, *this);
-    } else {
-        LOG(DEBUG) << "Skip TrafficSeparationTask for plain Multi-AP profile=1 agent";
-    }
-
-    m_service_prioritization_task_configurator =
-        m_task_pool.add_task_check_mode<ServicePrioritizationTask>(
-            "ServicePrioritizationTask", db->device_conf.management_mode, *this, cmdu_tx);
-    m_task_pool.add_task_check_mode<ProxyAgentDppTask>(
-        "ProxyAgentDppTask", db->device_conf.management_mode, *this, cmdu_tx);
     m_task_pool.add_task_check_mode<ControllerConnectivityTask>(
         "ControllerConnectivityTask", db->device_conf.management_mode, *this, cmdu_tx);
     m_task_pool.add_task_check_mode<CapabilityReportingTask>(
@@ -405,8 +367,6 @@ bool slave_thread::thread_init()
     m_link_metrics = m_task_pool.add_task_check_mode<LinkMetricsCollectionTask>(
         "LinkMetricsCollectionTask", db->device_conf.management_mode, *this, cmdu_tx,
         m_timer_manager);
-    m_task_pool.add_task_check_mode<VbssTask>("VbssTask", db->device_conf.management_mode, *this,
-                                              cmdu_tx);
 
     m_agent_state = STATE_INIT;
     LOG(DEBUG) << "Agent Started";
@@ -416,22 +376,12 @@ bool slave_thread::thread_init()
 
 void slave_thread::stop_slave_thread()
 {
-    // Explicit process shutdown cannot wait for further event-loop callbacks.
-    m_fronthaul_bss_teardown.reset();
-    m_pending_fronthaul_bss_teardown_retries.clear();
-    m_current_fronthaul_bss_teardown_retries.clear();
-    m_reset_after_fronthaul_bss_teardown = false;
     agent_reset();
     should_stop = true;
 }
 
 void slave_thread::agent_reset()
 {
-    // Socket-disconnect and platform callbacks may also request a reset while AP managers
-    // are applying teardown. Only the completion/timeout path may stop them in that phase.
-    if (m_fronthaul_bss_teardown.active()) {
-        return;
-    }
     // If already during reset, return.
     if (m_agent_state < eSlaveState::STATE_LOAD_PLATFORM_CONFIGURATION) {
         return;
@@ -458,11 +408,6 @@ void slave_thread::agent_reset()
         return true;
     });
 
-    if (m_service_prioritization_task_configurator) {
-        LOG(DEBUG) << "Clearing QOS configurations";
-        m_service_prioritization_task_configurator->clear_configuration();
-    }
-
     // If stopped, move to STATE_STOPPED.
     if (m_stopped) {
         LOG(DEBUG) << "goto STATE_STOPPED";
@@ -487,158 +432,6 @@ void slave_thread::agent_reset()
     m_agent_state = STATE_INIT;
 }
 
-bool slave_thread::send_fronthaul_bss_teardown(bool report_completion,
-                                               const std::string &radio_iface_filter)
-{
-    bool success = true;
-    std::string bridge_iface;
-    std::map<std::string, std::vector<sMacAddr>> bssids_by_radio;
-
-    {
-        auto db = AgentDB::get();
-
-        // In non-EasyMesh mode, never modify hostapd configuration. EasyMesh and manually
-        // configured VAPs cannot currently be distinguished in that mode.
-        if (db->device_conf.management_mode == BPL_MGMT_MODE_NOT_MULTIAP) {
-            LOG(WARNING) << "non-EasyMesh mode - skip tearing down fronthaul BSSs";
-            return true;
-        }
-
-        bridge_iface = db->bridge.iface_name;
-
-        // Keep the AgentDB lock only while taking the snapshot used to build the requests below.
-        for (const auto &radio_manager_element : m_radio_managers.get()) {
-            const auto &radio_iface = radio_manager_element.first;
-
-            if (!radio_iface_filter.empty() && radio_iface != radio_iface_filter) {
-                continue;
-            }
-
-            auto radio = db->radio(radio_iface);
-            if (!radio) {
-                LOG(ERROR) << "Cannot tear down fronthaul BSSs: radio " << radio_iface
-                           << " was not found in AgentDB";
-                success = false;
-                continue;
-            }
-
-            auto &bssids = bssids_by_radio[radio_iface];
-            for (const auto &bss : radio->front.bssids) {
-                if (bss.mac != network_utils::ZERO_MAC) {
-                    bssids.push_back(bss.mac);
-                }
-            }
-        }
-    }
-
-    for (const auto &radio_manager_element : m_radio_managers.get()) {
-        const auto &radio_iface   = radio_manager_element.first;
-        const auto &radio_manager = radio_manager_element.second;
-
-        if (!radio_iface_filter.empty() && radio_iface != radio_iface_filter) {
-            continue;
-        }
-
-        const auto bssids_it = bssids_by_radio.find(radio_iface);
-        if (bssids_it == bssids_by_radio.end()) {
-            continue;
-        }
-
-        const auto &bssids            = bssids_it->second;
-        const auto teardown_bss_count = bssids.size();
-        if (teardown_bss_count == 0) {
-            LOG(DEBUG) << "No configured fronthaul BSSs to tear down on " << radio_iface;
-            if (report_completion) {
-                m_pending_fronthaul_bss_teardown_retries.erase(radio_iface);
-            }
-            continue;
-        }
-
-        if (report_completion) {
-            // Interface names survive AP-manager restarts; socket descriptors do not. Retain the
-            // radio until a successful HAL response so it can be replayed after Agent reset.
-            m_pending_fronthaul_bss_teardown_retries.insert(radio_iface);
-        }
-
-        if (radio_manager.ap_manager_fd == net::FileDescriptor::invalid_descriptor) {
-            LOG(WARNING) << "Cannot tear down fronthaul BSSs on " << radio_iface
-                         << ": AP manager is unavailable";
-            success = false;
-            continue;
-        }
-
-        // Reset VLAN configuration before tearing down the BSSs.
-        auto pvid_set_request = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_SET_PRIMARY_VLAN_ID_REQUEST>(cmdu_tx);
-        if (!pvid_set_request) {
-            LOG(ERROR) << "Failed building primary VLAN reset for " << radio_iface;
-            success = false;
-        } else {
-            pvid_set_request->primary_vlan_id() = net::UNCONFIGURED_VLAN_ID;
-            if (!send_cmdu(radio_manager.ap_manager_fd, cmdu_tx)) {
-                LOG(ERROR) << "Failed sending primary VLAN reset to AP manager for " << radio_iface;
-                success = false;
-            }
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_WIFI_CREDENTIALS_UPDATE_REQUEST>(
-            cmdu_tx, report_completion ? m_fronthaul_bss_teardown.request_id() : 0);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building fronthaul BSS teardown request for " << radio_iface;
-            success = false;
-            continue;
-        }
-        request_out->report_teardown_completion() = report_completion;
-        if (!request_out->set_bridge_ifname(bridge_iface)) {
-            LOG(ERROR) << "Failed setting bridge interface in fronthaul BSS teardown request for "
-                       << radio_iface;
-            success = false;
-            continue;
-        }
-
-        bool request_valid = true;
-        for (const auto &bssid : bssids) {
-            auto wifi_credentials = request_out->create_wifi_credentials();
-            if (!wifi_credentials) {
-                LOG(ERROR) << "Failed building BSS teardown entry for " << radio_iface;
-                success       = false;
-                request_valid = false;
-                break;
-            }
-
-            wifi_credentials->bssid_attr().data = bssid;
-            wifi_credentials->bss_type()        = WSC::eWscVendorExtSubelementBssType::TEARDOWN;
-            wifi_credentials->set_ssid("");
-            wifi_credentials->set_network_key("");
-            wifi_credentials->authentication_type_attr().data = WSC::eWscAuth::WSC_AUTH_INVALID;
-            wifi_credentials->encryption_type_attr().data     = WSC::eWscEncr::WSC_ENCR_INVALID;
-
-            if (!request_out->add_wifi_credentials(std::move(wifi_credentials))) {
-                LOG(ERROR) << "Failed adding BSS teardown entry for " << radio_iface;
-                success       = false;
-                request_valid = false;
-                break;
-            }
-        }
-
-        if (!request_valid) {
-            continue;
-        }
-
-        LOG(INFO) << "Sending teardown for " << teardown_bss_count << " fronthaul BSS(s) on "
-                  << radio_iface;
-        if (!send_cmdu(radio_manager.ap_manager_fd, cmdu_tx)) {
-            LOG(ERROR) << "Failed sending fronthaul BSS teardown to AP manager for " << radio_iface;
-            success = false;
-        } else if (report_completion) {
-            m_fronthaul_bss_teardown.add(radio_manager.ap_manager_fd, radio_iface);
-        }
-    }
-
-    return success;
-}
-
 bool slave_thread::read_platform_configuration()
 {
     // BPL reads may use WBAPI. Read into owned values so AMX is never entered
@@ -649,70 +442,6 @@ bool slave_thread::read_platform_configuration()
         device_conf = db->device_conf;
     }
     std::vector<AgentDB::sEthernetPort> lan_ports;
-
-    char security_type[beerocks::message::WIFI_SECURITY_TYPE_MAX_LENGTH];
-    if (bpl::cfg_get_beerocks_credentials(BPL_RADIO_FRONT, device_conf.front_radio.ssid,
-                                          device_conf.front_radio.pass, security_type) < 0) {
-        LOG(ERROR) << "Failed reading front Wi-Fi credentials!";
-        return false;
-    }
-
-    const auto platform_to_bwl_security = [](const std::string &sec) -> bwl::WiFiSec {
-        if (!sec.compare("None")) {
-            return bwl::WiFiSec::None;
-        } else if (!sec.compare("WEP-64")) {
-            return bwl::WiFiSec::WEP_64;
-        } else if (!sec.compare("WEP-128")) {
-            return bwl::WiFiSec::WEP_128;
-        } else if (!sec.compare("WPA-Personal")) {
-            return bwl::WiFiSec::WPA_PSK;
-        } else if (!sec.compare("WPA2-Personal")) {
-            return bwl::WiFiSec::WPA2_PSK;
-        } else if (!sec.compare("WPA-WPA2-Personal")) {
-            return bwl::WiFiSec::WPA_WPA2_PSK;
-        } else if (!sec.compare("WPA2-WPA3-Personal")) {
-            return bwl::WiFiSec::WPA2_WPA3_PSK;
-        } else if (!sec.compare("WPA3-Personal-Transition")) {
-            return bwl::WiFiSec::WPA2_WPA3_PSK;
-        } else if (!sec.compare("WPA3-Personal")) {
-            return bwl::WiFiSec::WPA3_PSK;
-        } else if (!sec.compare("OWE")) {
-            return bwl::WiFiSec::OWE;
-        } else if (!sec.compare("WPA3-Personal-Compatibility")) {
-            return bwl::WiFiSec::WPA3_PCM;
-        } else {
-            return bwl::WiFiSec::Invalid;
-        }
-    };
-
-    device_conf.front_radio.security_type = platform_to_bwl_security(security_type);
-
-    LOG(DEBUG) << "Front Credentials:"
-               << " ssid=" << device_conf.front_radio.ssid
-               << " sec=" << device_conf.front_radio.security_type << " pass=***";
-
-    char ssid[beerocks::message::WIFI_SSID_MAX_LENGTH];
-    char pass[beerocks::message::WIFI_PASS_MAX_LENGTH];
-    if (bpl::cfg_get_beerocks_credentials(BPL_RADIO_BACK, ssid, pass, security_type) < 0) {
-        LOG(ERROR) << "Failed reading Wi-Fi back credentials!";
-        return false;
-    }
-    device_conf.back_radio.ssid = std::string(ssid, beerocks::message::WIFI_SSID_MAX_LENGTH);
-    device_conf.back_radio.pass = std::string(pass, beerocks::message::WIFI_PASS_MAX_LENGTH);
-    device_conf.back_radio.security_type = platform_to_bwl_security(security_type);
-
-    int mem_only_psk = bpl::cfg_get_security_policy();
-    if (mem_only_psk < 0) {
-        LOG(ERROR) << "Failed reading Wi-Fi security policy!";
-        return false;
-    }
-
-    device_conf.back_radio.mem_only_psk = bool(mem_only_psk);
-
-    LOG(DEBUG) << "Back Credentials:"
-               << " ssid=" << device_conf.back_radio.ssid
-               << " sec=" << device_conf.back_radio.security_type
-               << " mem_only_psk=" << device_conf.back_radio.mem_only_psk << " pass=***";
 
     for (const auto &radio_manager : m_radio_managers.get()) {
         const auto &fronthaul_iface = radio_manager.first;
@@ -752,10 +481,6 @@ bool slave_thread::read_platform_configuration()
         LOG(DEBUG) << "iface=" << fronthaul_iface << " added to wlan params change check";
     }
 
-    const int back_vaps_buff_len =
-        BPL_BACK_VAPS_GROUPS * BPL_BACK_VAPS_IN_GROUP * BPL_MAC_ADDR_OCTETS_LEN;
-    char back_vaps[back_vaps_buff_len];
-
     int temp_int;
 
     if ((temp_int = bpl::cfg_is_master()) < 0) {
@@ -774,11 +499,7 @@ bool slave_thread::read_platform_configuration()
     bpl::cfg_get_management_mode(mgmt_mode);
     AgentDM::get()->dm_set_management_mode(mgmt_mode);
 
-    if ((temp_int = bpl::cfg_get_certification_mode()) < 0) {
-        LOG(ERROR) << "Failed reading 'certification_mode'";
-        return false;
-    }
-    device_conf.certification_mode = temp_int;
+    device_conf.certification_mode = false;
 
     if ((temp_int = bpl::cfg_get_stop_on_failure_attempts()) < 0) {
         LOG(ERROR) << "Failed reading 'stop_on_failure_attempts'";
@@ -806,11 +527,6 @@ bool slave_thread::read_platform_configuration()
     };
     device_conf.back_radio.backhaul_preferred_radio_band =
         bpl_band_to_freq_type(backhaul_preferred_radio_band);
-
-    if (bpl::cfg_get_backhaul_vaps(back_vaps, back_vaps_buff_len) < 0) {
-        LOG(ERROR) << "Failed reading beerocks backhaul_vaps parameters!";
-        return false;
-    }
 
     if (!bpl::cfg_get_zwdfs_flag(device_conf.zwdfs_flag)) {
         LOG(WARNING) << "cfg_get_zwdfs_flag() failed!, using default configuration: "
@@ -891,10 +607,6 @@ bool slave_thread::read_platform_configuration()
     {
         auto db                                  = AgentDB::get();
         db->device_conf.front_radio              = std::move(device_conf.front_radio);
-        db->device_conf.back_radio.ssid          = std::move(device_conf.back_radio.ssid);
-        db->device_conf.back_radio.pass          = std::move(device_conf.back_radio.pass);
-        db->device_conf.back_radio.security_type = std::move(device_conf.back_radio.security_type);
-        db->device_conf.back_radio.mem_only_psk  = std::move(device_conf.back_radio.mem_only_psk);
         db->device_conf.back_radio.backhaul_preferred_radio_band =
             std::move(device_conf.back_radio.backhaul_preferred_radio_band);
         db->device_conf.country_code     = std::move(device_conf.country_code);
@@ -962,10 +674,6 @@ void slave_thread::handle_client_disconnected(int fd)
         return;
     }
 
-    if (m_fronthaul_bss_teardown.disconnected(fd)) {
-        LOG(ERROR) << "AP manager fd=" << fd << " disconnected before completing BSS teardown";
-    }
-
     auto handle_disconnect = [&](const std::string &fronthaul_iface) {
         auto &radio_manager = m_radio_managers[fronthaul_iface];
 
@@ -1013,34 +721,6 @@ void slave_thread::handle_client_disconnected(int fd)
 
 bool slave_thread::fsm_all()
 {
-    if (m_fronthaul_bss_teardown.active()) {
-        if (m_fronthaul_bss_teardown.ready(std::chrono::steady_clock::now())) {
-            for (const auto &pending : m_fronthaul_bss_teardown.pending()) {
-                LOG(ERROR) << "Timed out waiting for BSS teardown on " << pending.second
-                           << (m_reset_after_fronthaul_bss_teardown ? "; continuing Agent reset"
-                                                                    : "; finishing teardown retry");
-            }
-
-            const bool reset_agent = m_reset_after_fronthaul_bss_teardown;
-            m_fronthaul_bss_teardown.reset();
-            m_reset_after_fronthaul_bss_teardown = false;
-
-            if (reset_agent) {
-                agent_reset();
-            } else {
-                // A replay is attempted once after the AP manager attaches again. Do not block
-                // Agent recovery indefinitely if the AP manager still cannot apply the teardown.
-                for (const auto &radio_iface : m_current_fronthaul_bss_teardown_retries) {
-                    if (m_pending_fronthaul_bss_teardown_retries.erase(radio_iface) != 0) {
-                        LOG(ERROR) << "Final BSS teardown retry failed on " << radio_iface
-                                   << "; continuing Agent recovery";
-                    }
-                }
-                m_current_fronthaul_bss_teardown_retries.clear();
-            }
-        }
-        return true;
-    }
     auto radio_fsm = [&](const sManagedRadio &radio_manager, const std::string &fronthaul_iface) {
         if (!monitor_heartbeat_check(fronthaul_iface) ||
             !ap_manager_heartbeat_check(fronthaul_iface)) {
@@ -1127,11 +807,6 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
                                            const sMacAddr &src_mac,
                                            ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    // A recovered Controller may already send configuration while teardown is pending.
-    // Finish the reset first; fresh autoconfiguration will run after backhaul recovery.
-    if (m_fronthaul_bss_teardown.active()) {
-        return true;
-    }
     {
         auto db = AgentDB::get();
         // Filter messages which are not destined to this agent
@@ -1166,8 +841,6 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
                                 beerocks::net::FileDescriptor::invalid_descriptor, beerocks_header);
         return true;
     }
-    case ieee1905_1::eMessageType::CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE:
-        return handle_client_association_request(cmdu_rx);
     case ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE:
         return handle_client_steering_request(cmdu_rx, src_mac);
     default: {
@@ -1300,79 +973,6 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         m_platform_manager_client->send_cmdu(cmdu_tx);
         break;
     }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST: {
-        LOG(DEBUG) << "received ACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST";
-
-        auto request_in = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR)
-                << "addClass cACTION_CONTROL_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST>(
-            cmdu_tx);
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        LOG(DEBUG) << "send ACTION_APMANAGER_HOSTAP_SET_RESTRICTED_FAILSAFE_CHANNEL_REQUEST";
-        request_out->params() = request_in->params();
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_BSS_SET_QOS_MANAGEMENT_REQUEST: {
-        LOG(DEBUG) << "received ACTION_CONTROL_BSS_SET_QOS_MANAGEMENT_REQUEST";
-
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_BSS_SET_QOS_MANAGEMENT_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_BSS_SET_QOS_MANAGEMENT_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST>(cmdu_tx);
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building ACTION_APMANAGER_BSS_SET_QOS_MANAGEMENT_REQUEST";
-            return false;
-        }
-
-        request_out->bssid()       = request_in->bssid();
-        request_out->mscs_enable() = request_in->mscs_enable();
-        request_out->scs_enable()  = request_in->scs_enable();
-
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_CHANNEL_SWITCH_ACS_START: {
-        LOG(DEBUG) << "received ACTION_CONTROL_HOSTAP_CHANNEL_SWITCH_ACS_START";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_CHANNEL_SWITCH_ACS_START>();
-        if (request_in == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_CHANNEL_SWITCH_ACS_START failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START>(
-            cmdu_tx, beerocks_header->id());
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        LOG(DEBUG) << "send cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START " << fronthaul_iface;
-        request_out->cs_params()       = request_in->cs_params();
-        request_out->cs_params_valid() = true;
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
     case beerocks_message::ACTION_CONTROL_CLIENT_START_MONITORING_REQUEST: {
         LOG(DEBUG) << "received ACTION_CONTROL_CLIENT_START_MONITORING_REQUEST";
         auto request_in =
@@ -1464,32 +1064,6 @@ bool slave_thread::handle_cmdu_control_message(int fd,
                   << " id=" << int(beerocks_header->id());
         break;
     }
-    case beerocks_message::ACTION_CONTROL_CLIENT_DISCONNECT_REQUEST: {
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CLIENT_DISCONNECT_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR) << "addClass ACTION_CONTROL_CLIENT_DISCONNECT_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST>(cmdu_tx,
-                                                                           beerocks_header->id());
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST message!";
-            return false;
-        }
-
-        request_out->mac()    = request_in->mac();
-        request_out->vap_id() = request_in->vap_id();
-        request_out->type()   = request_in->type();
-        request_out->reason() = request_in->reason();
-        request_out->src()    = request_in->src();
-
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
     case beerocks_message::ACTION_CONTROL_CLIENT_NEW_IP_ADDRESS_NOTIFICATION: {
         LOG(DEBUG) << "received ACTION_CONTROL_CLIENT_NEW_IP_ADDRESS_NOTIFICATION";
         auto notification_in =
@@ -1576,48 +1150,6 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         send_cmdu(radio_manager.monitor_fd, cmdu_tx);
         break;
     }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_SET_NEIGHBOR_11K_REQUEST: {
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_SET_NEIGHBOR_11K_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_SET_NEIGHBOR_11K_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST>(
-            cmdu_tx, beerocks_header->id());
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        request_out->params() = request_in->params();
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST: {
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST>(
-            cmdu_tx, beerocks_header->id());
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        request_out->params() = request_in->params();
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
     case beerocks_message::ACTION_CONTROL_CLIENT_BEACON_11K_REQUEST: {
         auto request_in =
             beerocks_header
@@ -1627,22 +1159,12 @@ bool slave_thread::handle_cmdu_control_message(int fd,
             return false;
         }
 
-        auto db = AgentDB::get();
-
         // A vendor request would bypass the standard per-station queue.
         if (m_link_metrics && m_link_metrics->has_beacon_query(request_in->params().sta_mac)) {
             LOG(INFO) << "Ignoring competing vendor measurement for "
                       << request_in->params().sta_mac;
             return true;
         }
-        // override ssid in case of:
-        if (request_in->params().use_optional_ssid &&
-            std::string((char *)request_in->params().ssid).empty()) {
-            //LOG(DEBUG) << "ssid field is empty! using slave ssid -> " << config.ssid;
-            string_utils::copy_string(request_in->params().ssid, db->device_conf.front_radio.ssid,
-                                      message::WIFI_SSID_MAX_LENGTH);
-        }
-
         auto request_out = message_com::create_vs_message<
             beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST>(cmdu_tx,
                                                                          beerocks_header->id());
@@ -1652,221 +1174,6 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         }
         request_out->params() = request_in->params();
 
-        send_cmdu(radio_manager.monitor_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_HOSTAP_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST: {
-        auto request_in = beerocks_header->addClass<
-            beerocks_message::cACTION_CONTROL_HOSTAP_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST>();
-        if (request_in == nullptr) {
-            LOG(ERROR)
-                << "addClass cACTION_CONTROL_HOSTAP_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST failed";
-            return false;
-        }
-        auto db = AgentDB::get();
-
-        db->device_conf.stop_on_failure_attempts = request_in->attempts();
-        radio_manager.stop_on_failure_attempts   = db->device_conf.stop_on_failure_attempts;
-        LOG(DEBUG) << "stop_on_failure_attempts new value: "
-                   << db->device_conf.stop_on_failure_attempts;
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_BACKHAUL_UPDATE_STOP_ON_FAILURE_ATTEMPTS_REQUEST>(cmdu_tx);
-        if (request_out == nullptr) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        request_out->attempts() = request_in->attempts();
-        m_backhaul_manager_client->send_cmdu(cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_CLIENT_SET_GROUP_REQUEST: {
-        LOG(TRACE) << "ACTION_CONTROL_STEERING_CLIENT_SET_GROUP_REQUEST";
-        auto update =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_STEERING_CLIENT_SET_GROUP_REQUEST>();
-        if (update == nullptr) {
-            LOG(ERROR) << "addClass failed";
-            return false;
-        }
-
-        auto notification_out = message_com::create_vs_message<
-            beerocks_message::cACTION_MONITOR_STEERING_CLIENT_SET_GROUP_REQUEST>(
-            cmdu_tx, beerocks_header->id());
-
-        if (notification_out == nullptr) {
-            LOG(ERROR)
-                << "Failed building cACTION_MONITOR_STEERING_CLIENT_SET_GROUP_REQUEST message!";
-            break;
-        }
-        notification_out->params() = update->params();
-
-        LOG(DEBUG) << std::endl
-                   << "remove = " << int(update->params().remove) << std::endl
-                   << "steeringGroupIndex = " << update->params().steeringGroupIndex << std::endl
-                   << "bssid = " << update->params().cfg.bssid << std::endl
-                   << "utilCheckIntervalSec = " << update->params().cfg.utilCheckIntervalSec
-                   << std::endl
-                   << "utilAvgCount = " << update->params().cfg.utilAvgCount << std::endl
-                   << "inactCheckIntervalSec = " << update->params().cfg.inactCheckIntervalSec
-                   << std::endl
-                   << "inactCheckThresholdSec = " << update->params().cfg.inactCheckThresholdSec
-                   << std::endl;
-
-        send_cmdu(radio_manager.monitor_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_STEERING_CLIENT_SET_REQUEST: {
-        auto update =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_STEERING_CLIENT_SET_REQUEST>();
-        if (update == nullptr) {
-            LOG(ERROR) << "addClass failed";
-            return false;
-        }
-        LOG(TRACE) << "ACTION_CONTROL_STEERING_CLIENT_SET_REQUEST for BSSID "
-                   << update->params().bssid;
-
-        // send to Monitor
-        auto notification_mon_out = message_com::create_vs_message<
-            beerocks_message::cACTION_MONITOR_STEERING_CLIENT_SET_REQUEST>(cmdu_tx,
-                                                                           beerocks_header->id());
-
-        if (notification_mon_out == nullptr) {
-            LOG(ERROR) << "Failed building cACTION_MONITOR_STEERING_CLIENT_SET_REQUEST message!";
-            break;
-        }
-
-        notification_mon_out->params() = update->params();
-
-        send_cmdu(radio_manager.monitor_fd, cmdu_tx);
-
-        // send to AP MANAGER
-        auto notification_ap_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST>(cmdu_tx,
-                                                                             beerocks_header->id());
-
-        if (notification_ap_out == nullptr) {
-            LOG(ERROR) << "Failed building cACTION_APMANAGER_STEERING_CLIENT_SET_REQUEST message!";
-            break;
-        }
-
-        notification_ap_out->params() = update->params();
-
-        LOG(DEBUG) << std::endl
-                   << "remove = " << notification_ap_out->params().remove << std::endl
-                   << "steeringGroupIndex = " << notification_ap_out->params().steeringGroupIndex
-                   << std::endl
-                   << "client_mac = " << notification_ap_out->params().client_mac << std::endl
-                   << "bssid = " << update->params().bssid << std::endl
-                   << "config.snrProbeHWM = " << notification_ap_out->params().config.snrProbeHWM
-                   << std::endl
-                   << "config.snrProbeLWM = " << notification_ap_out->params().config.snrProbeLWM
-                   << std::endl
-                   << "config.snrAuthHWM = " << notification_ap_out->params().config.snrAuthHWM
-                   << std::endl
-                   << "config.snrAuthLWM = " << notification_ap_out->params().config.snrAuthLWM
-                   << std::endl
-                   << "config.snrInactXing = " << notification_ap_out->params().config.snrInactXing
-                   << std::endl
-                   << "config.snrHighXing = " << notification_ap_out->params().config.snrHighXing
-                   << std::endl
-                   << "config.snrLowXing = " << notification_ap_out->params().config.snrLowXing
-                   << std::endl
-                   << "config.authRejectReason = "
-                   << notification_ap_out->params().config.authRejectReason << std::endl;
-
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST: {
-        LOG(TRACE) << "ACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST failed";
-            return false;
-        }
-
-        auto db = AgentDB::get();
-
-        auto radio = db->radio(fronthaul_iface);
-        if (!radio) {
-            return false;
-        }
-
-        bool radio_5g = (radio->wifi_channel.get_freq_type() == beerocks::FREQ_5G);
-
-        // If received scan request and ZWDFS CAC is about to finish refuse to start the
-        // background scan only on the 5G radio.
-        LOG(DEBUG) << "zwdfs_cac_remaining_time_sec=" << db->statuses.zwdfs_cac_remaining_time_sec;
-        if (radio_5g && db->statuses.zwdfs_cac_remaining_time_sec > 0) {
-            constexpr uint8_t ETSI_CAC_TIME_SEC = 72; // ETSI CAC time sec (60) * factor of 1.2
-            float dwell_time_sec                = request_in->scan_params().dwell_time_ms / 1000.0;
-            auto number_of_channel_to_scan      = request_in->scan_params().channel_pool_size;
-
-            constexpr float SCAN_TIME_FACTOR = 89.1;
-            // scan time factor (89.1) is calculated in this way:
-            // factor * (scan_break_time / slice_size + 1) = 89.1
-            // when: factor=1.1, scan_break_time=1600ms, slice_size=20ms
-            auto total_scan_time = number_of_channel_to_scan * dwell_time_sec * SCAN_TIME_FACTOR;
-            LOG(DEBUG) << "total_scan_time=" << total_scan_time
-                       << " on number_of_channels=" << number_of_channel_to_scan;
-
-            if (db->statuses.zwdfs_cac_remaining_time_sec < ETSI_CAC_TIME_SEC &&
-                db->statuses.zwdfs_cac_remaining_time_sec < total_scan_time) {
-                LOG(DEBUG) << "Refuse DCS scan";
-                auto notification = message_com::create_vs_message<
-                    beerocks_message::cACTION_MONITOR_CHANNEL_SCAN_ABORTED_NOTIFICATION>(cmdu_tx);
-                if (!notification) {
-                    LOG(ERROR)
-                        << "Failed building cACTION_MONITOR_CHANNEL_SCAN_ABORTED_NOTIFICATION msg";
-                    return false;
-                }
-
-                send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
-                break;
-            }
-        }
-
-        radio->statuses.channel_scan_in_progress = true;
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_MONITOR_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST>(cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR)
-                << "Failed building cACTION_MONITOR_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST message!";
-            return false;
-        }
-
-        request_out->scan_params() = request_in->scan_params();
-
-        LOG(DEBUG) << "send cACTION_MONITOR_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST";
-        send_cmdu(radio_manager.monitor_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST: {
-        LOG(TRACE) << "ACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_CONTROL_CHANNEL_SCAN_DUMP_RESULTS_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_MONITOR_CHANNEL_SCAN_DUMP_RESULTS_REQUEST>(cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR)
-                << "Failed building cACTION_MONITOR_CHANNEL_SCAN_DUMP_RESULTS_REQUEST message!";
-            return false;
-        }
-
-        LOG(DEBUG) << "send cACTION_MONITOR_CHANNEL_SCAN_DUMP_RESULTS_REQUEST";
         send_cmdu(radio_manager.monitor_fd, cmdu_tx);
         break;
     }
@@ -1980,34 +1287,9 @@ bool slave_thread::handle_cmdu_backhaul_manager_message(
 
         m_stopped |= bool(notification->stopped());
 
-        // Duplicate disconnect notifications must not restart the wait or stop AP managers.
-        if (m_fronthaul_bss_teardown.active()) {
-            break;
-        }
-
-        ControllerConnectivityTask::sBackhaulDisconnectedEvent disconnect_event;
-        disconnect_event.teardown_fronthaul = bool(notification->teardown_fronthaul());
         m_task_pool.send_event(
             eTaskType::CONTROLLER_CONNECTIVITY,
-            ControllerConnectivityTask::eEvent::BACKHAUL_DISCONNECTED_NOTIFICATION,
-            &disconnect_event);
-
-        if (notification->teardown_fronthaul()) {
-            m_fronthaul_bss_teardown.start(std::chrono::steady_clock::now() +
-                                           FRONTHAUL_BSS_TEARDOWN_TIMEOUT);
-            m_reset_after_fronthaul_bss_teardown = true;
-            m_current_fronthaul_bss_teardown_retries.clear();
-            m_task_pool.send_event(eTaskType::AP_AUTOCONFIGURATION,
-                                   ApAutoConfigurationTask::eEvent::INIT_TASK);
-            if (!send_fronthaul_bss_teardown(true)) {
-                LOG(ERROR) << "Failed to send one or more fronthaul teardown requests; waiting "
-                              "for the remaining AP managers before Agent reset";
-            }
-            // fsm_all() continues reset after all responses arrive or the deadline expires.
-            break;
-        } else {
-            LOG(DEBUG) << "Backhaul Manager restart does not require fronthaul BSS teardown";
-        }
+            ControllerConnectivityTask::eEvent::BACKHAUL_DISCONNECTED_NOTIFICATION);
 
         agent_reset();
         break;
@@ -2073,62 +1355,6 @@ bool slave_thread::handle_cmdu_backhaul_manager_message(
         send_cmdu_to_controller(db->backhaul.selected_iface_name, cmdu_tx);
         break;
     }
-    case beerocks_message::ACTION_BACKHAUL_START_WPS_PBC_REQUEST: {
-        auto request_in =
-            beerocks_header->addClass<beerocks_message::cACTION_BACKHAUL_START_WPS_PBC_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_BACKHAUL_START_WPS_PBC_REQUEST failed";
-            return false;
-        }
-        std::string iface = request_in->iface();
-
-        LOG(DEBUG) << "ACTION_BACKHAUL_START_WPS_PBC_REQUEST iface=" << iface;
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_START_WPS_PBC_REQUEST>(cmdu_tx);
-
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message cACTION_APMANAGER_START_WPS_PBC_REQUEST!";
-            return false;
-        }
-        auto &radio_manager = m_radio_managers[iface];
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_SET_ASSOC_DISALLOW_REQUEST: {
-        auto &radio_mac = beerocks_header->actionhdr()->radio_mac();
-        auto db         = AgentDB::get();
-        auto radio      = db->get_radio_by_mac(radio_mac, AgentDB::eMacType::RADIO);
-        if (!radio) {
-            break;
-        }
-        auto &radio_manager = m_radio_managers[radio->front.iface_name];
-
-        if (radio_manager.ap_manager_fd == beerocks::net::FileDescriptor::invalid_descriptor) {
-            LOG(ERROR) << "ap_manager_fd is invalid";
-            return false;
-        }
-        LOG(DEBUG) << "ACTION_BACKHAUL_SET_ASSOC_DISALLOW_REQUEST";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BACKHAUL_SET_ASSOC_DISALLOW_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_BACKHAUL_SET_ASSOC_DISALLOW_REQUEST failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST>(cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-        request_out->enable() = request_in->enable();
-        request_out->bssid()  = request_in->bssid();
-        LOG(DEBUG) << "send ACTION_APMANAGER_SET_ASSOC_DISALLOW_REQUEST";
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
     case beerocks_message::ACTION_BACKHAUL_CHANNELS_LIST_REQUEST: {
         auto &radio_mac = beerocks_header->actionhdr()->radio_mac();
         auto db         = AgentDB::get();
@@ -2156,152 +1382,6 @@ bool slave_thread::handle_cmdu_backhaul_manager_message(
             return false;
         }
         send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_HOSTAP_CHANNEL_SWITCH_ACS_START: {
-        auto &radio_mac = beerocks_header->actionhdr()->radio_mac();
-        auto db         = AgentDB::get();
-        auto radio      = db->get_radio_by_mac(radio_mac, AgentDB::eMacType::RADIO);
-        if (!radio) {
-            break;
-        }
-        auto &radio_manager = m_radio_managers[radio->front.iface_name];
-
-        LOG(DEBUG) << "received ACTION_BACKHAUL_HOSTAP_CHANNEL_SWITCH_ACS_START";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BACKHAUL_HOSTAP_CHANNEL_SWITCH_ACS_START>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_BACKHAUL_HOSTAP_CHANNEL_SWITCH_ACS_START failed";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START>(cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        LOG(DEBUG) << "send cACTION_APMANAGER_HOSTAP_CHANNEL_SWITCH_ACS_START";
-        request_out->cs_params()           = request_in->cs_params();
-        request_out->cs_params_valid()     = request_in->cs_params_valid();
-        request_out->tx_limit()            = request_in->tx_limit();
-        request_out->tx_limit_valid()      = request_in->tx_limit_valid();
-        request_out->sr_params()           = request_in->sr_params();
-        request_out->spatial_reuse_valid() = request_in->spatial_reuse_valid();
-        request_out->eo_params()           = request_in->eo_params();
-        request_out->eht_operation_valid() = request_in->eht_operation_valid();
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-
-    case beerocks_message::ACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST: {
-        auto &radio_mac = beerocks_header->actionhdr()->radio_mac();
-        auto db         = AgentDB::get();
-        auto radio      = db->get_radio_by_mac(radio_mac, AgentDB::eMacType::RADIO);
-        if (!radio) {
-            break;
-        }
-        auto &radio_manager = m_radio_managers[radio->front.iface_name];
-
-        LOG(DEBUG) << "received ACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST";
-        auto request_in =
-            beerocks_header
-                ->addClass<beerocks_message::cACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_BACKHAUL_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST failed";
-            return false;
-        }
-
-        // we are about to (re)configure
-        radio_manager.configuration_in_progress = true;
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST>(cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        LOG(DEBUG) << "send cACTION_APMANAGER_HOSTAP_CANCEL_ACTIVE_CAC_REQUEST";
-        request_out->cs_params() = request_in->cs_params();
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-
-    case beerocks_message::ACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST: {
-        LOG(TRACE) << "Received ACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST";
-
-        if (!m_radio_managers.get_zwdfs()) {
-            LOG(ERROR) << "ZWDFS radio context is not initialized";
-            auto response = message_com::create_vs_message<
-                beerocks_message::cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE>(
-                cmdu_tx);
-
-            if (!response) {
-                LOG(ERROR) << "Failed building "
-                              "cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_RESPONSE "
-                              "message!";
-                return false;
-            }
-
-            // Return the response through the first radio context.
-            m_backhaul_manager_client->send_cmdu(cmdu_tx);
-        }
-        auto request_in = beerocks_header->addClass<
-            beerocks_message::cACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR)
-                << "Failed building cACTION_BACKHAUL_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST "
-                   "message!";
-            return false;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST>(cmdu_tx);
-
-        if (!request_out) {
-            LOG(ERROR) << "Failed building "
-                          "cACTION_APMANAGER_HOSTAP_ZWDFS_ANT_CHANNEL_SWITCH_REQUEST "
-                          "message!";
-            return false;
-        }
-        request_out->channel()          = request_in->channel();
-        request_out->bandwidth()        = request_in->bandwidth();
-        request_out->ant_switch_on()    = request_in->ant_switch_on();
-        request_out->center_frequency() = request_in->center_frequency();
-        send_cmdu(m_radio_managers.get_zwdfs()->second.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_RADIO_DISABLE_REQUEST: {
-        auto request_in =
-            beerocks_header->addClass<beerocks_message::cACTION_BACKHAUL_RADIO_DISABLE_REQUEST>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass cACTION_BACKHAUL_RADIO_DISABLE_REQUEST failed";
-            return false;
-        }
-        std::string iface = request_in->iface();
-
-        LOG(DEBUG) << "ACTION_BACKHAUL_RADIO_DISABLE_REQUEST iface=" << iface;
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_RADIO_DISABLE_REQUEST>(cmdu_tx);
-
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message cACTION_APMANAGER_RADIO_DISABLE_REQUEST!";
-            return false;
-        }
-        auto &radio_manager                     = m_radio_managers[iface];
-        radio_manager.configuration_in_progress = true;
-        send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_RADIO_TEAR_DOWN_REQUEST: {
-        LOG(DEBUG) << "ACTION_BACKHAUL_RADIO_TEAR_DOWN_REQUEST";
-        if (!send_fronthaul_bss_teardown()) {
-            LOG(ERROR) << "Failed to tear down one or more fronthaul radios";
-        }
         break;
     }
     case beerocks_message::ACTION_BACKHAUL_CHANNEL_SCAN_TRIGGER_SCAN_REQUEST: {
@@ -2434,98 +1514,6 @@ bool slave_thread::handle_cmdu_backhaul_manager_message(
         break;
     }
 
-    case beerocks_message::ACTION_BACKHAUL_PLATFORM_ACS: {
-        auto &radio_mac = beerocks_header->actionhdr()->radio_mac();
-        auto db         = AgentDB::get();
-        auto radio      = db->get_radio_by_mac(radio_mac, AgentDB::eMacType::RADIO);
-        if (!radio) {
-            break;
-        }
-        auto &radio_manager = m_radio_managers[radio->front.iface_name];
-
-        auto request_in =
-            beerocks_header->addClass<beerocks_message::cACTION_BACKHAUL_PLATFORM_ACS>();
-        if (!request_in) {
-            LOG(ERROR) << "addClass ACTION_BACKHAUL_PLATFORM_ACS failed";
-            return false;
-        }
-
-        auto request_out =
-            message_com::create_vs_message<beerocks_message::cACTION_APMANAGER_PLATFORM_ACS>(
-                cmdu_tx);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building message!";
-            return false;
-        }
-
-        auto params_in = request_in->acs_params();
-        if (!params_in) {
-            LOG(ERROR) << "Failed to get ACS params";
-            return false;
-        }
-
-        auto params_out = request_out->create_acs_params();
-        if (!params_out) {
-            LOG(ERROR) << "Failed to create ACS params";
-            return false;
-        }
-
-        for (size_t i = 0; i < params_in->acs_list_length(); ++i) {
-            auto exclude_list = params_out->create_acs_list();
-            if (!exclude_list) {
-                LOG(ERROR) << "Failed to create exclude list";
-                return false;
-            }
-
-            auto acs_list_entry_tuple_in = params_in->acs_list(i);
-            if (!std::get<0>(acs_list_entry_tuple_in)) {
-                LOG(ERROR) << "Failed to get ACS list";
-                return false;
-            }
-
-            auto &acs_list_entry_in = std::get<1>(acs_list_entry_tuple_in);
-
-            if (!exclude_list->alloc_exclude_channels(
-                    acs_list_entry_in.exclude_channels_length())) {
-                LOG(ERROR) << "Failed to allocate exclude list";
-                return false;
-            }
-
-            if (!params_out->add_acs_list(exclude_list)) {
-                LOG(ERROR) << "Failed to add exclude list";
-                return false;
-            }
-
-            auto acs_list_entry_tuple_out = params_out->acs_list(i);
-            if (!std::get<0>(acs_list_entry_tuple_out)) {
-                LOG(ERROR) << "Failed to get ACS list";
-                return false;
-            }
-
-            auto &acs_list_entry_out = std::get<1>(acs_list_entry_tuple_out);
-
-            acs_list_entry_out.opclass() = acs_list_entry_in.opclass();
-
-            for (size_t j = 0; j < acs_list_entry_in.exclude_channels_length(); ++j) {
-                *acs_list_entry_out.exclude_channels(j) = *acs_list_entry_in.exclude_channels(j);
-            }
-        }
-
-        if (!request_out->add_acs_params(params_out)) {
-            LOG(ERROR) << "Failed to add ACS params";
-            return false;
-        }
-
-        if (!send_cmdu(radio_manager.ap_manager_fd, cmdu_tx)) {
-            LOG(ERROR) << "Failed to send cmdu!";
-        }
-        break;
-    }
-    case beerocks_message::ACTION_BACKHAUL_APPLY_VLAN_POLICY_REQUEST: {
-        task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                 TrafficSeparationTask::eEvent::TS_APPLY);
-        break;
-    }
     default: {
         LOG(ERROR) << "Unknown BACKHAUL_MANAGER message, action_op: "
                    << int(beerocks_header->action_op());
@@ -3398,30 +2386,6 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
                                                   ieee1905_1::CmduMessageRx &cmdu_rx,
                                                   std::shared_ptr<beerocks_header> beerocks_header)
 {
-    if (beerocks_header->action_op() == beerocks_message::ACTION_APMANAGER_BSS_TEARDOWN_RESPONSE) {
-        auto response =
-            beerocks_header->addClass<beerocks_message::cACTION_APMANAGER_BSS_TEARDOWN_RESPONSE>();
-        if (!response) {
-            LOG(ERROR) << "Failed parsing BSS teardown response";
-            return false;
-        }
-        if (!m_fronthaul_bss_teardown.complete(fd, beerocks_header->id())) {
-            LOG(DEBUG) << "Ignoring stale or unexpected BSS teardown response from "
-                       << fronthaul_iface;
-            return true;
-        }
-        if (!response->success()) {
-            LOG(ERROR) << "BSS teardown failed on " << fronthaul_iface
-                       << (m_reset_after_fronthaul_bss_teardown
-                               ? "; continuing reset after the remaining AP managers finish"
-                               : "; pending retry will be abandoned after this replay");
-        } else {
-            m_pending_fronthaul_bss_teardown_retries.erase(fronthaul_iface);
-            LOG(INFO) << "BSS teardown completed on " << fronthaul_iface;
-        }
-        return true;
-    }
-
     if (beerocks_header->action_op() == beerocks_message::ACTION_APMANAGER_UP_NOTIFICATION) {
         auto notification =
             beerocks_header->addClass<beerocks_message::cACTION_APMANAGER_UP_NOTIFICATION>();
@@ -3674,23 +2638,6 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
         update_vaps_type(fronthaul_iface, notification->vap_type_list().vap_types);
         update_vaps_mld_units(fronthaul_iface, notification->vap_mld_unit_list().vap_mld_units);
 
-        if (m_pending_fronthaul_bss_teardown_retries.count(fronthaul_iface) != 0) {
-            // AP_MANAGER_UP precedes HAL attachment. Replay only after JOINED, when the HAL is
-            // operational and the AgentDB BSS list has been refreshed from the AP manager.
-            if (!m_fronthaul_bss_teardown.active()) {
-                m_fronthaul_bss_teardown.start(std::chrono::steady_clock::now() +
-                                               FRONTHAUL_BSS_TEARDOWN_TIMEOUT);
-                m_reset_after_fronthaul_bss_teardown = false;
-                m_current_fronthaul_bss_teardown_retries.clear();
-            }
-            if (!m_reset_after_fronthaul_bss_teardown) {
-                m_current_fronthaul_bss_teardown_retries.insert(fronthaul_iface);
-            }
-            if (!send_fronthaul_bss_teardown(true, fronthaul_iface)) {
-                LOG(ERROR) << "Failed replaying pending BSS teardown on " << fronthaul_iface;
-            }
-        }
-
         if (radio_capabilities_changed && db->statuses.ap_autoconfiguration_completed) {
             LOG(INFO) << "Radio capabilities changed on " << fronthaul_iface
                       << ", sending AP_CAPABILITY_REPORT_MESSAGE";
@@ -3787,43 +2734,9 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             const int vap_idx = vap_id - int(beerocks::IFACE_VAP_ID_MIN);
 
             if (vap_idx >= 0 && vap_idx < int(beerocks::IFACE_TOTAL_VAPS)) {
-                auto &bss          = radio->front.bssids[vap_idx];
-                const auto bss_mac = bss.mac;
-
-                // Keep the BSS entry for config matching, but drop its
-                // operational bit now. A later TS rebuild must not treat a
-                // just-disabled FH VAP as still present.
-                bss.enabled = false;
-                if (bss.backhaul_bss) {
-                    // Clear exact WDS state while keeping the BSS entry
-                    // available for later autoconfiguration matching.
-                    for (const auto &client_kv : radio->associated_clients) {
-                        const auto &client = client_kv.second;
-                        if (client.bssid != bss_mac || client.wds_iface_name.empty()) {
-                            continue;
-                        }
-
-                        LOG(DEBUG) << "Trigger traffic separation on AP_DISABLED for "
-                                      "WDS iface="
-                                   << client.wds_iface_name << ", bss=" << bss.iface_name;
-                        task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                                 TrafficSeparationTask::eEvent::TS_CLEAR_WDS_IFACE,
-                                                 client.wds_iface_name.c_str());
-                        task_pool_try_send_event(
-                            eTaskType::SERVICE_PRIORITIZATION,
-                            ServicePrioritizationTask::eEvent::QOS_CLEAR_WDS_IFACE,
-                            client.wds_iface_name.c_str());
-                    }
-                    update_mlo_wds_ifaces(bss_mac, "AP_DISABLED");
-                }
-                if (bss.fronthaul_bss && !bss.backhaul_bss && !bss.iface_name.empty()) {
-                    LOG(DEBUG) << "Trigger traffic separation on AP_DISABLED for "
-                                  "pure FH iface="
-                               << bss.iface_name;
-                    task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                             TrafficSeparationTask::eEvent::TS_CLEAR_FH_IFACE,
-                                             bss.iface_name.c_str());
-                }
+                auto &bss    = radio->front.bssids[vap_idx];
+                bss.enabled  = false;
+                bss.sae_mode = 0;
             } else {
                 LOG(WARNING) << "invalid vap_id " << vap_id << " for AP disabled notification";
             }
@@ -3905,6 +2818,7 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
 
         notification_out->cs_params() = notification_in->cs_params();
         send_cmdu_to_controller(fronthaul_iface, cmdu_tx);
+        send_operating_channel_report(fronthaul_iface);
 
         auto notification_out_bhm = message_com::create_vs_message<
             beerocks_message::cACTION_BACKHAUL_HOSTAP_CSA_NOTIFICATION>(cmdu_tx);
@@ -5910,16 +4824,7 @@ bool slave_thread::agent_fsm()
             break;
         }
 
-        // Go over all the radios and check if at least for one of them a wireless backhaul is
-        // defined.
-        bool backhaul_wireless_iface_exist = false;
-        for (const auto &radio_conf_element : config.radios) {
-            if (!radio_conf_element.second.backhaul_wireless_iface.empty()) {
-                backhaul_wireless_iface_exist = true;
-                break;
-            }
-        }
-        if (db->ethernet.wan.iface_name.empty() && !backhaul_wireless_iface_exist) {
+        if (db->ethernet.wan.iface_name.empty()) {
             LOG(DEBUG) << "No valid backhaul iface!";
             platform_notify_error(bpl::eErrorCode::CONFIG_NO_VALID_BACKHAUL_INTERFACE, "");
             error = true;
@@ -6340,137 +5245,6 @@ bool slave_thread::forward_cmdu_to_controller(ieee1905_1::CmduMessageRx &cmdu_rx
     return m_broker_client->forward_cmdu(cmdu_rx, dst_addr, src_addr);
 }
 
-bool slave_thread::handle_client_association_request(ieee1905_1::CmduMessageRx &cmdu_rx)
-{
-    const auto mid = cmdu_rx.getMessageId();
-    LOG(DEBUG) << "Received CLIENT_ASSOCIATION_CONTROL_REQUEST_MESSAGE, mid=" << std::dec
-               << int(mid);
-
-    auto association_control_request_tlv =
-        cmdu_rx.getClass<wfa_map::tlvClientAssociationControlRequest>();
-    if (!association_control_request_tlv) {
-        LOG(ERROR) << "addClass wfa_map::tlvClientAssociationControlRequest failed";
-        return false;
-    }
-
-    const auto &bssid = association_control_request_tlv->bssid_to_block_client();
-
-    auto db    = AgentDB::get();
-    auto radio = db->get_radio_by_mac(bssid, AgentDB::eMacType::BSSID);
-    if (!radio) {
-        LOG(ERROR) << "BSSID " << bssid << " was not found in any of the Agent radios";
-        return false;
-    }
-    /**
-     * 'sta_connected' list contains all STAs reported in ClientAssociationControlRequest tlv with
-     * information on whether it is connected to the involved AP.
-     * Client Association Control request specify 4 differents control parameter :
-     *  - BLOCK : All STA connected to the AP specified in the tlv must be reported in an error code
-     *            tlv in the ACK returned. And no disallow request are performed for them.
-     *  - INDEFINITE_BLOCK/TIMED_BLOCK : All STA connected to the AP specified in the tlv must be disconnected
-     *                                   and then blacklisted
-     */
-    std::multimap<bool, sMacAddr> sta_connected = {};
-    auto block = association_control_request_tlv->association_control();
-    if (block == wfa_map::tlvClientAssociationControlRequest::UNBLOCK) {
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_CLIENT_ALLOW_REQUEST>(cmdu_tx, mid);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_ALLOW_REQUEST message!";
-            return false;
-        }
-        if (!request_out->alloc_mac(association_control_request_tlv->sta_list_length())) {
-            LOG(ERROR) << "alloc_mac failed";
-            return false;
-        }
-        for (size_t sta_idx = 0; sta_idx < association_control_request_tlv->sta_list_length();
-             sta_idx++) {
-            auto sta_tuple = association_control_request_tlv->sta_list(sta_idx);
-            if (!std::get<0>(sta_tuple)) {
-                LOG(ERROR) << "Failed to get STA from tlvClientAssociationControlRequest";
-            }
-            auto &sta_mac = std::get<1>(request_out->mac(sta_idx));
-
-            sta_mac = std::get<1>(sta_tuple);
-        }
-        request_out->bssid() = bssid;
-    } else {
-        for (size_t sta_idx = 0; sta_idx < association_control_request_tlv->sta_list_length();
-             sta_idx++) {
-            auto sta_tuple = association_control_request_tlv->sta_list(sta_idx);
-            if (!std::get<0>(sta_tuple)) {
-                LOG(ERROR) << "Failed to get STA from tlvClientAssociationControlRequest";
-            }
-
-            auto associated_sta = find_if(
-                radio->associated_clients.begin(), radio->associated_clients.end(),
-                [&](const std::pair<sMacAddr, AgentDB::sRadio::sClient> &sta) {
-                    return ((sta.first == std::get<1>(sta_tuple)) && (sta.second.bssid == bssid));
-                });
-            sta_connected.insert(std::pair<bool, sMacAddr>(
-                (associated_sta != radio->associated_clients.end()), std::get<1>(sta_tuple)));
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_CLIENT_DISALLOW_REQUEST>(cmdu_tx, mid);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_DISALLOW_REQUEST message!";
-            return false;
-        }
-        size_t disallow_sta_length = ((block == wfa_map::tlvClientAssociationControlRequest::BLOCK)
-                                          ? sta_connected.count(false)
-                                          : sta_connected.size());
-        if (!request_out->alloc_sta(disallow_sta_length)) {
-            LOG(ERROR) << "alloc_sta failed";
-            return false;
-        }
-        size_t sta_idx = 0;
-        for (auto &sta : sta_connected) {
-            if ((block == wfa_map::tlvClientAssociationControlRequest::BLOCK) && sta.first) {
-                continue;
-            }
-            auto &sta_info    = std::get<1>(request_out->sta(sta_idx++));
-            sta_info.disassoc = sta.first;
-            sta_info.mac      = sta.second;
-        }
-        request_out->bssid()               = bssid;
-        request_out->association_control() = block;
-        request_out->validity_period_sec() =
-            (block != wfa_map::tlvClientAssociationControlRequest::INDEFINITE_BLOCK)
-                ? association_control_request_tlv->validity_period_sec()
-                : 0;
-    }
-
-    const auto &radio_manager = m_radio_managers[radio->front.iface_name];
-
-    send_cmdu(radio_manager.ap_manager_fd, cmdu_tx);
-
-    if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {
-        LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
-        return false;
-    }
-
-    if (block == wfa_map::tlvClientAssociationControlRequest::BLOCK) {
-        for (const auto &sta : sta_connected) {
-            if (sta.first) {
-                auto error_code_tlv = cmdu_tx.addClass<wfa_map::tlvErrorCode>();
-                if (!error_code_tlv) {
-                    LOG(ERROR) << "addClass wfa_map::tlvErrorCode has failed";
-                    continue;
-                }
-
-                error_code_tlv->reason_code() =
-                    wfa_map::tlvErrorCode::STA_ASSOCIATED_WITH_A_BSS_OPERATED_BY_THE_AGENT;
-
-                error_code_tlv->sta_mac() = sta.second;
-            }
-        }
-    }
-
-    LOG(DEBUG) << "sending ACK message back to controller with mid: " << std::hex << mid;
-    return send_cmdu_to_controller(radio->front.iface_name, cmdu_tx);
-}
-
 bool slave_thread::handle_1905_higher_layer_data_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
 {
     const auto mid = cmdu_rx.getMessageId();
@@ -6544,175 +5318,24 @@ bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmd
     }
     const auto mid = cmdu_rx.getMessageId();
 
-    // Do not let a second request override an opportunity with a mandate.
+    // Retain only the voluntary, single-client opportunity used by the scoring task.
+    // Association control, mandates and profile-2 steering can force disconnections.
     auto requests = cmdu_rx.getClassList<wfa_map::tlvSteeringRequest>();
-    auto profile2 = cmdu_rx.getClassList<wfa_map::tlvProfile2SteeringRequest>();
-    if (requests.size() + profile2.size() != 1) {
-        LOG(WARNING) << "Expected one steering request";
+    if (!AgentDB::get()->statuses.controller_connected || requests.size() != 1 ||
+        cmdu_rx.getClass<wfa_map::tlvProfile2SteeringRequest>() ||
+        requests.front()->request_flags().request_mode ==
+            wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING) {
         return false;
     }
-    auto steering_request_tlv          = requests.empty() ? nullptr : requests.front();
-    auto steering_request_tlv_profile2 = profile2.empty() ? nullptr : profile2.front();
 
-    LOG(DEBUG) << "Received CLIENT_STEERING_REQUEST_MESSAGE , mid=" << std::hex << int(mid);
-
-    auto request_mode = steering_request_tlv_profile2
-                            ? steering_request_tlv_profile2->request_flags().request_mode
-                            : steering_request_tlv->request_flags().request_mode;
-    LOG(DEBUG) << "request_mode: " << std::hex << int(request_mode);
-
-    if (request_mode ==
-        wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING) {
-        // TODO Handle 0 or more then 1 sta in list, currenlty cli steers only 1 client
-        LOG(DEBUG) << "Request Mode bit is set - Steering Mandate";
-
-        sMacAddr sta_mac = steering_request_tlv_profile2
-                               ? std::get<1>(steering_request_tlv_profile2->sta_list(0))
-                               : std::get<1>(steering_request_tlv->sta_list(0));
-
-        sMacAddr source_bssid = steering_request_tlv_profile2
-                                    ? steering_request_tlv_profile2->bssid()
-                                    : steering_request_tlv->bssid();
-
-        auto db    = AgentDB::get();
-        auto radio = db->get_radio_by_mac(source_bssid, AgentDB::eMacType::BSSID);
-        if (!radio) {
-            LOG(ERROR) << "Radio with BSSID " << source_bssid
-                       << " as requested on steering request, not found ";
-            return false;
-        }
-
-        auto associated_sta = radio->associated_clients.find(sta_mac);
-        if (associated_sta == radio->associated_clients.end()) {
-            if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {
-                LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
-                return false;
-            }
-            auto error_code_tlv = cmdu_tx.addClass<wfa_map::tlvErrorCode>();
-            if (!error_code_tlv) {
-                LOG(ERROR) << "addClass wfa_map::tlvErrorCode has failed";
-                return false;
-            }
-            error_code_tlv->reason_code() =
-                wfa_map::tlvErrorCode::STA_NOT_ASSOCIATED_WITH_ANY_BSS_OPERATED_BY_THE_AGENT;
-            error_code_tlv->sta_mac() = sta_mac;
-            LOG(DEBUG) << "sending ACK message back to controller with mid: " << std::hex << mid;
-            return send_cmdu_to_controller({}, cmdu_tx);
-        }
-
-        /* Skip BTM steering if:
-         * 1. The STA is explicitly listed in the BTM steering disallowed set.
-         * 2. The STA does not support 802.11v and the configuration disallows
-         * sending BTM to non-11v STAs.
-         */
-        auto btm = db->steering_policy.btm_steering_disallowed.find(sta_mac);
-        if (btm != db->steering_policy.btm_steering_disallowed.end() ||
-            (!associated_sta->second.supports_11v && !db->device_conf.send_btm_to_non_11v_sta)) {
-            if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE)) {
-                LOG(ERROR) << "cmdu creation of type ACK_MESSAGE, has failed";
-                return false;
-            }
-            LOG(DEBUG) << "Sending ACK message back to controller with mid:" << std::hex << mid;
-            if (!send_cmdu_to_controller({}, cmdu_tx)) {
-                return false;
-            }
-
-            auto request_out = message_com::create_vs_message<
-                beerocks_message::cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST>(cmdu_tx, mid);
-            if (request_out == nullptr) {
-                LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST message!";
-                return false;
-            }
-
-            auto it = std::find_if(radio->front.bssids.begin(), radio->front.bssids.end(),
-                                   [&](const beerocks::AgentDB::sRadio::sFront::sBssid &bssid) {
-                                       return bssid.mac == source_bssid;
-                                   });
-
-            int8_t index =
-                (it != radio->front.bssids.end()) ? it - radio->front.bssids.begin() : -1;
-
-            request_out->mac()    = sta_mac;
-            request_out->vap_id() = index;
-            request_out->type()   = beerocks_message::eDisconnect_Type_Deauth;
-            request_out->reason() = wfa_map::tlvProfile2ReasonCode::INVALID_AUTHENTICATION;
-            request_out->src()    = beerocks_message::eClient_Disconnect_Source_Ignore;
-
-            if (!send_cmdu(m_radio_managers[radio->front.iface_name].ap_manager_fd, cmdu_tx)) {
-                LOG(ERROR) << "Failed to send cmdu!";
-                return false;
-            }
-
-            // STA is about to be kicked, remove it from db immediately. Otherwise, if a
-            // client association control message arrives right after this message, the STA
-            // still appears connected. This is a race condition situation.
-            db->erase_client(sta_mac, source_bssid);
-            return true;
-        }
-
-        auto request_out = message_com::create_vs_message<
-            beerocks_message::cACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST>(cmdu_tx, mid);
-        if (!request_out) {
-            LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_BSS_STEER_REQUEST message!";
-            return false;
-        }
-
-        request_out->params().mac       = sta_mac;
-        request_out->params().cur_bssid = source_bssid;
-        request_out->params().voluntary = 0;
-
-        if (steering_request_tlv_profile2) {
-            auto bssid_list = steering_request_tlv_profile2->target_bssid_list(0);
-            request_out->params().disassoc_timer_ms =
-                steering_request_tlv_profile2->btm_disassociation_timer_ms();
-            request_out->params().target.bssid = std::get<1>(bssid_list).target_bssid;
-            request_out->params().target.operating_class =
-                std::get<1>(bssid_list).target_bss_operating_class;
-            request_out->params().target.channel =
-                std::get<1>(bssid_list).target_bss_channel_number;
-            request_out->params().disassoc_imminent =
-                steering_request_tlv_profile2->request_flags().btm_disassociation_imminent_bit;
-            request_out->params().abridged =
-                steering_request_tlv_profile2->request_flags().btm_abridged_bit;
-            request_out->params().target.reason = std::get<1>(bssid_list).target_bss_reason_code;
-        } else {
-            auto bssid_list = steering_request_tlv->target_bssid_list(0);
-            request_out->params().disassoc_timer_ms =
-                steering_request_tlv->btm_disassociation_timer_ms();
-            request_out->params().target.bssid = std::get<1>(bssid_list).target_bssid;
-            request_out->params().target.operating_class =
-                std::get<1>(bssid_list).target_bss_operating_class;
-            request_out->params().target.channel =
-                std::get<1>(bssid_list).target_bss_channel_number;
-            request_out->params().disassoc_imminent =
-                steering_request_tlv->request_flags().btm_disassociation_imminent_bit;
-            request_out->params().abridged = steering_request_tlv->request_flags().btm_abridged_bit;
-            request_out->params().target.reason = -1; // Mark that reason is not added
-        }
-
-        send_cmdu(m_radio_managers[radio->front.iface_name].ap_manager_fd, cmdu_tx);
-        return true;
-    } else {
-
-        // Acknowledge even if the local policy declines the opportunity.
-        if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
-            !send_cmdu_to_controller({}, cmdu_tx)) {
-            return false;
-        }
-        if (!steering_request_tlv_profile2 && steering_request_tlv) {
-            handle_steering_opportunity(*steering_request_tlv, mid);
-        }
-
-        // build and send steering completed message
-        auto cmdu_tx_header = cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE);
-
-        if (!cmdu_tx_header) {
-            LOG(ERROR) << "cmdu creation of type STEERING_COMPLETED_MESSAGE, has failed";
-            return false;
-        }
-        LOG(DEBUG) << "sending STEERING_COMPLETED_MESSAGE back to controller";
-        return send_cmdu_to_controller({}, cmdu_tx);
+    // Acknowledge even if the local policy declines the opportunity.
+    if (!cmdu_tx.create(mid, ieee1905_1::eMessageType::ACK_MESSAGE) ||
+        !send_cmdu_to_controller({}, cmdu_tx)) {
+        return false;
     }
+    handle_steering_opportunity(*requests.front(), mid);
+    return cmdu_tx.create(0, ieee1905_1::eMessageType::STEERING_COMPLETED_MESSAGE) &&
+           send_cmdu_to_controller({}, cmdu_tx);
 }
 
 bool slave_thread::handle_beacon_metrics_query(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
@@ -6950,6 +5573,17 @@ void slave_thread::save_cac_capabilities_params_to_db(const std::string &frontha
     }
 }
 
+uint8_t slave_thread::steering_sae_mode(const std::string &iface,
+                                        const beerocks_message::sVapInfo &vap) const
+{
+    const auto radio = config.radios.find(iface);
+    if (!vap.fronthaul_vap || radio == config.radios.end() ||
+        !radio->second.steering_vaps.count(vap.iface_name)) {
+        return 0;
+    }
+    return vap.sae_mode;
+}
+
 bool slave_thread::update_vaps_info(const std::string &iface,
                                     const beerocks_message::sVapInfo *vaps)
 {
@@ -6963,83 +5597,8 @@ bool slave_thread::update_vaps_info(const std::string &iface,
 
         const bool has_bssid  = (vaps[vap_idx].mac != network_utils::ZERO_MAC);
         const auto iface_name = std::string(vaps[vap_idx].iface_name);
-        // Save the previous BSS role/operational state before overwriting this
-        // DB entry. After the update we compare old vs new values to detect
-        // real transitions (pure-FH enable/disable or backhaul policy change)
-        // and reconcile exact FH/WDS TS entries only when the effective state changed.
-        const bool was_enabled           = bss.enabled;
-        const bool was_pure_fh_bss       = bss.fronthaul_bss && !bss.backhaul_bss;
-        const bool was_backhaul_bss      = bss.backhaul_bss;
-        const bool disallow_profile1_was = bss.backhaul_bss_disallow_profile1_agent_association;
-        const bool disallow_profile2_was = bss.backhaul_bss_disallow_profile2_agent_association;
-        const auto previous_bssid        = bss.mac;
-        const std::string previous_iface_name = bss.iface_name;
-        const bool is_enabled                 = has_bssid && !iface_name.empty() &&
+        const bool is_enabled = has_bssid && !iface_name.empty() &&
                                 network_utils::linux_iface_is_up_and_running(iface_name);
-
-        const auto clear_previous_fh_iface = [&]() {
-            if (!was_enabled || !was_pure_fh_bss || previous_iface_name.empty()) {
-                return;
-            }
-
-            LOG(DEBUG) << "Trigger traffic separation on VAPS_LIST_UPDATE "
-                          "disable for pure FH iface="
-                       << previous_iface_name;
-            task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                     TrafficSeparationTask::eEvent::TS_CLEAR_FH_IFACE,
-                                     previous_iface_name.c_str());
-        };
-
-        const auto clear_previous_wds_ts = [&]() {
-            if (!was_backhaul_bss || previous_bssid == network_utils::ZERO_MAC) {
-                return;
-            }
-
-            for (const auto &client_kv : radio->associated_clients) {
-                const auto &client = client_kv.second;
-                if (client.bssid != previous_bssid || client.wds_iface_name.empty()) {
-                    continue;
-                }
-
-                LOG(DEBUG) << "Trigger traffic separation on VAPS_LIST_UPDATE for WDS iface="
-                           << client.wds_iface_name << ", bssid=" << previous_bssid;
-                task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                         TrafficSeparationTask::eEvent::TS_CLEAR_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-                task_pool_try_send_event(eTaskType::SERVICE_PRIORITIZATION,
-                                         ServicePrioritizationTask::eEvent::QOS_CLEAR_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-            }
-
-            update_mlo_wds_ifaces(previous_bssid, "VAPS_LIST_UPDATE");
-        };
-
-        const auto retrigger_wds_ts = [&](const char *source) {
-            for (const auto &client_kv : radio->associated_clients) {
-                const auto &client = client_kv.second;
-                if (client.bssid != bss.mac || client.wds_iface_name.empty()) {
-                    continue;
-                }
-
-                LOG(DEBUG) << "Trigger traffic separation on " << source
-                           << " disallow change for WDS iface=" << client.wds_iface_name
-                           << ", bss=" << bss.iface_name;
-                task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                         TrafficSeparationTask::eEvent::TS_CLEAR_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-                task_pool_try_send_event(eTaskType::SERVICE_PRIORITIZATION,
-                                         ServicePrioritizationTask::eEvent::QOS_CLEAR_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-                task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                         TrafficSeparationTask::eEvent::TS_NEW_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-                task_pool_try_send_event(eTaskType::SERVICE_PRIORITIZATION,
-                                         ServicePrioritizationTask::eEvent::QOS_NEW_WDS_IFACE,
-                                         client.wds_iface_name.c_str());
-            }
-
-            update_mlo_wds_ifaces(bss.mac, source, true);
-        };
 
         // Keep BSS identity as soon as a MAC is reported. Some startup VAP
         // snapshots reach us before SSID is populated, and AP_ENABLED later
@@ -7047,13 +5606,11 @@ bool slave_thread::update_vaps_info(const std::string &iface,
         bss.active  = has_bssid;
         bss.enabled = is_enabled;
         if (!bss.active) {
-            clear_previous_fh_iface();
-            clear_previous_wds_ts();
-
             // Set all values to their default state
             bss.iface_name                                       = "";
             bss.mac                                              = network_utils::ZERO_MAC;
             bss.ssid                                             = "";
+            bss.sae_mode                                         = 0;
             bss.fronthaul_bss                                    = false;
             bss.backhaul_bss                                     = false;
             bss.backhaul_bss_disallow_profile1_agent_association = false;
@@ -7067,6 +5624,7 @@ bool slave_thread::update_vaps_info(const std::string &iface,
         bss.mac           = vaps[vap_idx].mac;
         bss.ssid          = vaps[vap_idx].ssid;
         bss.fronthaul_bss = vaps[vap_idx].fronthaul_vap;
+        bss.sae_mode      = is_enabled ? steering_sae_mode(iface, vaps[vap_idx]) : 0;
         bss.backhaul_bss  = vaps[vap_idx].backhaul_vap;
         bss.backhaul_bss_disallow_profile1_agent_association =
             vaps[vap_idx].profile1_backhaul_sta_association_disallowed;
@@ -7083,39 +5641,6 @@ bool slave_thread::update_vaps_info(const std::string &iface,
                    << ", p2_dis: " << bss.backhaul_bss_disallow_profile2_agent_association
                    << ", mld_id: " << bss.mld_id << ", link_id: " << bss.link_id
                    << ", apmld_mac: " << bss.apmld_mac;
-
-        const bool is_pure_fh_bss =
-            bss.enabled && bss.fronthaul_bss && !bss.backhaul_bss && !bss.iface_name.empty();
-
-        if (was_enabled && was_pure_fh_bss &&
-            (!is_pure_fh_bss || previous_iface_name != bss.iface_name)) {
-            // Some local DM disable/retype flows only surface in the next VAP
-            // snapshot. Clear the previously managed pure-FH iface even when
-            // the new snapshot already removed or changed that BSS entry.
-            clear_previous_fh_iface();
-        }
-
-        if (was_backhaul_bss && (!bss.backhaul_bss || previous_bssid != bss.mac)) {
-            clear_previous_wds_ts();
-        }
-
-        if (is_pure_fh_bss &&
-            (!was_enabled || !was_pure_fh_bss || previous_iface_name != bss.iface_name)) {
-            LOG(DEBUG) << "Trigger traffic separation on VAPS_LIST_UPDATE "
-                          "enable for pure FH iface="
-                       << bss.iface_name;
-            task_pool_try_send_event(eTaskType::TRAFFIC_SEPARATION,
-                                     TrafficSeparationTask::eEvent::TS_NEW_FH_IFACE,
-                                     bss.iface_name.c_str());
-        }
-
-        const bool disallow_changed =
-            was_backhaul_bss && bss.backhaul_bss && previous_bssid == bss.mac &&
-            (disallow_profile1_was != bss.backhaul_bss_disallow_profile1_agent_association ||
-             disallow_profile2_was != bss.backhaul_bss_disallow_profile2_agent_association);
-        if (disallow_changed) {
-            retrigger_wds_ts("VAPS_LIST_UPDATE");
-        }
 
         if (update_ap_mld_link(db->ap_mld_configurations, bss.ssid, radio->front.iface_mac, bss.mac,
                                bss.link_id, vaps[vap_idx].ap_mld_mac)) {

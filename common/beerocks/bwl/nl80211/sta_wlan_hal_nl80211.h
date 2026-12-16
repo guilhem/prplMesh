@@ -149,61 +149,6 @@ private:
     };
 
     /**
-     * @brief Adds a new network.
-     *
-     * Executes wpa_supplicant command ADD_NETWORK to create new network with empty configuration.
-     * The new network is disabled and once it has been configured it can be enabled with
-     * ENABLE_NETWORK command.
-     *
-     * @return Network ID of the new network or -1 on failure.
-     */
-    int add_network();
-
-    /**
-     * @brief Sets a network variable.
-     *
-     * Executes wpa_supplicant command SET_NETWORK to set a network variable value.
-     *
-     * This command uses the same variables and data formats as the wpa_supplicant configuration
-     * file. Examples:
-     * - ssid (network name, SSID)
-     * - psk (WPA passphrase or pre-shared key)
-     * - key_mgmt (key management protocol)
-     * - identity (EAP identity)
-     * - password (EAP password)
-     * - ...
-     *
-     * @param network_id Network ID of the network whose variable to set.
-     * @param param Name of the variable.
-     * @param value Value to set.
-     * @return True on success and false otherwise.
-     */
-    bool set_network(int network_id, const std::string &param, const std::string &value);
-
-    /**
-     * @brief Configures a network.
-     *
-     * Configures a newly added network before it can be enabled.
-     *
-     * @param network_id Network ID of the network to be configured.
-     * @param ssid Service Set Identifier (network name).
-     * @param bssid Basic Service Set Identifier.
-     * @param sec  WLAN Security Type (converted to a key management protocol).
-     * @param mem_only_psk Keep PSK/passphrase only in memory.
-     * @param pass WPA ASCII passphrase. If this is set, PSK will be generated using the SSID and
-     * passphrase configured for the network. ASCII passphrase must be between 8 and 63 characters
-     * (inclusive).
-     * @param hidden_ssid Scan this SSID with Probe Requests (scan_ssid can be used to scan for
-     * APs using hidden SSIDs).
-     * @param freq Frequency in MHz to allow for selecting the BSS. If 0, all frequencies are
-     * considered when selecting a BSS.
-     * @return True on success and false otherwise.
-     */
-    bool set_network_params(int network_id, const std::string &ssid, const std::string &bssid,
-                            WiFiSec sec, bool mem_only_psk, const std::string &pass,
-                            bool hidden_ssid, int freq = 0);
-
-    /**
      * @brief Reads connection status information.
      *
      * Executes wpa_supplicant command STATUS to read current WPA/EAPOL/EAP status information and
@@ -225,16 +170,6 @@ private:
     void update_status(const ConnectionStatus &connection_status);
 
     /**
-     * @brief Enables a network.
-     *
-     * Executes wpa_supplicant command ENABLE_NETWORK to enable a network.
-     *
-     * @param network_id Network ID of the network to be enabled.
-     * @return True on success and false otherwise.
-     */
-    bool enable_network(int network_id);
-
-    /**
      * @brief Checks if all authentication completed.
      *
      * Checks if wpa_supplicant has completed its processing for the association phase and that
@@ -248,8 +183,6 @@ private:
     // Active network parameters
     std::string m_active_ssid;
     std::string m_active_bssid;
-    std::string m_active_pass;
-    WiFiSec m_active_secutiry = WiFiSec::Invalid;
     uint8_t m_active_channel  = 0;
     int m_active_network_id   = -1;
 

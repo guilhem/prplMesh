@@ -75,10 +75,13 @@ struct VAPElement {
     std::string ap_mld_mac;
     eVapType vap_type = eVapType::OTHER;
     std::string vap_label;
+    // Live SAE with CCMP: 0 unavailable, 1 SAE, 2 SAE/WPA-PSK transition.
+    uint8_t sae_mode = 0;
 
     bool operator==(const VAPElement &other) const
     {
-        return (bss == other.bss && ssid == other.ssid && mac == other.mac);
+        return bss == other.bss && ssid == other.ssid && mac == other.mac &&
+               sae_mode == other.sae_mode;
     }
 
     bool operator!=(const VAPElement &other) const { return !(*this == other); }

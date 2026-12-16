@@ -67,6 +67,11 @@ TEST(BeerocksUtilsTest, extract_ids_from_iface_name)
 {
     std::unordered_map<std::string, std::pair<int8_t, int8_t>> maps = {
         /* success cases */
+        {"phy0-ap0", std::make_pair(0, 0)},
+        {"phy12-ap1", std::make_pair(12, 1)},
+        {"phy0-sta0", std::make_pair(beerocks::IFACE_ID_INVALID, beerocks::IFACE_ID_INVALID)},
+        {"phy0-ap", std::make_pair(beerocks::IFACE_ID_INVALID, beerocks::IFACE_ID_INVALID)},
+        {"phy0-ap256", std::make_pair(beerocks::IFACE_ID_INVALID, beerocks::IFACE_ID_INVALID)},
         {"wl0", std::make_pair(0, beerocks::IFACE_RADIO_ID)},
         {"wl1", std::make_pair(1, beerocks::IFACE_RADIO_ID)},
         {"wl1.0", std::make_pair(1, 0)},
@@ -92,6 +97,8 @@ TEST(BeerocksUtilsTest, format_iface_name_from_ids)
 {
     std::map<std::pair<std::string, int8_t>, std::string> maps = {
         /* success cases */
+        {std::make_pair("phy1-ap0", 1), "phy1-ap1"},
+        {std::make_pair("phy1-ap1", beerocks::IFACE_RADIO_ID), "phy1-ap0"},
         {std::make_pair("wl0", beerocks::IFACE_RADIO_ID), "wl0"},
         {std::make_pair("wlan1", beerocks::IFACE_RADIO_ID), "wlan1"},
         {std::make_pair("wl1.1", 2), "wl1.2"},

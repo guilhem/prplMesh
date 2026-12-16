@@ -49,27 +49,13 @@ bool before(const sMacAddr &a, const sMacAddr &b)
     return std::memcmp(a.oct, b.oct, sizeof(a.oct)) < 0;
 }
 
-// Operational BSS reports do not advertise the key. Resolve both BSSes
-// against the controller's per-agent (or global) profiles.
-const wireless_utils::sBssInfoConf *profile(db &database, const sMacAddr &agent,
-                                            const std::string &ssid, uint8_t op_class)
+// Only enrolled BSSes with a confirmed live SAE/CCMP configuration participate.
+// OpenWrt owns the credentials. The operator must use one passphrase per ESS.
+bool eligible_bss(const Agent::sRadio::sBss &bss)
 {
-    const wireless_utils::sBssInfoConf *match = nullptr;
-    for (const auto &info : database.get_bss_info_configuration(agent)) {
-        const auto &classes = info.operating_class;
-        if (!info.fronthaul || info.ssid != ssid ||
-            std::find(classes.begin(), classes.end(), op_class) == classes.end()) {
-            continue;
-        }
-        if (match || info.teardown || info.network_key.empty() ||
-            info.encryption_type != WSC::eWscEncr::WSC_ENCR_AES ||
-            (info.authentication_type != WSC::WSC_AUTH_SAE &&
-             info.authentication_type != (WSC::WSC_AUTH_SAE | WSC::WSC_AUTH_WPA2PSK))) {
-            return nullptr;
-        }
-        match = &info;
-    }
-    return match;
+    return bss.radio.openwrt_managed &&
+           (bss.sae_mode == 1 ||
+            (bss.sae_mode == 2 && bss.radio.wifi_channel.get_freq_type() != FREQ_6G));
 }
 } // namespace
 
@@ -99,8 +85,7 @@ bool VoluntarySteeringTask::eligible(Station &sta, const Bss &source, const Bss 
         m_db.get_sta_handoff_flag(sta) || !m_db.get_node_11v_capability(sta) || !source.enabled ||
         !target.enabled || !source.fronthaul || !target.fronthaul || source.ssid.empty() ||
         source.ssid != target.ssid || source.radio.state != STATE_CONNECTED ||
-        target.radio.state != STATE_CONNECTED || !m_db.is_vap_on_steer_list(source.bssid) ||
-        !m_db.is_vap_on_steer_list(target.bssid)) {
+        target.radio.state != STATE_CONNECTED || !eligible_bss(source) || !eligible_bss(target)) {
         return false;
     }
 
@@ -111,14 +96,7 @@ bool VoluntarySteeringTask::eligible(Station &sta, const Bss &source, const Bss 
         return false;
     }
 
-    auto source_profile = profile(m_db, local->al_mac, source.ssid,
-                                  wireless_utils::get_operating_class_by_channel(from));
-    auto target_profile = profile(m_db, remote.al_mac, target.ssid,
-                                  wireless_utils::get_operating_class_by_channel(to));
-    return source_profile && target_profile &&
-           (current != FREQ_6G || source_profile->authentication_type == WSC::WSC_AUTH_SAE) &&
-           (band != FREQ_6G || target_profile->authentication_type == WSC::WSC_AUTH_SAE) &&
-           source_profile->network_key == target_profile->network_key;
+    return remote.is_prplmesh;
 }
 
 bool VoluntarySteeringTask::select_candidate(bool skip_previous)
@@ -301,7 +279,9 @@ void VoluntarySteeringTask::update_offers(Clock::time_point now)
     }
     for (auto it = m_db.m_steering_offers.begin(); it != m_db.m_steering_offers.end();) {
         auto &offer = it->second;
-        if (m_db.is_steering_candidate(it->first)) {
+        // check_transition owns a pending offer. A reverse measurement
+        // after its deadline must still observe a return to the source.
+        if (m_deadline != Clock::time_point{} && m_db.is_steering_candidate(it->first)) {
             ++it;
             continue;
         }
