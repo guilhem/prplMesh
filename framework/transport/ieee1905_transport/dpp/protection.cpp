@@ -145,6 +145,27 @@ bool crypt(bool encrypt, const Key &tk, Bytes &wrapped, Bytes &plain)
 
 } // namespace
 
+bool Protection::supported()
+{
+    // Providers can reject empty plaintext even when AES-SIV is present.
+    // Verify a complete ACK with the independent vector in test_protection.
+    constexpr Mac src{2, 0, 0, 0, 0, 1}, dst{2, 0, 0, 0, 0, 2};
+    constexpr std::array<uint8_t, tag> expected{0x01, 0x81, 0x2f, 0x97, 0x09, 0x45, 0x17, 0x3f,
+                                                0xdc, 0x60, 0x71, 0x4c, 0xf6, 0xed, 0xb8, 0x4a};
+    Key tk{};
+    for (size_t i = 0; i < tk.size(); ++i) {
+        tk[i] = i;
+    }
+    Protection sender, receiver;
+    sender.install(dst, tk, {}, 1);
+    receiver.install(src, tk, {}, 1);
+    const Bytes ack{0, 0, 0x80, 0, 0x12, 0x34, 0, 0x80, 0, 0, 0};
+    auto wire = ack;
+    return sender.seal(src, dst, wire) && wire.size() == ack.size() + enc_size &&
+           std::equal(expected.begin(), expected.end(), wire.end() - end - tag) &&
+           receiver.open(src, dst, wire) && wire == ack;
+}
+
 Protection::~Protection()
 {
     while (!peers.empty()) {

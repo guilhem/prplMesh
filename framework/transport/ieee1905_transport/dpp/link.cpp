@@ -196,7 +196,7 @@ struct Link::Impl {
     Impl(const Mac &mac, bool master, const std::string &path) : local(mac), controller(master)
     {
         if (local == Mac{} || local[0] & 1 || !id.load(path, false) ||
-            RAND_bytes(reinterpret_cast<unsigned char *>(&mid), sizeof(mid)) != 1 ||
+            !Protection::supported() || RAND_bytes(reinterpret_cast<unsigned char *>(&mid), sizeof(mid)) != 1 ||
             (master && RAND_bytes(gtk.data(), gtk.size()) != 1)) {
             return;
         }

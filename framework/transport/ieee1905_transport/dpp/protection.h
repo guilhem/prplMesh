@@ -17,6 +17,7 @@ using Key   = std::array<uint8_t, 32>;
 // Addresses are AL addresses, not necessarily the Ethernet addresses of a relay.
 class Protection {
 public:
+    static bool supported();
     Protection() = default;
     ~Protection();
     Protection(const Protection &) = delete;

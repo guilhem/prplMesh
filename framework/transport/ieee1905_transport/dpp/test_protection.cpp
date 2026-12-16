@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
+#include <openssl/evp.h>
 #include <string>
 
 using namespace mesh_dpp;
@@ -187,6 +188,11 @@ void bootstrap()
 
 int main()
 {
+    CHECK(Protection::supported());
+    CHECK(EVP_set_default_properties(nullptr, "provider=unavailable") == 1);
+    CHECK(!Protection::supported());
+    CHECK(EVP_set_default_properties(nullptr, "") == 1);
+    CHECK(Protection::supported());
     verify(topology, dst, hex("0000000312340080ac002d0000000000010200000000010200000000020019"
                               "5592fb0f36c5a8aa932a6dc33fd0dca47504a6fa8918bd1d88000000"));
     verify(hex("0000800012340080000000"), dst,
