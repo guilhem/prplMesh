@@ -468,7 +468,6 @@ std::shared_ptr<Agent> db::add_gateway(const sMacAddr &mac)
 
     auto data_model_path = dm_add_device_element(mac);
     if (data_model_path.empty()) {
-        LOG(ERROR) << "Failed to add device element for the gateway, mac: " << mac;
         return agent;
     }
 
@@ -526,7 +525,6 @@ std::shared_ptr<Agent> db::add_agent(const sMacAddr &mac, const sMacAddr &parent
 
     auto data_model_path = dm_add_device_element(mac);
     if (data_model_path.empty()) {
-        LOG(ERROR) << "Failed to add device element for the ire, mac: " << mac;
         return agent;
     }
 
@@ -564,6 +562,9 @@ bool db::remove_agent(const sMacAddr &mac)
 
     m_agents.erase(mac);
 
+    if (!NBAPI_ON && agent->dm_path.empty()) {
+        return true;
+    }
     return dm_remove_device_element(mac);
 }
 
@@ -6630,7 +6631,7 @@ bool db::is_prplmesh(const sMacAddr &mac)
 void db::set_prplmesh(const sMacAddr &mac)
 {
     auto local_bridge_mac        = get_local_bridge_mac();
-    std::shared_ptr<Agent> agent = get_agent(mac);
+    std::shared_ptr<Agent> agent = m_agents.get(mac);
     if (!agent) {
         if (local_bridge_mac == mac) {
             agent = add_gateway(mac);
@@ -6662,7 +6663,7 @@ bool db::is_prplmesh_compatibility_fallback(const sMacAddr &mac)
 void db::set_prplmesh_compatibility_fallback(const sMacAddr &mac)
 {
     auto local_bridge_mac        = get_local_bridge_mac();
-    std::shared_ptr<Agent> agent = get_agent(mac);
+    std::shared_ptr<Agent> agent = m_agents.get(mac);
     if (!agent) {
         if (local_bridge_mac == mac) {
             agent = add_gateway(mac);
@@ -7317,7 +7318,10 @@ std::string db::dm_add_device_element(const sMacAddr &mac)
 
     auto device_path = m_ambiorix_datamodel->add_instance(DATAELEMENTS_ROOT_DM ".Network.Device");
     if (device_path.empty()) {
-        LOG(ERROR) << "Failed to add instance " << device_path << ". Device mac: " << mac;
+        // The dummy backend leaves the in-memory agent without a corresponding device instance.
+        if (NBAPI_ON) {
+            LOG(ERROR) << "Failed to add Network.Device for " << mac;
+        }
         return {};
     }
 

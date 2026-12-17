@@ -34,6 +34,25 @@ bool son_actions::send_topology_query_msg(const sMacAddr &, ieee1905_1::CmduMess
     return true;
 }
 
+TEST(AgentMonitoring, LocalAndRemoteAgentsWithoutDeviceInstances)
+{
+    db::sDbMasterConfig config{};
+    beerocks::logging logger("logger", beerocks::config_file::SConfigLog{});
+    auto local  = tlvf::mac_from_string("02:00:00:00:00:01");
+    auto remote = tlvf::mac_from_string("02:00:00:00:00:02");
+    db database(config, logger, local, std::make_shared<beerocks::nbapi::AmbiorixDummy>());
+    auto gateway = database.add_gateway(local);
+    auto agent   = database.add_agent(remote, local);
+    ASSERT_TRUE(gateway);
+    ASSERT_TRUE(agent);
+    EXPECT_TRUE(gateway->is_gateway);
+    EXPECT_EQ(local, agent->parent_mac);
+    EXPECT_TRUE(gateway->dm_path.empty());
+    EXPECT_TRUE(agent->dm_path.empty());
+    EXPECT_TRUE(database.remove_agent(remote));
+    EXPECT_TRUE(database.remove_agent(local));
+}
+
 TEST(AgentMonitoring, InventoryWithoutDataModelEvents)
 {
     sent.clear();
