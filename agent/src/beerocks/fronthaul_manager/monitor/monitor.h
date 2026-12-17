@@ -9,6 +9,7 @@
 #ifndef MONITOR_THREAD_H
 #define MONITOR_THREAD_H
 
+#include "beacon_dialogs.h"
 #include "monitor_rssi.h"
 #ifdef FEATURE_PRE_ASSOCIATION_STEERING
 #include "pre_association_steering/monitor_pre_association_steering_hal.h"
@@ -161,14 +162,7 @@ private:
     beerocks::logging &logger;
     bool m_logger_configured = false;
 
-    typedef struct {
-        std::string sta_mac;
-        std::string bssid;
-        int dialog_token;
-        std::chrono::steady_clock::time_point timestamp;
-        int id;
-    } sEvent11k;
-    std::unordered_multimap<std::string, sEvent11k> pending_11k_events;
+    BeaconDialogs m_beacon_dialogs;
 
     monitor_db mon_db;
     monitor_rssi mon_rssi;

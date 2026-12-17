@@ -768,6 +768,24 @@ TEST_F(SteeringObservation, MatchesControllerStationBssAndCenterOnce)
     EXPECT_FALSE(consume(12s)); // Replayed TSF.
 }
 
+TEST_F(SteeringObservation, RequiresProgressWhenOnlyParentTsfIsAvailable)
+{
+    report().start_time() = 0;
+    record();
+    EXPECT_FALSE(consume());
+    report().parent_tsf() = htonl(htole32(0xd75de3e3));
+    record();
+    EXPECT_TRUE(consume());
+    record(11s);
+    EXPECT_FALSE(consume(12s));
+    report().parent_tsf() = htonl(htole32(0xd75de3e2));
+    record(12s);
+    EXPECT_FALSE(consume(13s));
+    report().parent_tsf() = htonl(htole32(0xd78cc3eb));
+    record(13s);
+    EXPECT_TRUE(consume(14s));
+}
+
 TEST_F(SteeringObservation, RequiresPositiveDirectedLocalEvidence)
 {
     response->reserved() = Report::BEACON_REPORT_RESP_NO_REPORT;

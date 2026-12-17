@@ -693,9 +693,9 @@ void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
         if (!std::get<0>(entry)) {
             return;
         }
-        auto &report         = std::get<1>(entry);
-        const auto start_tsf = beacon_tsf(report);
-        if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
+        auto &report   = std::get<1>(entry);
+        const auto tsf = beacon_time(report);
+        if (!tsf.newer_than(latest ? latest->tsf : BeaconTime{})) {
             continue;
         }
 
@@ -725,7 +725,7 @@ void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
             latest = std::make_unique<Station::sBeaconObservation>();
         }
         *latest = {received,
-                   start_tsf,
+                   tsf,
                    report.bssid(),
                    report.op_class(),
                    report.channel(),

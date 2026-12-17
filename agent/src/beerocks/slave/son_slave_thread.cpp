@@ -895,6 +895,8 @@ bool slave_thread::handle_cmdu_monitor_ieee1905_1_message(const std::string &fro
 {
     auto cmdu_message_type = cmdu_rx.getMessageType();
     switch (cmdu_message_type) {
+    case ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE:
+        return m_task_pool.handle_cmdu(cmdu_rx, 0, {}, {}, fd);
     case ieee1905_1::eMessageType::AP_METRICS_RESPONSE_MESSAGE:
         return handle_monitor_ap_metrics_response(fronthaul_iface, fd, cmdu_rx);
     default:

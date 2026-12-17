@@ -35,6 +35,23 @@ BeaconQuery request(uint16_t mid, sMacAddr client = sta)
     return query;
 }
 
+TEST(BeaconQueryQueue, PassiveScanUsesTheDispatchedBand)
+{
+    auto params = request(1).params;
+    params.measurement_mode = beerocks::MEASURE_MODE_ACTIVE;
+    params.op_class = 81;
+    BeaconQuery::select_measurement_mode(params);
+    EXPECT_EQ(beerocks::MEASURE_MODE_ACTIVE, params.measurement_mode);
+    EXPECT_EQ(50U, unsigned(params.duration));
+    params.op_class = 131;
+    BeaconQuery::select_measurement_mode(params);
+    EXPECT_EQ(beerocks::MEASURE_MODE_PASSIVE, params.measurement_mode);
+    EXPECT_EQ(120U, unsigned(params.duration));
+    params.duration = 140;
+    BeaconQuery::select_measurement_mode(params);
+    EXPECT_EQ(140U, unsigned(params.duration));
+}
+
 TEST(BeaconQueryQueue, LastDispatchDoesNotReleaseTheStation)
 {
     BeaconQueryQueue first, second;

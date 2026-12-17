@@ -327,6 +327,7 @@ struct SBeaconRequestStatus11k {
 };
 
 struct SBeaconResponse11k {
+    int8_t vap_id;
     uint8_t
         channel; // A Channel Number of 0 indicates a request to make iterative measurements for all supported channels in the Regulatory Class
     uint8_t op_class;

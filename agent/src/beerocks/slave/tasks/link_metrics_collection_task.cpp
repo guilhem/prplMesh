@@ -352,7 +352,7 @@ void LinkMetricsCollectionTask::dispatch_beacon_query(const sMacAddr &sta_mac, i
     auto &query = queue.active;
     auto request =
         message_com::create_vs_message<beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST>(
-            m_cmdu_tx, query.mid);
+            m_cmdu_tx, queue.collection_id);
     if (!request) {
         LOG(ERROR) << "Failed building ACTION_MONITOR_CLIENT_BEACON_11K_REQUEST message!";
         stop_beacon_timer(queue);
@@ -366,6 +366,7 @@ void LinkMetricsCollectionTask::dispatch_beacon_query(const sMacAddr &sta_mac, i
         params.channel      = channel.channel;
         params.op_class     = channel.op_class;
     }
+    query.select_measurement_mode(params);
     if (!m_btl_ctx.send_cmdu(m_btl_ctx.get_monitor_fd(queue.iface_name), m_cmdu_tx)) {
         LOG(ERROR) << "Failed sending beacon query for " << sta_mac;
         stop_beacon_timer(queue);
@@ -380,6 +381,7 @@ bool LinkMetricsCollectionTask::start_beacon_query(BeaconQueryQueue &queue)
 {
     const auto sta = queue.active.params.sta_mac;
     queue.begin(++m_next_beacon_collection, BeaconQueryQueue::Clock::now());
+#ifndef BEACON_REPORTS_FROM_MONITOR
     auto request = message_com::create_vs_message<
         beerocks_message::cACTION_APMANAGER_MULTI_CHAN_BEACON_11K_REQUEST>(m_cmdu_tx,
                                                                            queue.collection_id);
@@ -389,6 +391,7 @@ bool LinkMetricsCollectionTask::start_beacon_query(BeaconQueryQueue &queue)
     request->sta_mac() = sta;
     request->timeout() = queue.active.timeout();
 
+#endif
     queue.req_timer = m_timer_manager->add_timer(
         tlvf::mac_to_string(sta) + " - Beacon Metrics Query", std::chrono::milliseconds(100),
         queue.active.interval(), [this, sta](int fd, beerocks::EventLoop &) {
@@ -398,10 +401,12 @@ bool LinkMetricsCollectionTask::start_beacon_query(BeaconQueryQueue &queue)
     if (queue.req_timer == net::FileDescriptor::invalid_descriptor) {
         return false;
     }
+#ifndef BEACON_REPORTS_FROM_MONITOR
     if (!m_btl_ctx.send_cmdu(m_btl_ctx.get_ap_manager_fd(queue.iface_name), m_cmdu_tx)) {
         stop_beacon_timer(queue);
         return false;
     }
+#endif
     return true;
 }
 
@@ -430,7 +435,12 @@ void LinkMetricsCollectionTask::handle_beacon_response(ieee1905_1::CmduMessageRx
         return;
     }
     auto &queue = it->second;
-    if (!current_association(queue) || fd != m_btl_ctx.get_ap_manager_fd(queue.iface_name) ||
+#ifdef BEACON_REPORTS_FROM_MONITOR
+    const auto expected_fd = m_btl_ctx.get_monitor_fd(queue.iface_name);
+#else
+    const auto expected_fd = m_btl_ctx.get_ap_manager_fd(queue.iface_name);
+#endif
+    if (!current_association(queue) || fd != expected_fd ||
         !queue.accepts(cmdu_rx.getMessageId(), BeaconQueryQueue::Clock::now(), *response)) {
         return;
     }

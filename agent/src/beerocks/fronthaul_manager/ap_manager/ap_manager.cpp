@@ -1139,28 +1139,7 @@ void ApManager::beacon_metrics_response_cb(int fd)
 
             while (next_report != reports.cend() && tlv->getLen() + report_size <= max_size &&
                    tlv->measurement_report_list_length() < std::numeric_limits<uint8_t>::max()) {
-                auto report = tlv->create_measurement_report_list();
-                if (!report) {
-                    LOG(ERROR) << "Failed to create beacon measurement report";
-                    return false;
-                }
-
-                const auto &source             = *next_report;
-                report->length()               = source.length;
-                report->measurement_token()    = source.params.measurement_token;
-                report->measurement_req_mode() = source.params.rep_mode;
-                report->op_class()             = source.params.op_class;
-                report->channel()              = source.params.channel;
-                report->start_time()           = source.params.start_time;
-                report->duration()             = source.params.duration;
-                report->phy_type()             = source.params.phy_type;
-                report->rcpi()                 = source.params.rcpi;
-                report->rsni()                 = source.params.rsni;
-                report->bssid()                = source.params.bssid;
-                report->antenna_id()           = source.params.ant_id;
-                report->parent_tsf()           = source.params.parent_tsf;
-
-                if (!tlv->add_measurement_report_list(std::move(report))) {
+                if (!append_beacon_report(*tlv, next_report->params)) {
                     LOG(ERROR) << "Failed to add beacon measurement report";
                     return false;
                 }

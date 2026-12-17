@@ -94,8 +94,8 @@ inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueu
             return;
         }
         auto &report   = std::get<1>(entry);
-        const auto tsf = son::beacon_tsf(report);
-        if (tsf <= seen.tsf || report.bssid() != query.bssid ||
+        const auto tsf = son::beacon_time(report);
+        if (!tsf.newer_than(seen.tsf) || report.bssid() != query.bssid ||
             !queue.active.matches(report.bssid(), {report.op_class(), report.channel()})) {
             continue;
         }

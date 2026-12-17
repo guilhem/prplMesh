@@ -56,6 +56,17 @@ struct BeaconQuery {
     std::vector<Channel> channels;
     size_t sent = 0;
 
+    static void select_measurement_mode(beerocks_message::sBeaconRequest11k &request)
+    {
+        // Passive scans can see a 6 GHz BSS even when active probing is restricted.
+        if (son::wireless_utils::which_freq_op_cls(request.op_class) == FREQ_6G) {
+            request.measurement_mode = MEASURE_MODE_PASSIVE;
+            if (request.duration < BEACON_MEASURE_DEFAULT_PASSIVE_DURATION) {
+                request.duration = BEACON_MEASURE_DEFAULT_PASSIVE_DURATION;
+            }
+        }
+    }
+
     std::chrono::milliseconds interval() const
     {
         return std::chrono::milliseconds(400 + params.duration);
@@ -145,8 +156,7 @@ struct BeaconQueryQueue {
             response.associated_sta_mac() != active.params.sta_mac) {
             return false;
         }
-        // nl80211 does not supply a usable dialog token. Exclude stale frames for
-        // other BSSes and channels even when their station MAC matches.
+        // Validate the target even when hostapd has already matched a dialog token.
         for (size_t i = 0; i < response.measurement_report_list_length(); ++i) {
             auto entry = response.measurement_report_list(i);
             if (!std::get<0>(entry)) {

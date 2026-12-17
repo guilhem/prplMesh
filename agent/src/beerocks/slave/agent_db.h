@@ -15,6 +15,7 @@
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_wireless_utils.h>
+#include <bcl/son/steering_beacon.h>
 #include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <beerocks/tlvf/enums/eDfsState.h>
@@ -342,7 +343,7 @@ public:
             std::string wds_iface_name;
 
             struct {
-                uint64_t tsf = 0;
+                son::BeaconTime tsf;
                 std::chrono::steady_clock::time_point expires{};
                 sMacAddr controller{};
                 sMacAddr target{};

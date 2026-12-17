@@ -693,7 +693,7 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
     EXPECT_EQ(7, seen->channel);
     EXPECT_EQ(127, seen->rcpi);
     EXPECT_EQ(48, seen->rsni);
-    EXPECT_EQ(255U, seen->start_tsf);
+    EXPECT_EQ(255U, seen->tsf.start);
     EXPECT_EQ(seen, sta->get_steering_beacon_since(since));
     EXPECT_EQ(nullptr, sta->get_steering_beacon_since(seen->received + std::chrono::seconds(1)));
 
@@ -705,7 +705,7 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
     report().op_class() = 131;
     EXPECT_EQ(131, observe()->op_class);
     EXPECT_EQ(5, seen->channel);
-    EXPECT_EQ(256U, seen->start_tsf);
+    EXPECT_EQ(256U, seen->tsf.start);
 }
 
 TEST_F(DbBeaconObservation, rejects_unknown_or_unrelated_reports)
@@ -749,13 +749,34 @@ TEST_F(DbBeaconObservation, same_bss_refresh_preserves_tsf_until_a_new_associati
     m_db->set_station_bss(sta, sta->get_bss());
     ASSERT_TRUE(sta->get_steering_beacon_since({}));
     ASSERT_NO_FATAL_FAILURE(receive(1));
-    EXPECT_EQ(255U, observe()->start_tsf);
+    EXPECT_EQ(255U, observe()->tsf.start);
 
     // A join notification resets measurements even if the previous disconnect was missed.
     sta->clear_cross_rssi();
     EXPECT_FALSE(sta->get_steering_beacon_since({}));
     ASSERT_TRUE(observe());
-    EXPECT_EQ(1U, sta->get_steering_beacon_since({})->start_tsf);
+    EXPECT_EQ(1U, sta->get_steering_beacon_since({})->tsf.start);
+}
+
+TEST_F(DbBeaconObservation, requires_advancing_parent_tsf_when_start_time_is_missing)
+{
+    receive(0);
+    EXPECT_FALSE(observe());
+    report().parent_tsf() = htonl(htole32(0xfffffff0));
+    ASSERT_TRUE(observe());
+    EXPECT_EQ(0xfffffff0U, observe()->tsf.parent);
+    report().parent_tsf() = htonl(htole32(0x20));
+    EXPECT_EQ(0x20U, observe()->tsf.parent);
+    auto received = observe()->received;
+    report().parent_tsf() = htonl(htole32(0xfffffff0));
+    EXPECT_EQ(received, observe()->received);
+    report().parent_tsf() = htonl(htole32(0x80000020));
+    EXPECT_EQ(received, observe()->received);
+    receive(42);
+    EXPECT_EQ(42U, observe()->tsf.start);
+    receive(0);
+    report().parent_tsf() = htonl(htole32(0x30));
+    EXPECT_EQ(42U, observe()->tsf.start);
 }
 
 TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_observation)
