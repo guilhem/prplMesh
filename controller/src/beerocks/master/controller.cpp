@@ -17,8 +17,10 @@
 #include "tasks/client_association_task.h"
 #include "tasks/client_steering_task.h"
 #include "tasks/dhcp_task.h"
+#ifdef ENABLE_NBAPI
 #include "tasks/ieee1905_query_sender_impl.h"
 #include "tasks/ieee1905_task.h"
+#endif
 #include "tasks/load_balancer_task.h"
 #include "tasks/optimal_path_task.h"
 #include "tasks/service_prioritization_task.h"
@@ -408,9 +410,12 @@ void Controller::start_mandatory_tasks()
 
     m_task_pool.add_task_check_mode<bml_task>("BML task", database.config.management_mode, database,
                                               cmdu_tx, m_task_pool);
+#ifdef ENABLE_NBAPI
+    // This discovery loop populates IEEE1905.Network.AL. EasyMesh has its own topology task.
     m_task_pool.add_task_check_mode<ieee1905_task>(
         "ieee1905 task", database.config.management_mode, database, cmdu_tx,
         std::make_unique<RealIEEE1905QuerySender>(database));
+#endif
     m_task_pool.add_task_check_mode<topology_task>("topology task", database.config.management_mode,
                                                    database, cmdu_tx, m_task_pool);
     m_task_pool.add_task_check_mode<client_association_task>(
@@ -467,6 +472,7 @@ void Controller::start_optional_tasks()
     // database has no member network_health_check_task_id, so we are not setting it
 }
 
+#ifdef ENABLE_NBAPI
 bool Controller::handle_ieee1905_network_enable_changed(bool enabled)
 {
     auto ieee1905_task_id = database.get_ieee1905_task_id();
@@ -481,6 +487,7 @@ bool Controller::handle_ieee1905_network_enable_changed(bool enabled)
                            &enabled);
     return true;
 }
+#endif
 
 bool Controller::send_cmdu(int fd, ieee1905_1::CmduMessageTx &cmdu_tx)
 {

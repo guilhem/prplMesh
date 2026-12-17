@@ -25,6 +25,14 @@ if (BUILD_TESTS)
         set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "--coverage")
     endif()
     target_link_libraries(${PROJECT_NAME} mapfcommon bpl btlvf nbapi gtest_main gmock)
+    if (NOT ENABLE_NBAPI)
+        target_sources(${PROJECT_NAME} PRIVATE
+            ../../tasks/agent_monitoring_task.cpp
+            ../../tasks/client_association_task.cpp
+            ../../tasks/unit_tests/agent_monitoring_task_test.cpp
+        )
+        target_link_libraries(${PROJECT_NAME} btl)
+    endif()
     target_include_directories(${PROJECT_NAME}
         PRIVATE
             ${PLATFORM_INCLUDE_DIR}
