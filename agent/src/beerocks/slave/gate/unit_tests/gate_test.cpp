@@ -7,6 +7,7 @@
  */
 
 #include "1905_beacon_query_to_vs.h"
+#include "client_inventory.h"
 #include "controller_discovery.h"
 #include "dpp_enrolment.h"
 #include "steering_mandate.h"
@@ -517,7 +518,7 @@ protected:
     void associate(sMacAddr mac)
     {
         radio.associated_clients.erase(mac);
-        radio.associated_clients.emplace(mac, Radio::sClient{source, 0, bytes, 1});
+        radio.associated_clients.emplace(mac, Radio::sClient{source, {}, 1});
     }
 
     void select_client(sMacAddr mac)
@@ -585,6 +586,97 @@ protected:
                                                        cooldowns);
     }
 };
+
+TEST_F(SteeringObservation, ImportsFramelessClientOnExactVapForTopologyAndSteering)
+{
+    using namespace beerocks;
+    // OpenWrt's STA-FIRST/STA-NEXT sweep supplies just a station and its VAP.
+    radio.associated_clients.clear();
+    radio.front.bssids[1]     = radio.front.bssids[0];
+    radio.front.bssids[0].mac = other;
+    bwl::sClientAssociationParams event{};
+    event.mac    = sta;
+    event.vap_id = 1;
+    uint8_t payload[512]{};
+    association::Notification in(payload, sizeof(payload));
+    ASSERT_TRUE(in.isInitialized());
+    ASSERT_TRUE(association::set_identity(in, event, tlvf::mac_to_string(source)));
+    ASSERT_TRUE(gate::matches_client_vap(radio, in));
+    ASSERT_EQ(source, in.bssid());
+    std::vector<uint8_t> frame;
+    ASSERT_TRUE(association::read_frame(in, frame));
+    EXPECT_TRUE(frame.empty());
+    radio.associated_clients.emplace(
+        in.mac(), Radio::sClient{in.bssid(), std::move(frame), in.capabilities().btm_supported});
+
+    uint8_t wire[256]{};
+    ieee1905_1::CmduMessageTx tx(wire, sizeof(wire));
+    ASSERT_TRUE(tx.create(34, ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE));
+    ASSERT_TRUE(gate::add_associated_clients(tx, {&radio}));
+    ASSERT_TRUE(tx.finalize());
+    ieee1905_1::CmduMessageRx rx(wire, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    auto clients = rx.getClass<wfa_map::tlvAssociatedClients>();
+    ASSERT_TRUE(clients);
+    ASSERT_EQ(1, clients->bss_list_length());
+    auto &entry = std::get<1>(clients->bss_list(0));
+    EXPECT_EQ(source, entry.bssid());
+    ASSERT_EQ(1, entry.clients_associated_list_length());
+    EXPECT_EQ(sta, std::get<1>(entry.clients_associated_list(0)).mac());
+
+    select_client(sta);
+    EXPECT_FALSE(consume());
+    record();
+    EXPECT_TRUE(consume());
+}
+
+TEST_F(SteeringObservation, RejectsInconsistentPhysicalBssWithoutRewritingMldIdentity)
+{
+    using namespace beerocks;
+    uint8_t payload[512]{};
+    association::Notification in(payload, sizeof(payload));
+    ASSERT_TRUE(in.isInitialized());
+    const auto vap = tlvf::mac_to_string(source);
+    bwl::sClientAssociationParams event{};
+    event.mac = sta;
+    EXPECT_FALSE(association::set_identity(in, event, ""));
+    EXPECT_FALSE(association::set_identity(in, event, "01:00:00:00:00:01"));
+    EXPECT_FALSE(association::set_identity(in, event, tlvf::mac_to_string(sta)));
+    event.bssid = source;
+    ASSERT_TRUE(association::set_identity(in, event, vap));
+    EXPECT_TRUE(gate::matches_client_vap(radio, in));
+    in.vap_id() = -1;
+    EXPECT_FALSE(gate::matches_client_vap(radio, in));
+    in.vap_id() = IFACE_TOTAL_VAPS;
+    EXPECT_FALSE(gate::matches_client_vap(radio, in));
+    in.vap_id() = 1;
+    EXPECT_FALSE(gate::matches_client_vap(radio, in));
+    in.bssid() = {};
+    EXPECT_FALSE(gate::matches_client_vap(radio, in));
+    event.bssid = target;
+    EXPECT_FALSE(association::set_identity(in, event, vap));
+    event.is_mlo = 1;
+    ASSERT_TRUE(association::set_identity(in, event, vap));
+    EXPECT_EQ(target, in.bssid());
+    EXPECT_TRUE(gate::matches_client_vap(radio, in));
+}
+
+TEST(client_association, KeepsCompleteFrameAndRejectsOversizeWithoutTruncation)
+{
+    using namespace beerocks;
+    constexpr size_t limit = message::ASSOCIATION_MAX_LENGTH;
+    uint8_t payload[limit + 512]{};
+    association::Notification in(payload, sizeof(payload));
+    ASSERT_TRUE(in.isInitialized());
+    std::vector<uint8_t> data(limit, 0xab);
+    data.back() = 0xfe;
+    ASSERT_TRUE(in.set_association_frame(data.data(), data.size()));
+    std::vector<uint8_t> frame;
+    ASSERT_TRUE(association::read_frame(in, frame));
+    EXPECT_EQ(data, frame);
+    ASSERT_TRUE(in.alloc_association_frame(1));
+    EXPECT_FALSE(association::read_frame(in, frame));
+}
 
 TEST_F(SteeringObservation, DeclinesAfterOpenWrtOrLocalPolicyChangesTheSource)
 {

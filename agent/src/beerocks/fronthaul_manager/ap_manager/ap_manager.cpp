@@ -7,6 +7,7 @@
  */
 
 #include "ap_manager.h"
+#include "../../client_association.h"
 
 #include <bwl/base_wlan_hal_types.h>
 
@@ -1326,10 +1327,6 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
         }
 
         auto msg = static_cast<bwl::sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION *>(data);
-        std::string client_mac = tlvf::mac_to_string(msg->params.mac);
-
-        cancel_beacon_response(msg->params.mac);
-        LOG(INFO) << "STA_Connected mac = " << client_mac << " BSSID = " << msg->params.bssid;
 
         auto notification = message_com::create_vs_message<
             beerocks_message::cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION>(cmdu_tx);
@@ -1344,13 +1341,18 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
             return false;
         }
 
-        notification->mac()          = msg->params.mac;
-        notification->vap_id()       = msg->params.vap_id;
-        notification->bssid()        = msg->params.bssid;
-        notification->capabilities() = msg->params.capabilities;
+        if (!association::set_identity(*notification, msg->params, vap_node->second.mac)) {
+            LOG(WARNING) << "Ignoring inconsistent association on VAP " << int(msg->params.vap_id)
+                         << " for " << msg->params.mac << " BSSID=" << msg->params.bssid;
+            return true;
+        }
 
+        cancel_beacon_response(msg->params.mac);
+        LOG(INFO) << "STA_Connected mac = " << notification->mac()
+                  << " BSSID = " << notification->bssid();
+
+        notification->capabilities()       = msg->params.capabilities;
         notification->multi_ap_profile()   = msg->params.multi_ap_profile;
-        notification->is_mlo()             = msg->params.is_mlo;
         notification->mlo_modes()          = msg->params.mlo_modes;
         notification->num_affiliated_sta() = 0;
 
@@ -1372,11 +1374,11 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
             }
         }
 
-        if (msg->params.association_frame_length == 0) {
-            LOG(DEBUG) << "no association frame";
-        } else {
-            notification->set_association_frame(msg->params.association_frame,
-                                                msg->params.association_frame_length);
+        const auto length = msg->params.association_frame_length;
+        if (length > sizeof(msg->params.association_frame) ||
+            (length && !notification->set_association_frame(msg->params.association_frame, length))) {
+            LOG(ERROR) << "Failed to attach association frame of length " << length;
+            return false;
         }
 
         send_cmdu(cmdu_tx);

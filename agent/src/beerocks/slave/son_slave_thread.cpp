@@ -12,6 +12,7 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
+#include "gate/client_inventory.h"
 #include "gate/dpp_enrolment.h"
 #include "gate/steering_mandate.h"
 #include "tasks/ap_autoconfiguration_task.h"
@@ -1684,11 +1685,13 @@ bool slave_thread::handle_cmdu_platform_manager_message(
 }
 
 bool slave_thread::process_client_association(
+    AgentDB::sRadio &radio,
     const std::shared_ptr<beerocks_message::cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION>
         notification_in)
 {
-    if (!notification_in) {
-        LOG(ERROR) << "Invalid notification pointer";
+    std::vector<uint8_t> frame;
+    if (!notification_in || !association::read_frame(*notification_in, frame)) {
+        LOG(ERROR) << "Invalid client association notification or frame";
         return false;
     }
 
@@ -1713,21 +1716,7 @@ bool slave_thread::process_client_association(
         LOG(DEBUG) << "Mld_mode: " << std::hex << static_cast<int>(mld_info.mld_config.mld_mode)
                    << std::dec << ", Number of affiliated STAs=" << int(num_affiliated);
 
-        const auto association_frame_length = notification_in->association_frame_length();
-        if (association_frame_length > beerocks::message::ASSOCIATION_MAX_LENGTH) {
-            LOG(ERROR) << "Invalid association frame length=" << association_frame_length
-                       << " (max=" << beerocks::message::ASSOCIATION_MAX_LENGTH << ")";
-            return false;
-        }
-        if (association_frame_length > 0) {
-            auto association_frame = notification_in->association_frame();
-            if (!association_frame) {
-                LOG(ERROR) << "Failed to get association frame for MLO client " << client_mac;
-                return false;
-            }
-            mld_info.association_frame.assign(association_frame,
-                                              association_frame + association_frame_length);
-        }
+        mld_info.association_frame = std::move(frame);
 
         for (size_t idx = 0; idx < num_affiliated; ++idx) {
             auto affiliated_tuple = notification_in->affiliated_sta(idx);
@@ -1849,22 +1838,14 @@ bool slave_thread::process_client_association(
         // as MLO clients maintain their association across multiple links.
         db->erase_client(client_mac);
 
-        // Get radio for the legacy client using BSSID
-        auto radio = db->get_radio_by_mac(bssid, AgentDB::eMacType::BSSID);
-        if (!radio) {
-            LOG(DEBUG) << "Radio containing bssid " << bssid << " not found";
-            return false;
-        }
-
-        radio->associated_clients.emplace(
-            client_mac, AgentDB::sRadio::sClient{bssid, notification_in->association_frame_length(),
-                                                 notification_in->association_frame(),
+        radio.associated_clients.emplace(
+            client_mac, AgentDB::sRadio::sClient{bssid, std::move(frame),
                                                  notification_in->capabilities().btm_supported});
 
         auto pending_wds_it = m_pending_wds_iface_notifications.find(client_mac);
         if (pending_wds_it != m_pending_wds_iface_notifications.end()) {
             if (pending_wds_it->second.bssid == bssid) {
-                set_client_wds_iface(*radio, client_mac, bssid, pending_wds_it->second.iface_name);
+                set_client_wds_iface(radio, client_mac, bssid, pending_wds_it->second.iface_name);
             } else {
                 LOG(DEBUG) << "Dropping cached WDS iface notification for " << client_mac
                            << ", bssid=" << pending_wds_it->second.bssid
@@ -1873,15 +1854,15 @@ bool slave_thread::process_client_association(
             m_pending_wds_iface_notifications.erase(pending_wds_it);
         }
 
-        auto client_it = radio->associated_clients.find(client_mac);
-        if (client_it != radio->associated_clients.end() &&
+        auto client_it = radio.associated_clients.find(client_mac);
+        if (client_it != radio.associated_clients.end() &&
             client_it->second.wds_iface_name.empty() && notification_in->multi_ap_profile() != 0) {
-            const auto bss_it = std::find_if(radio->front.bssids.begin(), radio->front.bssids.end(),
+            const auto bss_it = std::find_if(radio.front.bssids.begin(), radio.front.bssids.end(),
                                              [&](const auto &bss) { return bss.mac == bssid; });
             std::string bss_iface_name;
             std::vector<std::string> wds_ifaces;
 
-            if (bss_it != radio->front.bssids.end() && bss_it->backhaul_bss) {
+            if (bss_it != radio.front.bssids.end() && bss_it->backhaul_bss) {
                 if (!network_utils::linux_iface_get_name(bssid, bss_iface_name)) {
                     bss_iface_name = bss_it->iface_name;
                 }
@@ -1904,7 +1885,7 @@ bool slave_thread::process_client_association(
             } else if (wds_ifaces.size() == 1) {
                 LOG(INFO) << "Recovered WDS iface from BH STA association sta_mac=" << client_mac
                           << " bssid=" << bssid << " wds_iface=" << wds_ifaces.front();
-                set_client_wds_iface(*radio, client_mac, bssid, wds_ifaces.front());
+                set_client_wds_iface(radio, client_mac, bssid, wds_ifaces.front());
             } else {
                 for (const auto &wds_iface : wds_ifaces) {
                     LOG(INFO) << "Recovered WDS iface from BH STA association sta_mac="
@@ -2196,10 +2177,18 @@ bool slave_thread::process_client_disconnection(const sClientDisconnection &noti
     // If exists, remove client association information for disconnected client.
     auto db    = AgentDB::get();
     auto radio = db->get_radio_by_mac(bssid, AgentDB::eMacType::BSSID);
+    if (!db->associated_sta_mlds.count(client_mac) &&
+        (!radio || radio->front.iface_name != fronthaul_iface ||
+         !association::valid_addresses(client_mac, bssid))) {
+        return true;
+    }
     if (radio) {
         auto client_it = radio->associated_clients.find(client_mac);
-        if (client_it != radio->associated_clients.end() && client_it->second.bssid == bssid &&
-            !client_it->second.wds_iface_name.empty()) {
+        if (client_it != radio->associated_clients.end() && client_it->second.bssid != bssid) {
+            // A disconnect from the previous VAP can arrive after an intra-radio roam.
+            return true;
+        }
+        if (client_it != radio->associated_clients.end() && !client_it->second.wds_iface_name.empty()) {
             notify_clear_wds_iface(client_it->second.wds_iface_name);
         }
     }
@@ -3105,6 +3094,14 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
         LOG(TRACE) << "received ACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION";
         auto &client_mac = notification_in->mac();
         auto &bssid      = notification_in->bssid();
+        auto db          = AgentDB::get();
+        auto radio       = db->radio(fronthaul_iface);
+        if (!radio || !gate::matches_client_vap(*radio, *notification_in)) {
+            LOG(WARNING) << "Ignoring inconsistent association on " << fronthaul_iface
+                         << " VAP " << int(notification_in->vap_id()) << " for " << client_mac
+                         << " BSSID=" << bssid;
+            break;
+        }
         LOG(INFO) << "Client associated sta_mac=" << client_mac << " to bssid=" << bssid
                   << " is_mlo=" << notification_in->is_mlo();
 
@@ -3114,9 +3111,6 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             // If the Multi-AP Agent supports "Combined Profile-1 and Profile-2" mode, need to
             // configure the bBSS to support it on L2.
         }
-
-        // Save information AgentDB
-        auto db = AgentDB::get();
 
         const auto mld_it    = db->associated_sta_mlds.find(client_mac);
         bool same_mlo_parent = false;
@@ -3157,21 +3151,9 @@ bool slave_thread::handle_cmdu_ap_manager_message(const std::string &fronthaul_i
             break;
         }
 
-        // Set client association information for associated client
-        // The MLO association carries the AP MLD MAC, not necessarily a
-        // physical BSSID. The AP-manager socket already identifies the radio
-        // that delivered this complete-station connection event.
-        auto radio = notification_in->is_mlo()
-                         ? db->radio(fronthaul_iface)
-                         : db->get_radio_by_mac(bssid, AgentDB::eMacType::BSSID);
-        if (!radio) {
-            LOG(DEBUG) << "Radio for client association on " << fronthaul_iface << " with bssid "
-                       << bssid << " not found";
-            break;
-        }
-
-        if (!process_client_association(notification_in)) {
+        if (!process_client_association(*radio, notification_in)) {
             LOG(WARNING) << "Failed to process client association for " << client_mac;
+            break;
         }
 
         if (!link_to_controller() || notification_in->is_mlo() ||
