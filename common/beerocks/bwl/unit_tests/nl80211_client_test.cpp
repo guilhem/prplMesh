@@ -140,6 +140,9 @@ TEST(nl80211_client_test, interval_utilization_discards_missing_reset_and_cross_
     EXPECT_EQ(0, sample(5975, 200, 80));
     EXPECT_EQ(0, sample(5975, 210, 220));
     EXPECT_EQ(0, sample(5975, 220, 100));
+    EXPECT_EQ(1, sample(5975, 1318, 104));
+    EXPECT_EQ(0, sample(5975, 2318, 104));
+    EXPECT_EQ(1, sample(5975, 3318, 105));
 }
 
 TEST(nl80211_client_test, voluntary_btm_requires_live_sae_and_extended_capability_bit_19)

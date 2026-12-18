@@ -80,7 +80,11 @@ uint8_t nl80211_client::SurveyInfo::sample_utilization(sChannelSurveyInfo &previ
 
     const auto busy = it->time_busy_ms - last.time_busy_ms;
     const auto on   = it->time_on_ms - last.time_on_ms;
-    return busy <= on ? uint8_t((busy * UINT8_MAX) / on) : 0;
+    if (!busy || busy > on) {
+        return 0;
+    }
+    // Steering treats zero as unknown, even when a quiet channel was briefly busy.
+    return std::max<uint64_t>(1, (busy * UINT8_MAX) / on);
 }
 
 } // namespace bwl
