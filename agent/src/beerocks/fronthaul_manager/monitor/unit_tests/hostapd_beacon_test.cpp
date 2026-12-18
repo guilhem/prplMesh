@@ -6,6 +6,8 @@
 #include "../beacon_dialogs.h"
 #include "../../ap_manager/beacon_report.h"
 #include <bcl/son/steering_beacon.h>
+#include <beerocks/tlvf/beerocks_message.h>
+#include <beerocks/tlvf/beerocks_message_monitor.h>
 #include <nl80211/beacon_measurement.h>
 
 #include <gtest/gtest.h>
@@ -39,6 +41,24 @@ TEST(HostapdBeacon, RejectsInvalidTokensAndReports)
     EXPECT_FALSE(decode_beacon("7", "00", "ZZ" + body.substr(2), out));
     EXPECT_FALSE(decode_beacon("7", "00", std::string(body).replace(26, 2, "ff"), out));
     EXPECT_FALSE(decode_beacon("7", "00", std::string(body).replace(30, 2, "01"), out));
+}
+
+TEST(HostapdBeacon, PreservesCollectionIdAcrossTheMonitorSocket)
+{
+    using Request = beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_REQUEST;
+    constexpr uint16_t collection = 0x1234;
+    uint8_t bytes[1024]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(beerocks::message_com::create_vs_message<Request>(tx, collection));
+    ASSERT_TRUE(tx.finalize());
+
+    ieee1905_1::CmduMessageRx rx(bytes, tx.getMessageLength());
+    ASSERT_TRUE(rx.parse());
+    auto header = beerocks::message_com::parse_intel_vs_message(rx);
+    ASSERT_TRUE(header);
+    EXPECT_EQ(beerocks_message::ACTION_MONITOR, header->action());
+    EXPECT_EQ(Request::get_action_op(), header->action_op());
+    EXPECT_EQ(collection, header->id());
 }
 
 TEST(HostapdBeacon, CorrelatesPerBssAndStationUntilExpiry)
