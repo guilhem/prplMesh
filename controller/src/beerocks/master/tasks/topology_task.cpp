@@ -791,7 +791,7 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         if (existing != previous_connected.end() && existing->second == bssid) {
             continue;
         }
-        auto station = database.add_station(agent.al_mac, mac, bssid);
+        auto station = database.restore_station(agent.al_mac, mac, bssid);
         if (!station || !station->get_bss()) {
             continue;
         }

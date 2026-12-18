@@ -1028,6 +1028,22 @@ TEST(SteeringPolicy, validates_relative_weights_and_gain)
     unsetenv("PRPLMESH_STEERING_min_gain");
 }
 
+TEST_F(Voluntary, stale_inventory_cannot_reverse_a_fast_transition)
+{
+    ASSERT_EQ(sta, m_db->add_station(remote, sta->mac, target->bssid));
+    const auto generation = sta->association_generation();
+    EXPECT_FALSE(m_db->restore_station(sender, sta->mac, source->bssid));
+    EXPECT_EQ(target, sta->get_bss());
+    EXPECT_EQ(remote, sta->al_mac);
+    EXPECT_EQ(generation, sta->association_generation());
+
+    m_db->set_station_bss(sta, source);
+    sta->al_mac = sender;
+    sta->state = beerocks::STATE_DISCONNECTED;
+    ASSERT_EQ(sta, m_db->restore_station(remote, sta->mac, target->bssid));
+    EXPECT_EQ(target, sta->get_bss());
+}
+
 TEST_F(Voluntary, preference_can_move_an_idle_client_and_hysteresis_can_keep_it)
 {
     advance(0);

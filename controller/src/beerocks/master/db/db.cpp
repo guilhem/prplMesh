@@ -839,6 +839,22 @@ std::shared_ptr<Station> db::add_station(const sMacAddr &al_mac, const sMacAddr 
     return station;
 }
 
+std::shared_ptr<Station> db::restore_station(const sMacAddr &al_mac, const sMacAddr &mac,
+                                             const sMacAddr &bssid)
+{
+    // The old AP can list an inactive client for minutes after a fast transition.
+    // Only a new association event may replace another live agent's association.
+    auto sta = m_stations.get(mac);
+    if (sta && sta->state == STATE_CONNECTED && sta->al_mac != al_mac) {
+        auto parent = m_agents.get(sta->al_mac);
+        auto bss    = sta->get_bss();
+        if (parent && parent->operational() && bss && bss->enabled) {
+            return {};
+        }
+    }
+    return add_station(al_mac, mac, bssid);
+}
+
 void db::set_station_bss(std::shared_ptr<Station> station, std::shared_ptr<Agent::sRadio::sBss> bss)
 {
     if (!station || !bss) {
