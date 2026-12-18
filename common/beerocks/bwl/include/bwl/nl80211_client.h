@@ -405,9 +405,10 @@ public:
 
         /**
          * Amount of the time (in ms) the primary channel was sensed busy (either due to activity
-         * or energy detect).
+         * or energy detect). An omitted counter must exceed the active time so it cannot
+         * be mistaken for an idle channel.
          */
-        uint64_t time_busy_ms = 0;
+        uint64_t time_busy_ms = UINT64_MAX;
 
         /**
          * Amount of time (in ms) the extension channel was sensed busy.
