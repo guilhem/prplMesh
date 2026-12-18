@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 'use strict';
 'require view';
-'require rpc';
 'require ui';
 'require poll';
 'require prplmesh as mesh';
-
-const getMap = rpc.declare({ object: 'luci.prplmesh', method: 'topology', reject: true });
 
 function text(value) {
 	return E('span', {}, [ value || '–' ]);
@@ -63,29 +60,50 @@ function nextStep(s, role, peers) {
 	return [];
 }
 
-// BML formats each bridge as a named or anonymous AL address. Keep the
-// complete filtered map available even if a future CLI changes the format.
-function devices(lines) {
-	const entries = [];
-	for (const line of lines) {
-		const m = line.match(/^\s*(GW|IRE)_BRIDGE: (?:name: (.*), )?AL-MAC: ([0-9a-f:]{17}), ipv4: ([0-9.]+), Status: (Active|Inactive)$/i);
-		if (m)
-			entries.push([ text(m[2] || (m[1] === 'GW' ? _('Gateway') : _('Agent'))),
-				text(m[3]), text(m[4] === '0.0.0.0' ? null : m[4]), m[5] === 'Active' ? _('Active') : _('Inactive') ]);
+function devices(lines, hints, address) {
+	const { bridges, aps, clients } = mesh.parseMap(lines);
+	const nodes = [];
+
+	function table(id, headers, rows) {
+		const view = new ui.Table(headers, { id });
+		nodes.push(E('div', { 'style': 'overflow-x:auto' }, [ view.render() ]));
+		view.update(rows);
 	}
-	const details = E('details', {}, [
+
+	if (bridges.length) {
+		table('prplmesh-topology', [ _('Device'), _('Access points'), _('Status') ], bridges.map(b => {
+			const { ip } = mesh.host(hints, b.mac, b.name, b.ipv4);
+			const networks = aps.filter(ap => ap.bridge === b).map(ap => E('div', {}, [
+				mesh.identity(ap.bssid, mesh.networkLabel(ap), ap.channel && _('Channel') + ' ' + ap.channel)
+			]));
+			return [
+				mesh.identity(b.mac, mesh.bridgeLabel(b, hints, address), ip),
+				networks.length ? E('div', {}, networks) : '–',
+				b.active ? _('Active') : _('Inactive')
+			];
+		}));
+	}
+	if (clients.length) {
+		nodes.push(E('h4', {}, [ _('Mesh clients') ]));
+		table('prplmesh-topology-clients', [ _('Client'), _('Access point'), _('Signal') ], clients.map(c => {
+			const { name, ip } = mesh.host(hints, c.mac, c.name, c.ipv4);
+			return [
+				mesh.identity(c.mac, name, ip),
+				c.ap ? mesh.identity(c.ap.bssid, mesh.apLabel(c.ap, hints, address))
+					: c.wired && c.bridge ? mesh.identity(c.bridge.mac, mesh.bridgeLabel(c.bridge, hints, address), _('Ethernet')) : '–',
+				c.signal < 0 && c.signal > -127 ? _('%d dBm').format(c.signal) : '–'
+			];
+		}));
+	}
+	// Keep the filtered output available even if the CLI format changes.
+	nodes.push(E('details', {}, [
 		E('summary', {}, [ _('Radio and client details') ]),
 		E('pre', { 'style': 'overflow:auto;max-height:24em' }, [ lines.join('\n') ])
-	]);
-	if (!entries.length)
-		return details;
-	const table = new ui.Table([ _('Device'), _('Bridge MAC'), _('IPv4 address'), _('Status') ], { id: 'prplmesh-topology' });
-	const result = E('div', {}, [ table.render(), details ]);
-	table.update(entries);
-	return result;
+	]));
+	return E('div', {}, nodes);
 }
 
-function topology(state) {
+function topology(state, hints) {
 	const hint = !state.cli ? _('Install prplmesh-cli on the controller to query the topology.')
 		: state.processes?.controller !== 'running' ? _('The controller is offline. No topology is available.')
 		: null;
@@ -96,13 +114,12 @@ function topology(state) {
 	const button = E('button', {
 		'type': 'button', 'class': 'btn cbi-button cbi-button-action',
 		'click': ui.createHandlerFn(null, async function() {
-			const map = await L.resolveDefault(getMap(), null);
-			if (map?.lines?.length)
-				output.replaceChildren(devices(map.lines));
+			const map = await L.resolveDefault(mesh.getMap(), null);
+			const error = mesh.mapError(map);
+			if (error)
+				output.textContent = error;
 			else
-				output.textContent = map?.error === 'busy' ? _('A query is already in progress.')
-					: Array.isArray(map?.lines) ? _('The controller returned an empty map.')
-					: _('The controller did not return a map. Check the service and try again.');
+				output.replaceChildren(devices(map.lines, hints(), state.address));
 		})
 	}, [ _('Query controller') ]);
 	return E('div', {}, [ button, output ]);
@@ -114,11 +131,11 @@ return view.extend({
 	handleReset: null,
 
 	async load() {
-		const state = await mesh.status();
+		const [ state, hints ] = await Promise.all([ mesh.status(), mesh.hints() ]);
 		const radios = mesh.role(state).agent ? await Promise.all(state.radios.map(async r => ({
 			...r, info: r.iface ? await L.resolveDefault(mesh.info(r.iface), null) : null
 		}))) : [];
-		return { state, radios };
+		return { state, radios, hints };
 	},
 
 	render(data) {
@@ -127,14 +144,16 @@ return view.extend({
 		const warning = E('p', { 'class': 'alert-message warning', 'hidden': true }, [
 			_('Refresh failed. Showing the last known local state.')
 		]);
-		let last;
+		let last, hints;
 
 		function update(snapshot) {
 			warning.hidden = !!snapshot;
 			if (!snapshot)
 				return;
+			hints = snapshot.hints;
 			const s = snapshot.state, role = mesh.role(s), p = s.processes;
 			const peers = s.pairing?.peers || [];
+			const local = mesh.host(hints, s.address), peer = mesh.host(hints, peers[0]?.mac);
 			const active = peers.filter(peer => peer.age != null).length;
 			const service = [ _('Transport'), ...(role.agent ? [ _('Agent') ] : []),
 				...(role.controller ? [ _('Controller') ] : []), _('Start at boot') ];
@@ -143,11 +162,12 @@ return view.extend({
 			const nodes = [
 				E('h2', {}, [ role.controller ? _('Mesh overview') : _('Access point overview') ]),
 				E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:.75em;margin:1em 0' }, [
-					summary(_('Local role'), role.label, s.bridge || '–'),
+					summary(_('Local role'), role.label, mesh.identity(s.address, local.name || local.ip, s.bridge)),
 					summary(role.controller ? _('Remote agents') : _('Controller'),
 						role.controller ? active + ' / ' + peers.length :
 							(active ? _('Authenticated') : peers.length ? _('Waiting') : _('Not paired')),
-						role.controller ? _('Authenticated / registered') : peers[0]?.mac || _('Wired DPP')),
+						role.controller ? _('Authenticated / registered')
+							: peers.length ? mesh.identity(peers[0].mac, peer.name, peer.ip) : _('Wired DPP')),
 					summary(_('Band steering'), s.steering_enabled ? _('Enabled') : _('Disabled'),
 						role.controller ? _('Network policy') : _('Local participation'))
 				])
@@ -172,10 +192,10 @@ return view.extend({
 				]), E('em', {}, [ _('No radios configured') ]));
 			}
 			main.replaceChildren(...nodes);
-			const key = [ s.role, s.controller, s.cli, p?.controller ].join('/');
+			const key = [ s.role, s.controller, s.cli, p?.controller, s.address ].join('/');
 			if (key !== last) {
 				map.replaceChildren(...(role.controller && s.controller
-					? [ E('h3', {}, [ _('Mesh topology') ]), topology(s) ] : []));
+					? [ E('h3', {}, [ _('Mesh topology') ]), topology(s, () => hints) ] : []));
 				last = key;
 			}
 		}

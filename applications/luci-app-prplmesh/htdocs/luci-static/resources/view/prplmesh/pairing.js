@@ -86,7 +86,9 @@ function edit(state, uri, peer, action, refresh) {
 		await refresh();
 	}, remove ? 'negative' : 'positive');
 	ui.showModal(title, [
-		...(add ? [] : [ E('strong', {}, [ peer.mac ]) ]),
+		...(add ? [] : [ E('p', {}, [
+			E('strong', {}, [ peer.mac ]), ' ', [ peer.name, peer.ip ].filter(Boolean).join(' · ')
+		]) ]),
 		...(remove ? [ E('p', {}, [ _('This device will no longer be trusted. Remove the pairing at the other end too.') ]) ]
 			: [ E('p', {}, [ _('Paste the public code copied directly from the other device. Verify its address before confirming.') ]), field ]),
 		E('p', {}, [ _('Changes take effect immediately and restart prplMesh if it is running. Wi-Fi settings stay unchanged.') ]),
@@ -97,13 +99,17 @@ function edit(state, uri, peer, action, refresh) {
 }
 
 async function loadPairing() {
+	let data;
 	if (L.hasViewPermission()) {
-		const data = await L.resolveDefault(pairing(), null);
-		if (data?.state)
-			return data;
-		return { state: await mesh.status(), error: data?.error || 'unavailable' };
+		data = await L.resolveDefault(pairing(), null);
+		if (!data?.state)
+			data = { state: await mesh.status(), error: data?.error || 'unavailable' };
 	}
-	return { state: await mesh.status() };
+	else
+		data = { state: await mesh.status() };
+	if (data.state.pairing.peers.length)
+		data.hints = await mesh.hints();
+	return data;
 }
 
 return view.extend({
@@ -123,8 +129,9 @@ return view.extend({
 				notify(_('Refresh failed. Showing the last known local state.'));
 		}
 
-		function draw({ state, uri, error }) {
-			const role = mesh.role(state), peers = state.pairing.peers;
+		function draw({ state, uri, error, hints }) {
+			const role = mesh.role(state);
+			const peers = state.pairing.peers.map(p => ({ ...p, ...mesh.host(hints, p.mac) }));
 			const nodes = [ E('h2', {}, [ _('Wired DPP pairing') ]) ];
 			const admin = L.hasViewPermission() && !error && !state.pairing.error && state.canPair;
 			if (!role.supported || !state.canPair)
@@ -144,7 +151,7 @@ return view.extend({
 					nodes.push(button(_('Create public code'), async () => {
 						const response = await L.resolveDefault(create(), null);
 						if (response?.uri)
-							draw(response);
+							draw({ ...response, hints });
 						else
 							notify(reason(response?.error));
 					}, 'positive'));
@@ -154,11 +161,11 @@ return view.extend({
 				nodes.push(E('p', { 'class': 'alert-message warning' }, [ _('Keep only one controller on this agent.') ]));
 			if (peers.length) {
 				const actions = admin && uri;
-				const table = new ui.Table([ _('Bridge MAC'), _('Link'), _('Last authenticated traffic'),
+				const table = new ui.Table([ _('Device'), _('Link'), _('Last authenticated traffic'),
 					...(actions ? [ _('Actions') ] : []) ], { id: 'prplmesh-peers' });
 				nodes.push(table.render());
 				table.update(peers.map(p => [
-					E('span', {}, [ p.mac ]),
+					mesh.identity(p.mac, p.name, p.ip),
 					p.age == null ? _('Waiting') : E('span', { 'class': 'label success' }, [ _('Authenticated') ]),
 					p.age == null ? '–' : _('%d s ago').format(p.age),
 					...(actions ? [ E('div', {}, [
