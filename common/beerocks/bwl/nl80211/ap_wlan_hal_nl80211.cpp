@@ -301,9 +301,9 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
         cmd += " valid_int=" + std::to_string(params.valid_int_btt);
     }
 
-    // Target BSSID
-    cmd += std::string() + " neighbor=" + tlvf::mac_to_string(params.bssid) + ",0," +
-           std::to_string(params.oper_class) + "," + std::to_string(params.chan) + ",0";
+    // The client just reported this reachable BSS. Give it maximum candidate preference.
+    cmd += " neighbor=" + tlvf::mac_to_string(params.bssid) + ",3," +
+           std::to_string(params.oper_class) + "," + std::to_string(params.chan) + ",0,0301ff";
 
     // Send command
     if (!wpa_ctrl_send_msg(cmd, m_radio_info.available_vaps[params.vap_id].bss)) {

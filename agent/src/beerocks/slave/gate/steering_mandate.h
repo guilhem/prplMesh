@@ -114,7 +114,7 @@ inline void record_steering_beacon(AgentDB::sRadio &radio, const BeaconQueryQueu
 
 inline bool consume_steering_beacon(
     AgentDB::sRadio &radio, const sMacAddr &controller,
-    const beerocks_message::sNodeBssSteerRequest &params, BeaconQueryQueue::Clock::time_point now,
+    beerocks_message::sNodeBssSteerRequest &params, BeaconQueryQueue::Clock::time_point now,
     std::unordered_map<sMacAddr, SteeringOffer> &cooldowns)
 {
     auto sta = radio.associated_clients.find(params.mac);
@@ -151,7 +151,10 @@ inline bool consume_steering_beacon(
     if (cooldowns.count(params.mac) || cooldowns.size() >= 256) {
         return false;
     }
-    seen.expires = {};
+    // The client may have measured a primary channel (131/5) for a wide target (133/7).
+    params.target.operating_class = seen.op_class;
+    params.target.channel         = seen.channel;
+    seen.expires                  = {};
     return true;
 }
 

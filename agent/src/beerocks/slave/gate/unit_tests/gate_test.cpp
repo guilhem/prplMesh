@@ -723,6 +723,10 @@ TEST_F(SteeringObservation, AcceptsAllSixCrossBandDirectionsOnly)
             record();
             EXPECT_EQ(from.frequency != to.frequency, consume())
                 << int(from.primary_class) << " -> " << int(to.target_class);
+            if (from.frequency != to.frequency) {
+                EXPECT_EQ(to.primary_class, params.target.operating_class);
+                EXPECT_EQ(to.primary, params.target.channel);
+            }
         }
     }
 }
@@ -818,6 +822,8 @@ TEST_F(SteeringObservation, RequiresPositiveDirectedLocalEvidence)
     params.target.operating_class = 133;
     params.target.channel         = 7;
     EXPECT_TRUE(consume());
+    EXPECT_EQ(133, params.target.operating_class);
+    EXPECT_EQ(7, params.target.channel);
 }
 
 TEST_F(SteeringObservation, ExpiresAndDoesNotSurviveReassociation)
