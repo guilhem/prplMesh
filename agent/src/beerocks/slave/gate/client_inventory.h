@@ -41,15 +41,17 @@ inline bool add_associated_clients(ieee1905_1::CmduMessageTx &tx,
             if (!gate::advertised_bss(*radio, bss)) {
                 continue;
             }
-            if (std::none_of(radio->associated_clients.begin(), radio->associated_clients.end(),
-                             [&](const auto &sta) { return sta.second.bssid == bss.mac; })) {
-                continue;
-            }
+            // An empty list clears stale associations after the last client leaves.
+            // Omit the TLV only when there is no advertised BSS to report.
             if (!clients) {
                 clients = tx.addClass<wfa_map::tlvAssociatedClients>();
                 if (!clients) {
                     return false;
                 }
+            }
+            if (std::none_of(radio->associated_clients.begin(), radio->associated_clients.end(),
+                             [&](const auto &sta) { return sta.second.bssid == bss.mac; })) {
+                continue;
             }
             auto entry = clients->create_bss_list();
             if (!entry) {

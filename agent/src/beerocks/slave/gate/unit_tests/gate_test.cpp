@@ -630,6 +630,27 @@ TEST_F(SteeringObservation, ImportsFramelessClientOnExactVapForTopologyAndSteeri
     EXPECT_TRUE(consume());
 }
 
+TEST_F(SteeringObservation, ReportsLastClientDepartureOnlyForAnAdvertisedBss)
+{
+    radio.associated_clients.clear();
+    for (bool active : {false, true}) {
+        radio.front.bssids.front().active = active;
+        uint8_t wire[256]{};
+        ieee1905_1::CmduMessageTx tx(wire, sizeof(wire));
+        ASSERT_TRUE(tx.create(34, ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE));
+        ASSERT_TRUE(beerocks::gate::add_associated_clients(tx, {&radio}));
+        ASSERT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(wire, tx.getMessageLength());
+        ASSERT_TRUE(rx.parse());
+        auto clients = rx.getClass<wfa_map::tlvAssociatedClients>();
+        ASSERT_EQ(active, bool(clients));
+        if (clients) {
+            EXPECT_EQ(1, clients->length());
+            EXPECT_EQ(0, clients->bss_list_length());
+        }
+    }
+}
+
 TEST_F(SteeringObservation, RejectsInconsistentPhysicalBssWithoutRewritingMldIdentity)
 {
     using namespace beerocks;
