@@ -57,6 +57,7 @@ function row(ap, station, hints) {
 			rate(station.rx?.rate), E('br'), rate(station.tx?.rate)
 		]),
 		capability(client?.rrm, 5),
+		capability(client?.rrm, 4),
 		capability(client?.extended_capabilities, 19)
 	];
 }
@@ -95,7 +96,7 @@ return view.extend({
 		const warning = E('p', { 'class': 'alert-message warning' });
 		const table = new ui.Table([
 			_('Client'), _('Access point'), _('Frequency'), _('Signal'),
-			_('RX / TX rate'), _('802.11k'), _('802.11v')
+			_('RX / TX rate'), _('802.11k active'), _('802.11k passive'), _('802.11v')
 		], { id: 'prplmesh-clients' });
 
 		function update(snapshot) {
@@ -124,7 +125,8 @@ return view.extend({
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ _('Local Wi-Fi clients') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Clients on all local access points are listed, including those outside prplMesh. Support for 802.11k and 802.11v does not guarantee 6 GHz support.')
+				_('Clients on all local access points are listed, including those outside prplMesh. Support for 802.11k and 802.11v does not guarantee 6 GHz support.'),
+				' ', _('prplMesh requests active beacon measurements for 2.4 and 5 GHz targets and passive measurements for 6 GHz targets.')
 			]),
 			warning, E('div', { 'style': 'overflow-x: auto' }, [ table.render() ])
 		]);

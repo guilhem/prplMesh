@@ -46,9 +46,22 @@ function history(state) {
 		_('Target score'), _('Gain'), _('Rounds'), _('Decision')
 	], { id: 'prplmesh-decisions' });
 	let reply, hints = {}, clients = [], aps = state.aps || [];
+	const hideMissing = E('input', {
+		'type': 'checkbox', 'class': 'cbi-input-checkbox', 'aria-controls': 'prplmesh-decisions', 'change': update
+	});
+	const count = E('span');
+	const filter = E('div', { 'hidden': true }, [
+		E('p', {}, [ _('Scores require a recent 802.11k beacon report, the client’s signal at the current access point and channel load at both access points. Check Clients on the current access point.') ]),
+		E('label', {}, [ hideMissing, ' ', _('Hide incomplete measurements'), ' ', count ])
+	]);
 
 	function update() {
-		const rows = (reply?.events || []).slice().reverse().map(e => {
+		const events = reply?.events || [];
+		const filtered = events.filter(e => e.result !== 'missing');
+		const missing = events.length - filtered.length;
+		filter.hidden = !missing;
+		count.textContent = '(' + missing + ')';
+		const rows = (hideMissing.checked ? filtered : events.slice()).reverse().map(e => {
 			const client = clients.find(c => c.mac.toLowerCase() === e.sta.toLowerCase());
 			const host = mesh.host(hints, e.sta, client?.name, client?.ipv4);
 			const ap = e.target && aps.find(a => a.bssid.toLowerCase() === e.target.toLowerCase());
@@ -64,6 +77,7 @@ function history(state) {
 			];
 		});
 		const empty = !reply?.events ? _('Decision history unavailable')
+			: events.length && !rows.length ? _('All recent decisions have incomplete measurements.')
 			: !state.steering_enabled ? _('Band steering is disabled. No recent decisions.')
 			: _('No recent decisions. The controller needs measurements from eligible clients and access points.');
 		table.update(rows, E('em', {}, [ empty ]));
@@ -95,7 +109,7 @@ function history(state) {
 			})
 		}, [ _('Look up device names') ]));
 	}
-	nodes.push(E('div', { 'style': 'overflow-x: auto' }, [ table.render() ]));
+	nodes.push(filter, E('div', { 'style': 'overflow-x: auto' }, [ table.render() ]));
 	return E('div', { 'class': 'cbi-section' }, nodes);
 }
 

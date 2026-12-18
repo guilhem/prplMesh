@@ -325,8 +325,12 @@ test('local APs distinguish missing capabilities from negative reports', async (
         resolveDefault: (p, fallback) => p.catch(() => fallback),
         naturalCompare: (a, b) => a.localeCompare(b)
     };
-    let rows;
-    const ui = { Table: class { update(data) { rows = data; } render() {} } };
+    let rows, headers;
+    const ui = { Table: class {
+        constructor(columns) { headers = columns; }
+        update(data) { rows = data; }
+        render() {}
+    } };
     const v = view('clients', {
         rpc, L, ui, poll: { add() {} },
         _: s => s.includes('%s') ? { format: v => s.replace('%s', v) } : s
@@ -335,8 +339,14 @@ test('local APs distinguish missing capabilities from negative reports', async (
     assert.equal(data.aps.length, 1);
     assert.equal(data.aps[0].device, 'ap');
     v.render(data);
-    assert.deepEqual(rows[0].slice(5), ['Unknown', 'Unknown']);
-    assert.deepEqual(rows[1].slice(5), ['Yes', 'No']);
+    assert.deepEqual(headers.slice(5), ['802.11k active', '802.11k passive', '802.11v']);
+    assert.deepEqual(rows[0].slice(5), ['Unknown', 'Unknown', 'Unknown']);
+    assert.deepEqual(rows[1].slice(5), ['Yes', 'No', 'No']);
+    for (const [rrm, active, passive] of [[16, 'No', 'Yes'], [0, 'No', 'No'], [48, 'Yes', 'Yes']]) {
+        calls['hostapd.ap.get_clients'][mac.toLowerCase()] = { rrm: [rrm], extended_capabilities: [0, 0, 8] };
+        v.render(await v.load());
+        assert.deepEqual(rows[1].slice(5), [active, passive, 'Yes']);
+    }
     assert.equal(rows[1][1].children[0], '<b>test</b>');
     assert.match(visible(rows[0][0]), /2001:db8::2.*02:00:00:00:00:02/);
     assert.equal(rows[1][0].children[0], '<b>phone</b>');
@@ -474,8 +484,9 @@ function findWidget(node, predicate) {
 
 // Ignore tooltips and sort keys when checking what the user sees.
 function visible(node) {
+    if (node?.hidden) return '';
     if (Array.isArray(node)) return node.map(visible).join(' ');
-    return node && typeof node === 'object' ? visible(node.children) : node;
+    return node && typeof node === 'object' ? node.textContent ?? visible(node.children) : node;
 }
 
 const hints = {
@@ -627,7 +638,7 @@ const lines = [
 ];
 
 function controllerView(name, events) {
-    const tables = {}, calls = [];
+    const tables = {}, calls = [], history = { events };
     const state = { role: 'Multi-AP-Controller-and-Agent', controller: true, cli: true,
         radios: [], address: '02:00:00:00:00:01', processes: { controller: 'running' }, pairing: { peers: [] } };
     let refresh;
@@ -640,7 +651,10 @@ function controllerView(name, events) {
             Table: class {
                 constructor(headers, { id }) { this.id = id; }
                 render() { return this.dom = widget('table'); }
-                update(rows) { tables[this.id] = rows; this.dom.replaceChildren(...rows); }
+                update(rows, empty) {
+                    tables[this.id] = rows;
+                    this.dom.replaceChildren(...(rows.length ? rows : [empty]));
+                }
             }
         },
         rpc: { declare: ({ method }) => async () => {
@@ -651,13 +665,49 @@ function controllerView(name, events) {
             case 'topology': return { lines };
             case 'devices': return { devices: ['phy0-ap0'] };
             case 'info': return { mode: 'Master', bssid: '02:00:00:00:00:02', ssid: 'Local', frequency: 5975 };
-            case 'decisions': return { events };
+            case 'decisions': return history;
             default: throw new Error(method);
             }
         } }
     });
-    return { page, state, tables, calls, poll: () => refresh() };
+    return { page, state, tables, calls, history, poll: () => refresh() };
 }
+
+test('steering can hide only incomplete measurements across refreshes', async () => {
+    const sta = '02:00:00:00:00:ab', target = '02:00:00:00:00:a1';
+    const missing = { time: 1, sta, target, result: 'missing', score: 0, current: 0 };
+    const { page, state, tables, history, poll } = controllerView('steering', [
+        missing, { ...missing, result: 'better', current: 60, score: 67 },
+        { time: 2, sta, target, result: 'offered' }, { time: 3, sta, result: 'declined' }, missing
+    ]);
+    state.steering_enabled = true;
+    const output = await page.render(await page.load());
+    await poll();
+    const rows = () => tables['prplmesh-decisions'];
+    assert.equal(rows().length, 5);
+    const label = findWidget(output, n => n.tag === 'label' && visible(n).includes('Hide incomplete measurements'));
+    assert.ok(label);
+    assert.match(visible(output), /Hide incomplete measurements\D+\b2\b/);
+    const filter = findWidget(label, n => n.tag === 'input' && n.attrs.type === 'checkbox');
+    filter.checked = true;
+    filter.attrs.change.call(filter, { target: filter });
+    assert.deepEqual(rows().map(r => r[8]), ['Declined', 'Transition offered', 'Gain confirmed this round']);
+    assert.equal(rows()[2][6], '+7');
+    history.events = [missing];
+    await poll();
+    assert.equal(rows().length, 0);
+    assert.match(visible(output), /Hide incomplete measurements\D+\b1\b/);
+    assert.match(visible(output), /All recent decisions have incomplete measurements/);
+    delete history.events;
+    await poll();
+    assert.match(visible(output), /Decision history unavailable/);
+    assert.doesNotMatch(visible(output), /Hide incomplete measurements/);
+    history.events = [missing];
+    await poll();
+    filter.checked = false;
+    filter.attrs.change.call(filter, { target: filter });
+    assert.equal(rows()[0][8], 'Incomplete measurements');
+});
 
 test('overview scopes topology to the controller and pairs clients with the right radio', async () => {
     const { page, state, tables, calls, poll } = controllerView('overview');
