@@ -548,6 +548,24 @@ std::shared_ptr<Agent> db::add_agent(const sMacAddr &mac, const sMacAddr &parent
     return agent;
 }
 
+void db::retire_agent_clients(const Agent &agent,
+                              const std::function<void(const std::string &)> &disconnect)
+{
+    for (const auto &radio : agent.radios) {
+        // remove_sta() changes the BSS membership, so iterate a snapshot.
+        for (const auto &address : get_stations_on_radio(radio.first)) {
+            const auto mac = tlvf::mac_from_string(address);
+            auto station   = m_stations.get(mac);
+            if (!station || station->al_mac != agent.al_mac || station->is_bSta()) {
+                continue;
+            }
+            disconnect(address);
+            dm_remove_sta(*station);
+            remove_sta(mac);
+        }
+    }
+}
+
 bool db::remove_agent(const sMacAddr &mac)
 {
     if (mac == network_utils::ZERO_MAC) {

@@ -981,6 +981,9 @@ bool Controller::handle_bss_configuration_request(Agent &agent, ieee1905_1::Cmdu
         return false;
     }
     if (previous) {
+        database.retire_agent_clients(*previous, [&](const std::string &mac) {
+            son_actions::handle_dead_station(mac, true, database, m_task_pool);
+        });
         for (const auto &radio : previous->radios) {
             son_actions::handle_dead_radio(radio.first, true, database, m_task_pool);
         }

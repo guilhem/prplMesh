@@ -53,6 +53,43 @@ TEST(AgentMonitoring, LocalAndRemoteAgentsWithoutDeviceInstances)
     EXPECT_TRUE(database.remove_agent(local));
 }
 
+TEST(AgentMonitoring, AddressChangeRetiresOnlyClientsStillOnThePreviousAgent)
+{
+    db::sDbMasterConfig config{};
+    beerocks::logging logger("logger", beerocks::config_file::SConfigLog{});
+    const auto local   = tlvf::mac_from_string("02:00:00:00:00:01");
+    const auto old_al  = tlvf::mac_from_string("02:00:00:00:00:02");
+    const auto new_al  = tlvf::mac_from_string("02:00:00:00:00:03");
+    const auto ruid    = tlvf::mac_from_string("02:00:00:00:00:04");
+    const auto bssid   = tlvf::mac_from_string("02:00:00:00:00:05");
+    const auto returns = tlvf::mac_from_string("02:00:00:00:00:06");
+    const auto absent  = tlvf::mac_from_string("02:00:00:00:00:07");
+    const auto roamed  = tlvf::mac_from_string("02:00:00:00:00:08");
+    db database(config, logger, local, std::make_shared<beerocks::nbapi::AmbiorixDummy>());
+    auto old = database.m_agents.add(old_al);
+    auto radio = old->radios.add(ruid);
+    auto bss = radio->bsses.add(bssid, *radio);
+    for (const auto &mac : {returns, absent, roamed}) {
+        auto sta = database.m_stations.add(mac);
+        sta->state = beerocks::STATE_CONNECTED;
+        sta->al_mac = mac == roamed ? local : old_al;
+        database.set_station_bss(sta, bss);
+    }
+    std::vector<std::string> retired;
+    database.retire_agent_clients(*old, [&](const std::string &mac) { retired.push_back(mac); });
+    EXPECT_THAT(retired, testing::UnorderedElementsAre(tlvf::mac_to_string(returns),
+                                                       tlvf::mac_to_string(absent)));
+    ASSERT_TRUE(database.remove_agent(old_al));
+    auto replacement = database.m_agents.add(new_al)->radios.add(ruid);
+    replacement->bsses.add(bssid, *replacement);
+    auto restored = database.restore_station(new_al, returns, bssid);
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(new_al, restored->al_mac);
+    EXPECT_FALSE(database.m_stations.get(absent));
+    ASSERT_TRUE(database.m_stations.get(roamed));
+    EXPECT_EQ(local, database.m_stations.get(roamed)->al_mac);
+}
+
 TEST(AgentMonitoring, InventoryWithoutDataModelEvents)
 {
     sent.clear();
