@@ -532,6 +532,7 @@ async function pairingView({ write = true, controller = false, peers = [], ident
     const button = name => findWidget(modal || dom, n => n.tag === 'button' && n.children.includes(name));
     return { dom, state, calls, notifications, button, click: name => button(name).attrs.click(),
         get modal() { return modal; },
+        checkbox: () => findWidget(modal, n => n.tag === 'input' && n.attrs.type === 'checkbox'),
         code: () => findWidget(modal || dom, n => n.tag === 'textarea') };
 }
 
@@ -543,6 +544,7 @@ test('read-only pairing shows authenticated traffic, never calls privileged meth
     assert.match(JSON.stringify(ui.dom), /Authenticated/);
     assert.equal(ui.code(), undefined);
     assert.equal(ui.button('Remove'), undefined);
+    assert.equal(ui.button('Edit'), undefined);
 });
 
 test('public code creation is explicit, HTTP fallback selects the whole code', async () => {
@@ -551,7 +553,7 @@ test('public code creation is explicit, HTTP fallback selects the whole code', a
     assert.equal(ui.button('Add controller'), undefined);
     await ui.click('Create public code');
     await ui.click('Copy public code');
-    assert.equal(ui.code().value, ui.state.address + ' DPP:V:2;K:local;;');
+    assert.equal(ui.code().value, 'DPP:V:2;K:local;;');
     assert.equal(ui.code().selected, true);
     assert.equal(ui.button('Add agent'), undefined);
 });
@@ -559,23 +561,64 @@ test('public code creation is explicit, HTTP fallback selects the whole code', a
 test('agent checks the remote code before saving the controller and reports a failed restart', async () => {
     const ui = await pairingView({ failedRestart: true });
     await ui.click('Add controller');
-    for (const code of ['truncated', ui.state.address + ' DPP:K:self;;', '01:00:00:00:00:02 DPP:K:test;;',
-        '02:00:00:00:00:02 DPP:K:test;; extra', '02:00:00:00:00:02 DPP:V:2;K:local;;']) {
+    assert.equal(ui.checkbox().checked, false);
+    for (const code of ['truncated', 'DPP:V:2;K:local;;', '02:00:00:00:00:02 DPP:K:test;;',
+        'DPP:K:test;; extra', 'DPP:K:test;;\nDPP:K:other;;', 'DPP:K:' + 'a'.repeat(1024) + ';;']) {
         ui.code().value = code;
         await ui.click('Add controller');
     }
     assert.deepEqual(ui.calls, [['pairing']]);
-    ui.code().value = ' 02:00:00:00:00:AB\nDPP:K:test;; ';
+    ui.code().value = ' \nDPP:K:test;; ';
     await ui.click('Add controller');
     assert.deepEqual(ui.calls.slice(1), [
-        ['updatePeer', ui.state.role, ui.state.address, 'add', '02:00:00:00:00:ab', 'DPP:K:test;;', '-'],
+        ['updatePeer', ui.state.role, 'add', 'DPP:K:test;;', '-', false],
         ['pairing']
     ]);
     assert.match(JSON.stringify(ui.notifications), /Saved. Restart/);
 });
 
+test('MAC changes require an explicit choice when adding a peer or changing its policy', async () => {
+    const ui = await pairingView({ controller: true });
+    await ui.click('Add agent');
+    const uri = 'DPP:K:registered;;';
+    ui.code().value = uri;
+    assert.match(visible(ui.modal), /Allow MAC address changes/);
+    assert.equal(ui.checkbox().checked, false);
+    ui.checkbox().checked = true;
+    await ui.click('Add agent');
+    assert.deepEqual(ui.calls[1], ['updatePeer', ui.state.role, 'add', uri, '-', true]);
+    const peer = { mac: null, uri, dynamic: true, age: null };
+    ui.state.pairing.peers.push(peer, { ...peer, uri: 'DPP:K:other;;' });
+    await ui.click('Refresh');
+    assert.match(visible(ui.dom), /Waiting.*Changes allowed/);
+    assert.match(visible(ui.dom), /registered.*other/);
+    assert.doesNotMatch(visible(ui.dom), /null|undefined/);
+    await ui.click('Edit');
+    assert.equal(ui.checkbox().checked, true);
+    assert.match(visible(ui.modal), /registered/);
+    await ui.click('Save');
+    assert.equal(ui.calls.filter(([method]) => method === 'updatePeer').length, 1);
+    await ui.click('Edit');
+    ui.checkbox().checked = false;
+    await ui.click('Save');
+    assert.deepEqual(ui.calls.at(-2), ['updatePeer', ui.state.role, 'policy', uri, '-', false]);
+    assert.equal(ui.calls.some(([method]) => method === 'getHostHints'), false);
+});
+
+test('a pinned peer can opt into MAC changes without a new key', async () => {
+    const peer = { mac: null, pinned: '02:00:00:00:00:a0', uri: 'DPP:K:peer;;', age: null, dynamic: false };
+    const ui = await pairingView({ peers: [peer] });
+    assert.match(visible(ui.dom), /02:00:00:00:00:a0.*Waiting.*Fixed/);
+    assert.doesNotMatch(visible(ui.dom), /Upstairs|Authenticated/);
+    await ui.click('Edit');
+    assert.equal(ui.checkbox().checked, false);
+    ui.checkbox().checked = true;
+    await ui.click('Save');
+    assert.deepEqual(ui.calls[1], ['updatePeer', ui.state.role, 'policy', peer.uri, '-', true]);
+});
+
 test('controllers allow multiple agents and replace or remove a specific pin after confirmation', async () => {
-    const peer = { mac: '02:00:00:00:00:a0', uri: 'DPP:K:old;;', age: null };
+    const peer = { mac: '02:00:00:00:00:a0', uri: 'DPP:K:old;;', age: 8, dynamic: true };
     const ui = await pairingView({ controller: true, peers: [peer] });
     assert.ok(ui.button('Add agent'));
     assert.equal((await pairingView({ peers: [peer] })).button('Add controller'), undefined);
@@ -584,16 +627,19 @@ test('controllers allow multiple agents and replace or remove a specific pin aft
     assert.match(visible(ui.modal), /Upstairs/);
     await ui.click('Cancel');
     await ui.click('Replace code');
+    assert.equal(ui.checkbox().checked, true);
     ui.code().value = '02:00:00:00:00:03 DPP:K:new;;';
     await ui.click('Replace public code');
+    ui.code().value = peer.uri;
+    await ui.click('Replace public code');
     assert.deepEqual(ui.calls, [['pairing'], ['getHostHints']]);
-    ui.code().value = peer.mac + ' DPP:K:new;;';
+    ui.code().value = 'DPP:K:new;;';
     await ui.click('Replace public code');
     await ui.click('Remove');
     await ui.click('Remove device');
     assert.deepEqual(ui.calls.filter(([method]) => method === 'updatePeer'), [
-        ['updatePeer', ui.state.role, ui.state.address, 'replace', peer.mac, 'DPP:K:new;;', peer.uri],
-        ['updatePeer', ui.state.role, ui.state.address, 'remove', peer.mac, peer.uri, '-']
+        ['updatePeer', ui.state.role, 'replace', 'DPP:K:new;;', peer.uri, true],
+        ['updatePeer', ui.state.role, 'remove', peer.uri, '-', true]
     ]);
 });
 

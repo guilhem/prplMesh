@@ -1,8 +1,8 @@
 # Manage prplMesh from LuCI
 
 Install **luci-app-prplmesh** on each OpenWrt device that you want to inspect.
-Use [prplMesh 6.2.0-r9](openwrt-apk.md) on every node with LuCI
-**1.0.0-r4**. The app appears under **Network → prplMesh** when
+Use [prplMesh 6.2.0-r15](openwrt-apk.md) on every node with LuCI
+**1.0.0-r7** for key-only pairing. The app appears under **Network → prplMesh** when
 `/etc/config/prplmesh` exists. Use **Network → Wireless** for Wi-Fi
 configuration and **Network → prplMesh** for measurements and voluntary
 band steering. Upgrading LuCI alone leaves older agents able to change Wi-Fi.
@@ -45,10 +45,10 @@ with the transport. If a standalone controller is configured, select
    devices. Apply pending role or bridge changes before copying any codes.
 2. Open **Network → prplMesh → Pairing** on both devices as an administrator.
    Select **Create public code** if necessary. The transport keeps the
-   private key on the device. Each public code contains a bridge MAC address
-   and a DPP URI. Verify both using a trusted connection.
-3. On the [controller](images/luci/pairing.png), copy the public code.
-   On the [remote agent](images/luci/agent-pairing-mobile.png), choose
+   private key on the device. Verify the public code over a trusted connection.
+   Copy the entire code from `DPP:` through the final `;;`.
+3. On the controller, select **Copy public code**.
+   On the remote agent, choose
    **Add controller**, paste the code and confirm. Copy the agent's code
    back to **Add agent** on the controller. Skip the co-located agent.
 4. Choose **Settings → Enable prplMesh** and **Save & Apply** on each
@@ -60,10 +60,23 @@ with the transport. If a standalone controller is configured, select
    means only the registration is known. Check both codes, the bridge
    and service status on each device if this persists.
 
-**Replace code** updates the key for the same bridge MAC. For an address
-change, remove the old registration and add the new one. To unpair, remove
-the device at both ends. These actions update the local list immediately
-and restart a running mesh service. Other agents can briefly reconnect.
+### Allow a device to change its MAC address
+
+Each device sets its own policy for each peer. By default prplMesh saves the
+first authenticated address and requires it on future connections. Existing
+pairings keep their fixed addresses after an upgrade.
+
+If the NanoPi may change its LAN address, open **Pairing** on the WSM20,
+select **Edit** beside the controller, enable **Allow MAC address changes**
+and select **Save**. To allow changes on the WSM20, edit its entry on the
+NanoPi. The option is also available when adding a peer.
+
+The transport accepts a new address only after the peer authenticates with
+its registered DPP key. Refresh **Pairing** to see the authenticated address.
+Clearing the checkbox locks the next authenticated address. Use **Replace
+code** when the peer has a new key. To unpair, remove the device at both ends.
+Saving a change updates the local list immediately and restarts prplMesh
+if enabled. Other agents can briefly reconnect.
 If LuCI reports a restart failure, restart prplMesh and verify the link
 before relying on the new list. The [command-line procedure](openwrt-apk.md#pair-the-wired-nodes-with-dpp)
 uses the same inventory.

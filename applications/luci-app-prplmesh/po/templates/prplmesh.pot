@@ -16,7 +16,7 @@ msgstr ""
 msgid "%d dBm"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:170
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:190
 msgid "%d s ago"
 msgstr ""
 
@@ -77,7 +77,7 @@ msgstr ""
 msgid "Access points"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:165
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:185
 msgid "Actions"
 msgstr ""
 
@@ -85,17 +85,17 @@ msgstr ""
 msgid "Active"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:51
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:179
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:65
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:201
 msgid "Add agent"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:51
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:179
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:65
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:201
 msgid "Add controller"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:147
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:167
 msgid ""
 "Add this code on the controller, then add the controller here. Only exchange "
 "codes with devices you trust."
@@ -119,6 +119,10 @@ msgstr ""
 msgid "All recent decisions have incomplete measurements."
 msgstr ""
 
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:107
+msgid "Allow MAC address changes"
+msgstr ""
+
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:21
 msgid "Another operation is in progress. Try again shortly."
 msgstr ""
@@ -136,7 +140,7 @@ msgid ""
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:168
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:169
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:189
 msgid "Authenticated"
 msgstr ""
 
@@ -146,6 +150,10 @@ msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:28
 msgid "Available airtime"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:54
+msgid "Awaiting authentication"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:184
@@ -175,17 +183,28 @@ msgstr ""
 msgid "Bands"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:56
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:109
+msgid ""
+"By default, prplMesh keeps the first authenticated MAC address. Enable this "
+"option to accept a new address after the device authenticates with the same "
+"key."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:72
 msgid "Cancel"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:142
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:162
 msgid "Cannot read the paired devices file. Check it on this device."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:94
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:191
+msgid "Changes allowed"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:112
 msgid ""
-"Changes take effect immediately and restart prplMesh if it is running. Wi-Fi "
+"Changes take effect immediately and restart prplMesh if enabled. Wi-Fi "
 "settings stay unchanged."
 msgstr ""
 
@@ -283,7 +302,7 @@ msgstr ""
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/prplmesh.js:119
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:159
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:166
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:159
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:179
 msgid "Controller"
 msgstr ""
 
@@ -303,7 +322,7 @@ msgstr ""
 msgid "Copy the selected code manually."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:151
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:171
 msgid "Create public code"
 msgstr ""
 
@@ -324,7 +343,7 @@ msgid "Declined"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:74
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:164
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:184
 msgid "Device"
 msgstr ""
 
@@ -334,6 +353,14 @@ msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:171
 msgid "Disabled"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:193
+msgid "Edit"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:66
+msgid "Edit pairing"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:190
@@ -383,6 +410,10 @@ msgstr ""
 msgid ""
 "Expand a target score to see each criterion on a scale of 0 to 100. Up to 25 "
 "decisions appear from the last 250 local log entries."
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:191
+msgid "Fixed"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:98
@@ -443,11 +474,11 @@ msgid "Interface"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:46
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:161
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:181
 msgid "Keep only one controller on this agent."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:164
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:184
 msgid "Last authenticated traffic"
 msgstr ""
 
@@ -457,7 +488,7 @@ msgid ""
 "interfaces on this radio, including the primary AP if needed."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:164
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:184
 msgid "Link"
 msgstr ""
 
@@ -488,6 +519,10 @@ msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:110
 msgid "Look up device names"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:184
+msgid "MAC policy"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/settings.js:181
@@ -528,7 +563,7 @@ msgstr ""
 msgid "No clients are connected to this device."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:177
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:199
 msgid "No controller registered."
 msgstr ""
 
@@ -546,7 +581,7 @@ msgid ""
 "and access points."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:177
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:199
 msgid "No remote agents registered."
 msgstr ""
 
@@ -562,7 +597,7 @@ msgstr ""
 msgid "Off"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:146
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:166
 msgid ""
 "On each remote agent, add this controller using the code below. Then add "
 "each agent here. The local agent is already included."
@@ -603,7 +638,7 @@ msgstr ""
 msgid "Pairing"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:183
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:205
 msgid ""
 "Pairing is saved locally. Enable prplMesh on both devices to authenticate "
 "the link."
@@ -613,14 +648,12 @@ msgstr ""
 msgid "Pairing is unavailable. Refresh this page to check the current state."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:63
-msgid "Paste the complete public code, including the bridge MAC address."
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:78
+msgid "Paste only the public code beginning with DPP."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:93
-msgid ""
-"Paste the public code copied directly from the other device. Verify its "
-"address before confirming."
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:105
+msgid "Paste the public code copied directly from the other device."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:31
@@ -636,7 +669,8 @@ msgid "Present"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:35
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:53
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:58
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:67
 msgid "Public code"
 msgstr ""
 
@@ -672,33 +706,33 @@ msgstr ""
 msgid "Reduce the score after a declined or failed move."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:181
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:203
 msgid "Refresh"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:145
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:129
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:149
 msgid "Refresh failed. Showing the last known local state."
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:166
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:159
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:179
 msgid "Remote agents"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:173
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:195
 msgid "Remove"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:52
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:66
 msgid "Remove device"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:172
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:194
 msgid "Replace code"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:52
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:66
 msgid "Replace public code"
 msgstr ""
 
@@ -735,7 +769,11 @@ msgstr ""
 msgid "SSID"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:85
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:73
+msgid "Save"
+msgstr ""
+
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:99
 msgid "Saved. Restart prplMesh on this device to apply the change."
 msgstr ""
 
@@ -778,8 +816,8 @@ msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/clients.js:92
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:48
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:139
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:184
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:159
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:206
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/steering.js:171
 #: applications/luci-app-prplmesh/root/usr/share/luci/menu.d/luci-app-prplmesh.json:34
 msgid "Settings"
@@ -862,7 +900,7 @@ msgstr ""
 msgid "The controller uses traffic statistics to verify a move."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:83
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:97
 msgid ""
 "The device list changed but could not be synced to storage. Verify the list "
 "before rebooting."
@@ -882,7 +920,7 @@ msgstr ""
 msgid "The wired bridge has no usable address."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:144
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:164
 msgid "This agent"
 msgstr ""
 
@@ -892,7 +930,7 @@ msgid ""
 "one. Clients decide whether to move."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:144
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:164
 msgid "This controller"
 msgstr ""
 
@@ -900,7 +938,7 @@ msgstr ""
 msgid "This device"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:92
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:104
 msgid ""
 "This device will no longer be trusted. Remove the pairing at the other end "
 "too."
@@ -957,11 +995,11 @@ msgstr ""
 msgid "Update the native prplMesh packages on this device to use DPP pairing."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:68
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:82
 msgid "Use a different device that is not already registered."
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:69
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:83
 msgid "Use a new code from the same device."
 msgstr ""
 
@@ -992,7 +1030,7 @@ msgid "View prplMesh status and administer local mesh settings"
 msgstr ""
 
 #: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/overview.js:168
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:169
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:189
 msgid "Waiting"
 msgstr ""
 
@@ -1008,7 +1046,7 @@ msgstr ""
 msgid "Wired DPP"
 msgstr ""
 
-#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:135
+#: applications/luci-app-prplmesh/htdocs/luci-static/resources/view/prplmesh/pairing.js:155
 msgid "Wired DPP pairing"
 msgstr ""
 

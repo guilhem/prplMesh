@@ -71,38 +71,46 @@ procedure targets the two-node installation. A standalone controller without
 an agent does not register its bridge with the transport.
 
 Use [Pairing in LuCI](luci.md#pair-two-devices) or the commands below.
+Install r15 on both nodes before changing the pairing. Upgrade all native
+components on a node together because the local broker metadata changed.
+Existing address and key pairs continue to work in fixed mode.
 
-On each device, as root, print its **own bridge address and public DPP URI**.
-Replace `br-lan` if the mesh uses another bridge.
+On each device, as root, print its **public DPP URI**.
 
 ```sh
-cat /sys/class/net/br-lan/address
 /usr/libexec/prplmesh/bin/ieee1905_transport --dpp-uri
 ```
 
 The first invocation creates a private P-256 identity on that device in
 `/etc/prplmesh/dpp/key` with mode 0600. Repeating the command prints the same
-URI. Keep the key on its device. Exchange the printed address and URI over a
-trusted administrative channel and verify them before pairing.
+URI. Keep the key on its device. Exchange and verify the printed URIs over a
+trusted administrative channel.
 
 On **each** device, run the following for an initial pairing. Enter the
-**other device's** address and complete public URI when prompted. On the
+**other device's** complete public URI when prompted. On the
 controller, repeat for each remote agent. Skip the co-located agent.
 
 ```sh
 role=agent  # Set role=controller on the combined controller and agent.
-local_mac=$(cat /sys/class/net/br-lan/address)
-printf 'Peer bridge MAC > '
-read -r mac
 printf 'Peer public DPP URI > '
 read -r uri
-/usr/libexec/prplmesh/bin/prplmesh-dpp --dpp-peer "$role" "$local_mac" add "$mac" "$uri" -
+tool=/usr/libexec/prplmesh/bin/prplmesh-dpp
+"$tool" --dpp-peer "$role" add "$uri" - fixed
 ```
 
-Each line pins one unique bridge address and URI. The remote agent accepts
-exactly one controller. The command checks the inventory and updates it
-atomically. For a key change, use `replace "$mac" "$new_uri" "$uri"` in
-place of `add "$mac" "$uri" -`. To remove the pin, use `remove "$mac" "$uri" -`.
+Each registration pins a unique public key. An agent accepts one controller.
+The `fixed` policy saves the first authenticated bridge address. To allow the
+same key to authenticate with a new address, use `dynamic` when adding the
+peer or change an existing registration with the following command.
+
+```sh
+"$tool" --dpp-peer "$role" policy "$uri" - dynamic
+```
+
+Changing the policy back to `fixed` records the next authenticated address.
+For a key change, use `replace "$new_uri" "$uri" fixed` in place of
+`add "$uri" - fixed`. To remove a key, use `remove "$uri" - fixed`.
+The helper validates and atomically updates `/etc/prplmesh/dpp/peers`.
 Keep this directory private when backing up OpenWrt and verify it after
 a firmware upgrade.
 
