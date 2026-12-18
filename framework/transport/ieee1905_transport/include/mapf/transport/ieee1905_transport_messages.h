@@ -19,6 +19,7 @@
 #include <netinet/ether.h>
 
 #include <algorithm>
+#include <array>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -244,6 +245,8 @@ public:
         uint16_t length =
             0; // payload length (including IEEE1905 header, excluding Ethernet header)
         uint64_t received_time = {}; // time since epoch (in seconds) when a packet was received.
+        // Local broker metadata only. Never parsed from a network TLV.
+        std::array<uint8_t, 24> authenticated_agent{};
     };
 
     explicit CmduXxMessage(Type type, std::initializer_list<Frame> frames = {})

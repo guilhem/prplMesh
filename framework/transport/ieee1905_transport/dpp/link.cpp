@@ -147,13 +147,14 @@ bool valid_uri(const std::string &uri)
 }
 
 struct Pin {
-    std::string uri;
+    Mac fixed{};
+    bool dynamic;
     Bytes hash;
     size_t start, size;
 };
 
 struct Inventory {
-    std::map<Mac, Pin> pins;
+    std::map<std::string, Pin> pins;
     std::string text;
     ino_t inode = 0;
 
@@ -177,7 +178,7 @@ struct Inventory {
         return true;
     }
 
-    bool parse(const Identity &id, const Mac &local, bool controller)
+    bool parse(const Identity &id, bool controller)
     {
         if (text.size() > 65536 || text.find('\0') != std::string::npos) {
             return false;
@@ -194,8 +195,10 @@ struct Inventory {
             if (!(row >> address) || address[0] == '#') {
                 continue;
             }
-            if (!(row >> uri) || row >> extra || !parse_mac(address, al) || al == local ||
-                pins.count(al) || !valid_uri(uri)) {
+            // A fixed pin starts unbound. Its first authenticated MAC replaces
+            // "fixed", producing the same record as existing installations.
+            if (!(row >> uri) || row >> extra || !valid_uri(uri) ||
+                (address != "dynamic" && address != "fixed" && !parse_mac(address, al))) {
                 return false;
             }
             Context ctx(connector_new(id.hex, uri.c_str(), controller), connector_free);
@@ -206,11 +209,11 @@ struct Inventory {
             Bytes hash{0x40, 32};
             hash.insert(hash.end(), digest, digest + 32);
             for (const auto &entry : pins) {
-                if (entry.second.hash == hash) {
+                if (entry.second.hash == hash || (al != Mac{} && entry.second.fixed == al)) {
                     return false;
                 }
             }
-            pins.emplace(al, Pin{uri, std::move(hash), start, offset - start});
+            pins.emplace(uri, Pin{al, address == "dynamic", std::move(hash), start, offset - start});
         }
         return input.eof();
     }
@@ -309,14 +312,12 @@ std::string bootstrap_uri(const std::string &path, bool create)
     return ctx ? connector_uri(ctx.get()) : "";
 }
 
-bool update_peer(const std::string &path, const std::string &role, const std::string &local,
-                 const std::string &action, const std::string &peer, const std::string &uri,
-                 const std::string &previous)
+bool update_peer(const std::string &path, const std::string &role, const std::string &action,
+                 const std::string &uri, const std::string &previous, const std::string &policy)
 {
-    Mac self{}, remote{};
-    if ((role != "agent" && role != "controller") || !parse_mac(local, self) ||
-        !parse_mac(peer, remote) || self == remote || !valid_uri(uri) ||
-        (action != "add" && action != "remove" && action != "replace") ||
+    if ((role != "agent" && role != "controller") || !valid_uri(uri) ||
+        (policy != "fixed" && policy != "dynamic") ||
+        (action != "add" && action != "remove" && action != "replace" && action != "policy") ||
         (action == "replace" ? !valid_uri(previous) || previous == uri : previous != "-")) {
         return false;
     }
@@ -328,11 +329,11 @@ bool update_peer(const std::string &path, const std::string &role, const std::st
     // The controller view computes the remote chirp for every row, even
     // while removing excess pins after switching from controller to agent.
     if (dir.fd < 0 || flock(dir.fd, LOCK_EX | LOCK_NB) || !id.load(path, false) ||
-        !saved.read_file(path, action == "add") || !saved.parse(id, self, true)) {
+        !saved.read_file(path, action == "add") || !saved.parse(id, true)) {
         return false;
     }
-    auto row = saved.pins.find(remote);
-    const auto line = mac_string(remote) + " " + uri + "\n";
+    auto row = saved.pins.find(action == "replace" ? previous : uri);
+    auto line = policy + " " + uri + "\n";
     if (action == "add") {
         if (row != saved.pins.end()) {
             return false;
@@ -342,13 +343,16 @@ bool update_peer(const std::string &path, const std::string &role, const std::st
         }
         saved.text += line;
     } else {
-        if (row == saved.pins.end() || row->second.uri != (action == "remove" ? uri : previous)) {
+        if (row == saved.pins.end()) {
             return false;
+        }
+        if (policy == "fixed" && row->second.fixed != Mac{}) {
+            line = mac_string(row->second.fixed) + " " + uri + "\n";
         }
         saved.text.replace(row->second.start, row->second.size, action == "remove" ? "" : line);
     }
     saved.pins.clear();
-    if (!saved.parse(id, self, true) ||
+    if (!saved.parse(id, true) ||
         (role == "agent" && saved.pins.size() > 1 && action != "remove")) {
         return false;
     }
@@ -358,13 +362,15 @@ bool update_peer(const std::string &path, const std::string &role, const std::st
 struct Link::Impl {
     struct Peer {
         std::string uri;
+        // A chirp selects a key, but only the completed handshake binds an
+        // address. Keep the existing session usable during reauthentication.
+        Mac fixed{}, pending{}, active{};
+        bool dynamic = false;
         Context ctx{nullptr, connector_free};
         std::unique_ptr<Eapol> exchange;
         Bytes hash;
         Clock::time_point retry{}, last{};
         time_t authenticated = 0;
-        bool active = false;
-        bool answered = false;
         bool rotate = false;
         uint16_t mid = 0;
     };
@@ -374,17 +380,17 @@ struct Link::Impl {
     Identity id;
     Protection protection;
     Key gtk{};
-    std::map<Mac, Peer> peers;
+    std::vector<Peer> peers;
     uint16_t mid = 0;
     bool valid = false;
 
-    std::string state;
+    std::string directory, state;
     ino_t inode = 0;
     Clock::time_point next_report{};
     bool changed = false;
 
     Impl(const Mac &mac, bool master, const std::string &path, const std::string &state_path)
-        : local(mac), controller(master), state(state_path)
+        : local(mac), controller(master), directory(path), state(state_path)
     {
         if (!state.empty()) {
             unlink(state.c_str());
@@ -395,14 +401,19 @@ struct Link::Impl {
             return;
         }
         Inventory inventory;
-        if (!inventory.read_file(path, false) || !inventory.parse(id, local, master) ||
+        if (!inventory.read_file(path, false) || !inventory.parse(id, master) ||
             inventory.pins.empty() || (!master && inventory.pins.size() != 1)) {
             return;
         }
-        for (auto &[al, pin] : inventory.pins) {
-            auto &peer = peers[al];
-            peer.uri   = std::move(pin.uri);
-            peer.hash  = std::move(pin.hash);
+        for (auto &[uri, pin] : inventory.pins) {
+            if (pin.fixed == local) {
+                return;
+            }
+            auto &peer   = peers.emplace_back();
+            peer.uri     = uri;
+            peer.hash    = std::move(pin.hash);
+            peer.fixed   = pin.fixed;
+            peer.dynamic = pin.dynamic;
         }
         inode = inventory.inode;
         valid = true;
@@ -415,6 +426,16 @@ struct Link::Impl {
         }
     }
 
+    Peer *active_peer(const Mac &remote)
+    {
+        for (auto &p : peers) {
+            if (p.active != Mac{} && p.active == remote) {
+                return &p;
+            }
+        }
+        return nullptr;
+    }
+
     // /proc/uptime uses CLOCK_BOOTTIME too. The UI checks PID, local AL
     // and inventory inode before using any of the reported timestamps.
     void report()
@@ -424,9 +445,10 @@ struct Link::Impl {
         }
         std::string data = std::to_string(getpid()) + " " + mac_string(local) + " " +
                            std::to_string(inode) + "\n";
-        for (const auto &[al, peer] : peers) {
-            if (peer.active && peer.authenticated) {
-                data += mac_string(al) + " " + std::to_string(peer.authenticated) + "\n";
+        for (const auto &peer : peers) {
+            if (peer.active != Mac{} && peer.authenticated) {
+                data += mac_string(peer.active) + " " + std::to_string(peer.authenticated) + " " +
+                        peer.uri + "\n";
             }
         }
         if (!replace_file(state, data)) {
@@ -482,7 +504,7 @@ struct Link::Impl {
         p.exchange.reset();
         p.ctx.reset(connector_new(id.hex, p.uri.c_str(), controller));
         p.retry = Clock::now() + 10s;
-        p.answered = false;
+        p.pending = {};
         p.rotate = false;
     }
 
@@ -517,13 +539,38 @@ struct Link::Impl {
             // A rebooted agent loses its multicast counter. Give the group
             // fresh key material before accepting its first new Search.
             Key next{};
-            p.rotate = p.active;
+            p.rotate = p.active != Mac{};
             if ((!p.rotate || RAND_bytes(next.data(), next.size()) == 1) &&
                 p.exchange->start(p.rotate ? next : gtk, 1, out)) {
                 frame(src, eapol, out, send);
             }
             OPENSSL_cleanse(next.data(), next.size());
         }
+    }
+
+    bool learn(Peer &p, const Mac &src)
+    {
+        // Serialize first-use pinning with LuCI. A concurrent inventory
+        // update supersedes this session, even if it kept the same key.
+        File dir{open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+        Inventory saved;
+        if (dir.fd < 0 || flock(dir.fd, LOCK_EX | LOCK_NB) || !saved.read_file(directory, false) ||
+            saved.inode != inode || !saved.parse(id, controller)) {
+            return false;
+        }
+        auto row = saved.pins.find(p.uri);
+        if (row == saved.pins.end() || row->second.dynamic || row->second.fixed != Mac{}) {
+            return false;
+        }
+        saved.text.replace(row->second.start, row->second.size, mac_string(src) + " " + p.uri + "\n");
+        struct stat st{};
+        if (saved.text.size() > 65536 || !replace_file(directory + "/peers", saved.text, dir.fd) ||
+            fstatat(dir.fd, "peers", &st, AT_SYMLINK_NOFOLLOW)) {
+            return false;
+        }
+        inode = st.st_ino;
+        p.fixed = src;
+        return true;
     }
 
     void handshake(const Mac &src, Peer &p, const Bytes &in, const Send &send)
@@ -533,21 +580,30 @@ struct Link::Impl {
             return;
         }
         if (p.exchange->established()) {
+            if (!p.dynamic && p.fixed == Mac{} && !learn(p, src)) {
+                p.exchange.reset();
+                return;
+            }
             if (controller && p.rotate) {
                 // Commit rotation only after a valid M4. Other agents must
                 // repeat wired onboarding before resuming protected traffic.
                 gtk = p.exchange->gtk();
-                for (auto &[mac, other] : peers) {
-                    if (mac != src) {
-                        other.active = false;
+                for (auto &other : peers) {
+                    if (&other != &p) {
+                        protection.erase(other.active);
+                        other.active = {};
+                        other.pending = {};
                         other.exchange.reset();
                         other.ctx.reset();
-                        protection.erase(mac);
                     }
                 }
             }
+            if (p.active != Mac{} && p.active != src) {
+                protection.erase(p.active);
+            }
             protection.install(src, p.exchange->tk(), p.exchange->gtk(), p.exchange->gtk_id());
-            p.active = true;
+            p.active = src;
+            p.pending = {};
             contact(p);
             changed = true;
             report();
@@ -565,6 +621,23 @@ Link::Link(const Mac &local, bool controller, const std::string &path, const std
 Link::~Link() = default;
 bool Link::ready() const { return impl->valid; }
 
+bool Link::active(const Mac &remote) const
+{
+    return impl->active_peer(remote) != nullptr;
+}
+
+std::array<uint8_t, 24> Link::agent_identity(const Mac &remote) const
+{
+    std::array<uint8_t, 24> tag{};
+    const auto *peer = impl->active_peer(remote);
+    if (impl->controller && peer) {
+        // Skip the chirp flags and length. Only an authenticated agent
+        // contributes a stable local identity across AL address changes.
+        std::copy_n(peer->hash.begin() + 2, tag.size(), tag.begin());
+    }
+    return tag;
+}
+
 void Link::tick(const Send &send)
 {
     if (!ready()) {
@@ -575,16 +648,17 @@ void Link::tick(const Send &send)
         impl->report();
     }
     if (impl->controller) {
-        for (auto &entry : impl->peers) {
-            if (now >= entry.second.retry) {
-                entry.second.ctx.reset();
-                entry.second.exchange.reset();
+        for (auto &p : impl->peers) {
+            if (now >= p.retry) {
+                p.pending = {};
+                p.ctx.reset();
+                p.exchange.reset();
             }
         }
         return;
     }
-    auto &p = impl->peers.begin()->second;
-    if (now < p.retry || (p.active && now < p.last + 180s)) {
+    auto &p = impl->peers.front();
+    if (now < p.retry || (p.active != Mac{} && now < p.last + 180s)) {
         return;
     }
     impl->begin(p);
@@ -596,12 +670,12 @@ void Link::tick(const Send &send)
 
 bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
 {
-    auto it = impl->peers.find(src);
-    if (!ready() || it == impl->peers.end() || (dst != impl->local && dst != group) ||
+    if (!ready() || src == Mac{} || src == impl->local || (src[0] & 1) ||
+        (dst != impl->local && dst != group) ||
         m.size() < 11 || m.size() > UINT16_MAX) {
         return false;
     }
-    auto &p = it->second;
+    auto &peers = impl->peers;
     auto type = word(m, 2);
     auto now = Clock::now();
     if (type == search || type == response) {
@@ -610,8 +684,19 @@ bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
             return false;
         }
         if (!hash.empty()) {
-            if (hash != p.hash) {
+            // Both the Search and its Response carry the agent's chirp.
+            // An agent has exactly one pinned controller key.
+            auto it = std::find_if(peers.begin(), peers.end(),
+                                   [&](auto &p) { return p.hash == hash; });
+            if (it == peers.end() || (it->fixed != Mac{} && it->fixed != src)) {
                 return false;
+            }
+            auto &p = *it;
+            for (const auto &other : peers) {
+                if (&other != &p && (other.fixed == src || other.active == src ||
+                                     (other.pending == src && now < other.retry))) {
+                    return false;
+                }
             }
             Bytes al, profile, security;
             if (!fields(m, 0xb3, profile) || profile != Bytes{3}) {
@@ -620,32 +705,36 @@ bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
             if (impl->controller && type == search && dst == group && now >= p.retry &&
                 fields(m, 1, al) && al == Bytes(src.begin(), src.end())) {
                 impl->begin(p);
+                p.pending = src;
                 p.mid = word(m, 4);
                 impl->announce(p, src, send);
                 impl->authenticate(src, p, {}, send);
             } else if (!impl->controller && type == response && dst == impl->local &&
-                       word(m, 4) == p.mid && now < p.retry && p.ctx &&
+                       word(m, 4) == p.mid && now < p.retry && p.ctx && p.pending == Mac{} &&
                        fields(m, 0xa9, security) && security == Bytes{0, 0, 0}) {
-                p.answered = true;
+                p.pending = src;
             }
             return false;
         }
     }
     if (type == direct || type == eapol) {
+        auto it = std::find_if(peers.begin(), peers.end(),
+                               [&](auto &p) { return p.pending == src && now < p.retry; });
         Bytes data;
-        if (now >= p.retry || dst == group || (!impl->controller && !p.answered) ||
+        if (it == peers.end() || dst == group ||
             !fields(m, type == direct ? dpp_frame : eapol_frame, data) ||
             data.empty() || m.size() != data.size() + 14) {
             return false;
         }
         if (type == direct) {
-            impl->authenticate(src, p, data, send);
+            impl->authenticate(src, *it, data, send);
         } else {
-            impl->handshake(src, p, data, send);
+            impl->handshake(src, *it, data, send);
         }
         return false;
     }
-    if (!p.active || !impl->protection.open(src, dst, m) || !permitted(m)) {
+    auto *peer = impl->active_peer(src);
+    if (!peer || !impl->protection.open(src, dst, m) || !permitted(m)) {
         return false;
     }
     // A group member must never claim a different AL identity in discovery.
@@ -661,7 +750,7 @@ bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
     // Only pairwise encrypted traffic proves this specific peer is live.
     // Reliable unicast copies of notifications are authenticated by the group.
     if (type != response && type != 1 && type != 0x8025 && dst != group) {
-        impl->contact(p);
+        impl->contact(*peer);
     }
     return true;
 }
@@ -671,10 +760,10 @@ bool Link::transmit(const Mac &src, const Mac &dst, Bytes &m)
     if (!ready() || src != impl->local || !permitted(m)) {
         return false;
     }
-    auto active = [&dst](const auto &entry) {
-        return (dst == group || entry.first == dst) && entry.second.active;
+    auto matches = [&dst](const auto &p) {
+        return p.active != Mac{} && (dst == group || p.active == dst);
     };
-    return std::any_of(impl->peers.begin(), impl->peers.end(), active) &&
+    return std::any_of(impl->peers.begin(), impl->peers.end(), matches) &&
            impl->protection.seal(src, dst, m);
 }
 } // namespace mesh_dpp

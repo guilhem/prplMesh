@@ -179,7 +179,7 @@ void Ieee1905Transport::handle_vlan_configuration_request_message(
                                                                   "selection.");
 }
 
-bool Ieee1905Transport::send_packet_to_broker(Packet &packet)
+bool Ieee1905Transport::send_packet_to_broker(Packet &packet, const std::array<uint8_t, 24> &agent)
 {
     // Create and fill an CmduRxMessage to be sent to the broker
     CmduRxMessage msg;
@@ -191,6 +191,7 @@ bool Ieee1905Transport::send_packet_to_broker(Packet &packet)
     msg.metadata()->if_type       = packet.src_if_type;
     msg.metadata()->if_index      = packet.src_if_index;
     msg.metadata()->length        = packet.payload.iov_len;
+    msg.metadata()->authenticated_agent = agent;
     msg.metadata()->received_time = std::chrono::duration_cast<std::chrono::seconds>(
                                         std::chrono::system_clock::now().time_since_epoch())
                                         .count();

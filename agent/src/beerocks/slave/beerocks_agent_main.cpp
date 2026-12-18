@@ -569,6 +569,18 @@ static int run_beerocks_slave(beerocks::config_file::sConfigSlave &beerocks_slav
             beerocks::os_utils::touch_pid_file(pid_file_path);
             touch_time_stamp_timeout = std::chrono::steady_clock::now() +
                                        std::chrono::seconds(beerocks::TOUCH_PID_TIMEOUT_SECONDS);
+#ifdef PRPLMESH_PROCD
+            // procd will start a fresh agent and register the new AL with the transport.
+            const auto al = beerocks::AgentDB::get()->bridge.mac;
+            std::string current;
+            if (al != beerocks::net::network_utils::ZERO_MAC &&
+                beerocks::net::network_utils::linux_iface_get_mac(beerocks_slave_conf.bridge_iface,
+                                                                   current) &&
+                al != tlvf::mac_from_string(current)) {
+                LOG(WARNING) << "Bridge MAC changed, restarting agent";
+                break;
+            }
+#endif
         }
 
         // Check if all son_slave are still running and break on error.

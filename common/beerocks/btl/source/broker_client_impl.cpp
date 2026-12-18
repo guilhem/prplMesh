@@ -301,6 +301,7 @@ void BrokerClientImpl::handle_message(const beerocks::transport::messages::Messa
 
     cmdu_rx.received_time = std::chrono::time_point<std::chrono::system_clock>(
         std::chrono::seconds(cmdu_rx_msg->metadata()->received_time));
+    cmdu_rx.authenticated_agent = cmdu_rx_msg->metadata()->authenticated_agent;
 
     // Set the rest of fields to notify
     uint32_t iface_index = cmdu_rx_msg->metadata()->if_index;

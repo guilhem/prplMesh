@@ -337,7 +337,7 @@ private:
         messages::InterfaceConfigurationRequestMessage &msg);
     void handle_al_mac_addr_configuration_message(messages::AlMacAddressConfigurationMessage &msg);
     void handle_vlan_configuration_request_message(messages::VlanConfigurationRequestMessage &msg);
-    bool send_packet_to_broker(Packet &packet);
+    bool send_packet_to_broker(Packet &packet, const std::array<uint8_t, 24> &agent = {});
     uint16_t get_next_message_id();
 
     //

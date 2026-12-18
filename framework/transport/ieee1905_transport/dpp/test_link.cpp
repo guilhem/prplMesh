@@ -21,6 +21,7 @@ void check(bool ok, int line)
 }
 #define CHECK(expr) check((expr), __LINE__)
 constexpr Mac ap{2, 0, 0, 0, 0, 1}, gateway{2, 0, 0, 0, 0, 2}, stranger{2, 0, 0, 0, 0, 3};
+const std::array<uint8_t, 24> no_identity{};
 const Bytes query{0, 0, 0, 2, 0, 1, 0, 0x80, 0, 0, 0};
 
 struct Directory {
@@ -35,10 +36,16 @@ struct Directory {
         uri = bootstrap_uri(path);
         CHECK(uri.find("DPP:") == 0 && uri == bootstrap_uri(path, false));
     }
-    void pin(const char *mac, const std::string &key)
+    void pin(const char *policy, const std::string &key)
     {
-        std::ofstream(path + "/peers") << mac << " " << key << "\n";
+        std::ofstream(path + "/peers") << policy << " " << key << "\n";
         CHECK(chmod((path + "/peers").c_str(), 0600) == 0);
+    }
+    std::string record() const
+    {
+        std::string row;
+        CHECK(std::getline(std::ifstream(path + "/peers"), row).good());
+        return row;
     }
     ~Directory()
     {
@@ -53,63 +60,77 @@ struct Directory {
 void inventory()
 {
     Directory local, first, second, third;
-    const char *self = "02:00:00:00:00:01", *one = "02:00:00:00:00:02";
-    const char *two = "02:00:00:00:00:03", *three = "02:00:00:00:00:04";
     auto file = local.path + "/peers";
-    auto change = [&](const char *action, const char *mac, const std::string &uri,
-                      const std::string &previous = "-", const char *role = "agent") {
-        return update_peer(local.path, role, self, action, mac, uri, previous);
+    auto change = [&](const char *action, const std::string &uri,
+                      const std::string &previous = "-", const char *role = "agent",
+                      const char *policy = "fixed") {
+        return update_peer(local.path, role, action, uri, previous, policy);
     };
-    CHECK(!change("add", self, first.uri));
-    CHECK(!change("add", "01:80:c2:00:00:13", first.uri));
-    CHECK(!change("add", one, local.uri));
-    CHECK(!change("add", one, first.uri + "\n#"));
-    CHECK(!change("add", one, "DPP:K:invalid;;"));
-    CHECK(!change("add", one, "DPP:K:!;" + first.uri.substr(4)));
-    CHECK(!change("add", one, first.uri.substr(0, first.uri.size() - 1) + "K:a;;"));
-    CHECK(!change("add", one, first.uri.substr(0, first.uri.size() - 2) + "!;;"));
-    CHECK(!change("add", one, first.uri, "-", "invalid"));
-    CHECK(!change("remove", one, first.uri));
+    CHECK(!change("add", local.uri));
+    CHECK(!change("add", first.uri + "\n#"));
+    CHECK(!change("add", "DPP:K:invalid;;"));
+    CHECK(!change("add", "DPP:K:!;" + first.uri.substr(4)));
+    CHECK(!change("add", first.uri.substr(0, first.uri.size() - 1) + "K:a;;"));
+    CHECK(!change("add", first.uri.substr(0, first.uri.size() - 2) + "!;;"));
+    CHECK(!change("add", first.uri, "-", "invalid"));
+    CHECK(!change("add", first.uri, "-", "agent", "unknown"));
+    CHECK(!change("remove", first.uri));
     CHECK(access(file.c_str(), F_OK) == -1);
-    CHECK(change("add", one, first.uri));
+    CHECK(change("add", first.uri));
     struct stat saved{}, current{};
     CHECK(!stat(file.c_str(), &saved) && (saved.st_mode & 0777) == 0600);
-    CHECK(!change("add", two, second.uri)); // agent has one controller
-    CHECK(!change("add", one, second.uri, "-", "controller"));
-    CHECK(!change("add", two, first.uri, "-", "controller"));
-    CHECK(!change("remove", one, second.uri));
-    CHECK(!change("replace", one, third.uri, second.uri));
+    CHECK(!change("add", second.uri)); // agent has one controller
+    CHECK(!change("policy", second.uri));
+    CHECK(!change("add", first.uri, "-", "controller"));
+    CHECK(!change("remove", second.uri));
+    CHECK(!change("replace", third.uri, second.uri));
     CHECK(!stat(file.c_str(), &current) && current.st_ino == saved.st_ino);
 
     int lock = open(local.path.c_str(), O_DIRECTORY | O_RDONLY);
     CHECK(lock >= 0 && !flock(lock, LOCK_EX));
-    CHECK(!change("replace", one, second.uri, first.uri));
+    CHECK(!change("replace", second.uri, first.uri));
     CHECK(!close(lock));
-    CHECK(change("replace", one, second.uri, first.uri));
+    CHECK(change("replace", second.uri, first.uri));
     CHECK(!stat(file.c_str(), &current) && current.st_ino != saved.st_ino);
-    CHECK(!change("replace", one, third.uri, first.uri));
-    CHECK(change("add", two, first.uri, "-", "controller"));
-    CHECK(change("add", three, third.uri, "-", "controller"));
+    CHECK(!change("replace", third.uri, first.uri));
+    CHECK(change("add", first.uri, "-", "controller"));
+    CHECK(change("add", third.uri, "-", "controller"));
     CHECK(!Link(ap, false, local.path, "").ready());
     CHECK(Link(ap, true, local.path, "").ready());
-    CHECK(change("remove", two, first.uri));
-    CHECK(change("remove", three, third.uri));
+    CHECK(change("remove", first.uri));
+    CHECK(change("remove", third.uri));
     CHECK(Link(ap, false, local.path, "").ready());
-    CHECK(change("remove", one, second.uri));
+    CHECK(change("remove", second.uri));
+    CHECK(!Link(ap, false, local.path, "").ready());
+
+    local.pin("02:00:00:00:00:02", first.uri);
+    CHECK(Link(ap, false, local.path, "").ready());
+    CHECK(!Link(gateway, false, local.path, "").ready());
+    CHECK(change("replace", third.uri, first.uri));
+    CHECK(local.record() == "02:00:00:00:00:02 " + third.uri);
+    CHECK(change("policy", third.uri, "-", "agent", "dynamic"));
+    CHECK(local.record() == "dynamic " + third.uri);
+    CHECK(change("policy", third.uri));
+    CHECK(local.record() == "fixed " + third.uri);
+    local.pin("02:00:00:00:00:02", first.uri);
+    std::ofstream(file, std::ios::app) << "02:00:00:00:00:02 " << second.uri << "\n";
+    CHECK(!Link(ap, true, local.path, "").ready());
+    local.pin("01:80:c2:00:00:13", first.uri);
     CHECK(!Link(ap, false, local.path, "").ready());
 
     std::ofstream(file) << "# local comment\nbroken\n";
-    CHECK(!change("add", one, first.uri));
+    CHECK(!change("add", first.uri));
     std::ofstream(file) << "# local comment\n";
-    CHECK(!chmod(file.c_str(), 0666) && !change("add", one, first.uri));
-    CHECK(!chmod(file.c_str(), 0600) && change("add", one, first.uri));
+    CHECK(!chmod(file.c_str(), 0666) && !change("add", first.uri));
+    CHECK(!chmod(file.c_str(), 0600) && change("add", first.uri));
     std::string comment;
     CHECK(std::getline(std::ifstream(file), comment) && comment == "# local comment");
     CHECK(!unlink(file.c_str()) && !symlink("key", file.c_str()));
-    CHECK(!change("add", one, first.uri));
+    CHECK(!change("add", first.uri));
 }
 
-void verify_state(const std::string &path, const std::string &state)
+void verify_state(const std::string &path, const std::string &state, const std::string &uri,
+                  const std::string &address = "02:00:00:00:00:01")
 {
     struct stat pins{}, info{};
     CHECK(!stat((path + "/peers").c_str(), &pins));
@@ -117,13 +138,13 @@ void verify_state(const std::string &path, const std::string &state)
     std::ifstream input(state);
     long pid;
     unsigned long long inode;
-    std::string local, peer, extra;
+    std::string local, peer, key, extra;
     time_t seen;
     timespec now{};
     CHECK(!clock_gettime(CLOCK_BOOTTIME, &now));
-    CHECK((input >> pid >> local >> inode >> peer >> seen) && !(input >> extra));
+    CHECK((input >> pid >> local >> inode >> peer >> seen >> key) && key == uri && !(input >> extra));
     CHECK(pid == getpid() && inode == pins.st_ino && seen > 0 && seen <= now.tv_sec);
-    CHECK(local == "02:00:00:00:00:02" && peer == "02:00:00:00:00:01");
+    CHECK(local == "02:00:00:00:00:02" && peer == address);
 }
 
 struct Packet {
@@ -131,11 +152,15 @@ struct Packet {
     Bytes data;
 };
 
-bool enroll(Link &agent, Link &controller, int corrupt)
+bool enroll(Link &agent, Link &controller, int corrupt, Mac agent_mac = ap,
+            Mac controller_mac = gateway, int switch_source = 0,
+            const std::function<void()> &before_m4 = {})
 {
     std::deque<Packet> wire;
-    auto from_agent = [&](const Mac &dst, const Bytes &m) { wire.push_back({ap, dst, m}); };
-    auto from_controller = [&](const Mac &dst, const Bytes &m) { wire.push_back({gateway, dst, m}); };
+    auto from_agent = [&](const Mac &dst, const Bytes &m) { wire.push_back({agent_mac, dst, m}); };
+    auto from_controller = [&](const Mac &dst, const Bytes &m) {
+        wire.push_back({controller_mac, dst, m});
+    };
     agent.tick(from_agent);
     int index = 0;
     while (!wire.empty()) {
@@ -145,20 +170,123 @@ bool enroll(Link &agent, Link &controller, int corrupt)
         if (corrupt == index) {
             pkt.data[pkt.data.size() - 4] ^= 1;
         }
-        if (pkt.src == ap) {
+        if (index == switch_source) {
+            pkt.src = stranger;
+        }
+        if (index == 14 && before_m4) {
+            before_m4();
+        }
+        if (pkt.dst == controller_mac || (pkt.dst[0] & 1)) {
             CHECK(!controller.receive(pkt.src, pkt.dst, pkt.data, from_controller));
         } else {
             CHECK(!agent.receive(pkt.src, pkt.dst, pkt.data, from_agent));
         }
     }
     auto msg = query;
-    return controller.transmit(gateway, ap, msg);
+    return controller.transmit(controller_mac, agent_mac, msg);
+}
+
+void first_use()
+{
+    Directory a, c, other;
+    const auto state = c.dir + "/state";
+    a.pin("fixed", c.uri);
+    c.pin("fixed", a.uri);
+    {
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
+        CHECK(!enroll(agent, master, 13));
+        CHECK(!master.active(ap) && !agent.active(gateway));
+        CHECK(a.record() == "fixed " + c.uri && c.record() == "fixed " + a.uri);
+        CHECK(access(state.c_str(), F_OK) == -1);
+    }
+    {
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
+        CHECK(enroll(agent, master, 0));
+        CHECK(master.agent_identity(ap) != no_identity);
+        CHECK(agent.agent_identity(gateway) == no_identity);
+        CHECK(a.record() == "02:00:00:00:00:02 " + c.uri);
+        CHECK(c.record() == "02:00:00:00:00:01 " + a.uri);
+        verify_state(c.path, state, a.uri);
+    }
+    {
+        Link moved(stranger, false, a.path, ""), master(gateway, true, c.path, "");
+        CHECK(!enroll(moved, master, 0, stranger));
+        Link agent(ap, false, a.path, ""), changed(stranger, true, c.path, "");
+        CHECK(!enroll(agent, changed, 0, ap, stranger));
+    }
+    // A concurrent key replacement wins over an in-flight first pairing.
+    c.pin("fixed", a.uri);
+    Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
+    CHECK(update_peer(c.path, "controller", "replace", other.uri, a.uri, "fixed"));
+    CHECK(!enroll(agent, master, 0));
+    CHECK(!master.active(ap) && c.record() == "fixed " + other.uri);
+    CHECK(access(state.c_str(), F_OK) == -1);
+}
+
+void dynamic_addresses()
+{
+    Directory a, c, other;
+    const auto state = c.dir + "/state";
+    a.pin("dynamic", c.uri);
+    c.pin("dynamic", a.uri);
+    for (int step : {1, 2, 3, 4, 11, 12, 13, 14}) {
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
+        CHECK(!enroll(agent, master, 0, ap, gateway, step));
+        CHECK(!master.active(ap) && !master.active(stranger));
+        CHECK(access(state.c_str(), F_OK) == -1);
+    }
+    // A different authorized key cannot use a reserved or active address.
+    other.pin("dynamic", c.uri);
+    CHECK(update_peer(c.path, "controller", "add", other.uri, "-", "dynamic"));
+    {
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, "");
+        CHECK(!enroll(agent, master, 4));
+        Link conflict(ap, false, other.path, "");
+        CHECK(!enroll(conflict, master, 0));
+    }
+    {
+        Link agent(ap, false, a.path, ""), master(gateway, true, c.path, state);
+        CHECK(enroll(agent, master, 0));
+        const auto tag = master.agent_identity(ap);
+        CHECK(tag != no_identity && master.agent_identity(stranger) == no_identity);
+        Link conflict(ap, false, other.path, "");
+        // The original link still transmits, but no second agent enrolled.
+        CHECK(enroll(conflict, master, 0) && !conflict.active(gateway));
+        CHECK(master.agent_identity(ap) == tag);
+        sleep(1);
+        Link moved(stranger, false, a.path, "");
+        bool pending = false;
+        auto before_m4 = [&] {
+            pending = true;
+            CHECK(master.active(ap) && !master.active(stranger));
+            CHECK(master.agent_identity(stranger) == no_identity);
+            verify_state(c.path, state, a.uri);
+            auto msg = query;
+            CHECK(agent.transmit(ap, gateway, msg));
+            CHECK(master.receive(ap, gateway, msg, {}));
+        };
+        CHECK(enroll(moved, master, 0, stranger, gateway, 0, before_m4));
+        CHECK(pending && !master.active(ap) && master.active(stranger));
+        CHECK(master.agent_identity(ap) == no_identity && master.agent_identity(stranger) == tag);
+        verify_state(c.path, state, a.uri, "02:00:00:00:00:03");
+        auto msg = query;
+        CHECK(!master.transmit(gateway, ap, msg));
+        CHECK(agent.transmit(ap, gateway, msg) && !master.receive(ap, gateway, msg, {}));
+        msg = query;
+        CHECK(moved.transmit(stranger, gateway, msg) && master.receive(stranger, gateway, msg, {}));
+    }
+    Link agent(ap, false, a.path, ""), changed(stranger, true, c.path, "");
+    CHECK(enroll(agent, changed, 0, ap, stranger));
+    CHECK(agent.active(stranger) && !agent.active(gateway));
+    CHECK(a.record() == "dynamic " + c.uri && c.record() == "dynamic " + a.uri);
 }
 } // namespace
 
 int main()
 {
     inventory();
+    first_use();
+    dynamic_addresses();
     Directory a, c, wrong;
     const auto state = c.dir + "/state";
     CHECK(!Link(ap, false, a.path, "").ready());
@@ -178,7 +306,7 @@ int main()
     auto msg = query;
     CHECK(!master.transmit(gateway, ap, msg));
     CHECK(enroll(agent, master, 0));
-    verify_state(c.path, state);
+    verify_state(c.path, state, a.uri);
     auto drop = [](const Mac &, const Bytes &) { CHECK(false); };
     CHECK(!agent.receive(gateway, ap, msg, drop));
     CHECK(master.transmit(gateway, ap, msg) && msg[8] == 0xac);

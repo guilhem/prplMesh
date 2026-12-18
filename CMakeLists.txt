@@ -193,6 +193,9 @@ option (ENABLE_AMXB_LOGS "Trace AMXB data model operations in wbapi (requires US
 
 # Platform specific flags
 if (TARGET_PLATFORM STREQUAL "openwrt")
+    if (PRPLMESH_STOCK_OPENWRT_UCI)
+        add_compile_definitions(PRPLMESH_PROCD)
+    endif()
 
     option(PRPLMESH_DM_MAPPER "prplMesh DataModel Mapper package enabled" OFF)
     if(PRPLMESH_DM_MAPPER)

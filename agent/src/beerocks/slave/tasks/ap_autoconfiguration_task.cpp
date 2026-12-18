@@ -101,6 +101,7 @@ void ApAutoConfigurationTask::work()
         // Repeat discovery after a lost response or controller restart. Old MIDs
         // cannot advance the new exchange.
         LOG(WARNING) << "DPP BSS enrolment timed out, retrying discovery";
+        db->controller_info = {};
         m_state = State::DISCOVER;
         break;
     case State::DISCOVER:

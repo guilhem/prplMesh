@@ -169,9 +169,8 @@ int main(int argc, char *argv[])
             std::cout << uri << std::endl;
             return 0;
         }
-        if (argc == 8 && action == "--dpp-peer") {
-            return mesh_dpp::update_peer(path, argv[2], argv[3], argv[4], argv[5], argv[6],
-                                         argv[7]) ? 0 : 1;
+        if (argc == 7 && action == "--dpp-peer") {
+            return mesh_dpp::update_peer(path, argv[2], argv[3], argv[4], argv[5], argv[6]) ? 0 : 1;
         }
         return 2;
     }
