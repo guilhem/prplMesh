@@ -693,7 +693,7 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
     EXPECT_EQ(7, seen->channel);
     EXPECT_EQ(127, seen->rcpi);
     EXPECT_EQ(48, seen->rsni);
-    EXPECT_EQ(255U, seen->start_tsf);
+    EXPECT_EQ(255U, seen->tsf.start);
     EXPECT_EQ(seen, sta->get_steering_beacon_since(since));
     EXPECT_EQ(nullptr, sta->get_steering_beacon_since(seen->received + std::chrono::seconds(1)));
 
@@ -705,7 +705,7 @@ TEST_F(DbBeaconObservation, accepts_remote_center_and_primary_but_not_overlappin
     report().op_class() = 131;
     EXPECT_EQ(131, observe()->op_class);
     EXPECT_EQ(5, seen->channel);
-    EXPECT_EQ(256U, seen->start_tsf);
+    EXPECT_EQ(256U, seen->tsf.start);
 }
 
 TEST_F(DbBeaconObservation, rejects_unknown_or_unrelated_reports)
@@ -749,13 +749,34 @@ TEST_F(DbBeaconObservation, same_bss_refresh_preserves_tsf_until_a_new_associati
     m_db->set_station_bss(sta, sta->get_bss());
     ASSERT_TRUE(sta->get_steering_beacon_since({}));
     ASSERT_NO_FATAL_FAILURE(receive(1));
-    EXPECT_EQ(255U, observe()->start_tsf);
+    EXPECT_EQ(255U, observe()->tsf.start);
 
     // A join notification resets measurements even if the previous disconnect was missed.
     sta->clear_cross_rssi();
     EXPECT_FALSE(sta->get_steering_beacon_since({}));
     ASSERT_TRUE(observe());
-    EXPECT_EQ(1U, sta->get_steering_beacon_since({})->start_tsf);
+    EXPECT_EQ(1U, sta->get_steering_beacon_since({})->tsf.start);
+}
+
+TEST_F(DbBeaconObservation, requires_advancing_parent_tsf_when_start_time_is_missing)
+{
+    receive(0);
+    EXPECT_FALSE(observe());
+    report().parent_tsf() = htonl(htole32(0xfffffff0));
+    ASSERT_TRUE(observe());
+    EXPECT_EQ(0xfffffff0U, observe()->tsf.parent);
+    report().parent_tsf() = htonl(htole32(0x20));
+    EXPECT_EQ(0x20U, observe()->tsf.parent);
+    auto received = observe()->received;
+    report().parent_tsf() = htonl(htole32(0xfffffff0));
+    EXPECT_EQ(received, observe()->received);
+    report().parent_tsf() = htonl(htole32(0x80000020));
+    EXPECT_EQ(received, observe()->received);
+    receive(42);
+    EXPECT_EQ(42U, observe()->tsf.start);
+    receive(0);
+    report().parent_tsf() = htonl(htole32(0x30));
+    EXPECT_EQ(42U, observe()->tsf.start);
 }
 
 TEST_F(DbBeaconObservation, duplicates_and_older_reports_do_not_refresh_the_observation)
@@ -966,8 +987,11 @@ protected:
 
     void btm(BTM::eBTMStatusCode status)
     {
-        uint8_t buf[256]{};
-        ieee1905_1::CmduMessageTx reply(buf, sizeof(buf));
+        // Header, BTM report with an optional six-byte target, then the end-of-message TLV.
+        const size_t frame_size = status == BTM::ACCEPT ? 33 : 27;
+        uint8_t buf[34]{};
+        buf[frame_size] = 0xa5;
+        ieee1905_1::CmduMessageTx reply(buf, frame_size);
         ASSERT_TRUE(reply.create(1, Message::CLIENT_STEERING_BTM_REPORT_MESSAGE));
         auto report = reply.addClass<BTM>();
         ASSERT_TRUE(report);
@@ -978,6 +1002,8 @@ protected:
             ASSERT_TRUE(report->set_target_bssid(target->bssid));
         }
         ASSERT_TRUE(reply.finalize());
+        ASSERT_EQ(frame_size, reply.getMessageLength());
+        EXPECT_EQ(0xa5, buf[frame_size]);
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
         steering->handle_ieee1905_1_msg(sender, rx);
@@ -1002,6 +1028,22 @@ TEST(SteeringPolicy, validates_relative_weights_and_gain)
         EXPECT_FALSE(policy.load());
     }
     unsetenv("PRPLMESH_STEERING_min_gain");
+}
+
+TEST_F(Voluntary, stale_inventory_cannot_reverse_a_fast_transition)
+{
+    ASSERT_EQ(sta, m_db->add_station(remote, sta->mac, target->bssid));
+    const auto generation = sta->association_generation();
+    EXPECT_FALSE(m_db->restore_station(sender, sta->mac, source->bssid));
+    EXPECT_EQ(target, sta->get_bss());
+    EXPECT_EQ(remote, sta->al_mac);
+    EXPECT_EQ(generation, sta->association_generation());
+
+    m_db->set_station_bss(sta, source);
+    sta->al_mac = sender;
+    sta->state = beerocks::STATE_DISCONNECTED;
+    ASSERT_EQ(sta, m_db->restore_station(remote, sta->mac, target->bssid));
+    EXPECT_EQ(target, sta->get_bss());
 }
 
 TEST_F(Voluntary, preference_can_move_an_idle_client_and_hysteresis_can_keep_it)
@@ -1417,7 +1459,8 @@ TEST_F(Voluntary, matches_steering_error_to_source_mid_and_station)
 TEST_F(Voluntary, refusal_is_not_a_legacy_failure_and_starts_cooldown)
 {
     ASSERT_NO_FATAL_FAILURE(offer());
-    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    btm(BTM::REJECT_STA_BSS_CANDIDATE_LIST_PROVIDED);
+    EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
     advance(299);
     EXPECT_EQ(3U, queries);
     EXPECT_EQ(0U, steering->successes());

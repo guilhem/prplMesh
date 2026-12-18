@@ -402,7 +402,7 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
     }
 
     for (const auto &reported_neighbor_mac : reported_neighbor_al_macs) {
-        if (!database.get_agent(reported_neighbor_mac) &&
+        if (!database.m_agents.get(reported_neighbor_mac) &&
             recently_reported_neighbors.find(reported_neighbor_mac) ==
                 recently_reported_neighbors.end()) {
 
@@ -440,7 +440,7 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
 
             // Sometimes MAC addresses belonging to a 1905 device are reported as non1905 neighbors
             // by some Agents. Discard the "false" neighbors.
-            if (database.get_agent(neighbor_al_mac)) {
+            if (database.m_agents.get(neighbor_al_mac)) {
                 LOG(DEBUG) << "MAC " << neighbor_al_mac << " belongs to an agent";
                 continue;
             }
@@ -791,7 +791,7 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         if (existing != previous_connected.end() && existing->second == bssid) {
             continue;
         }
-        auto station = database.add_station(agent.al_mac, mac, bssid);
+        auto station = database.restore_station(agent.al_mac, mac, bssid);
         if (!station || !station->get_bss()) {
             continue;
         }

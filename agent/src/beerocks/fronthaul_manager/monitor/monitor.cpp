@@ -7,6 +7,7 @@
  */
 
 #include "monitor.h"
+#include "../ap_manager/beacon_report.h"
 
 #include <bcl/beerocks_cmdu_client_factory_factory.h>
 #include <bcl/beerocks_timer_factory_impl.h>
@@ -623,15 +624,7 @@ bool Monitor::monitor_fsm()
             }
         }
 
-        if (pending_11k_events.size() > 0) {
-            for (auto it = pending_11k_events.begin(); it != pending_11k_events.end();) {
-                if (std::chrono::milliseconds(5000) <= (now - it->second.timestamp)) {
-                    it = pending_11k_events.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-        }
+        m_beacon_dialogs.expire(now);
 
         if (!mon_db.is_last_poll()) {
             return true;
@@ -1594,16 +1587,10 @@ void Monitor::handle_cmdu_vs_message(ieee1905_1::CmduMessageRx &cmdu_rx)
             return;
         }
 
-        sEvent11k event_11k = {tlvf::mac_to_string(request->params().sta_mac),
-                               tlvf::mac_to_string(request->params().bssid), dialog_token,
-                               std::chrono::steady_clock::now(), beerocks_header->id()};
-
-        // USED IN TESTS
-        LOG(DEBUG) << "inserting " << +request->params().expected_reports_count
-                   << " RRM_EVENT_BEACON_REP_RXED event(s) to the pending list";
-        for (int i = 0; i < request->params().expected_reports_count; i++) {
-            pending_11k_events.insert(std::make_pair("RRM_EVENT_BEACON_REP_RXED", event_11k));
-        }
+#ifdef BEACON_REPORTS_FROM_MONITOR
+        m_beacon_dialogs.remember(request->params().sta_mac, sta_node->get_vap_id(), dialog_token,
+                                  beerocks_header->id(), BeaconDialogs::Clock::now());
+#endif
         break;
     }
     case beerocks_message::ACTION_MONITOR_CLIENT_CHANNEL_LOAD_11K_REQUEST: {
@@ -1940,100 +1927,33 @@ bool Monitor::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
 
     } break;
 
-    case Event::RRM_Beacon_Request_Status: {
-
-        auto hal_data = static_cast<bwl::SBeaconRequestStatus11k *>(data);
-        auto sta_mac  = tlvf::mac_to_string((sMacAddr &)hal_data->sta_mac);
-
-        LOG(INFO) << "Received beacon measurement request status for STA: " << sta_mac
-                  << ", dialog_token: " << int(hal_data->dialog_token)
-                  << ", ack: " << int(hal_data->ack);
-
-        // TODO: If ack == 0, remove the request?
-
-        // Update the dialog token for the STA
-        bool found     = false;
-        auto event_map = pending_11k_events.equal_range("RRM_EVENT_BEACON_REP_RXED");
-        for (auto it = event_map.first; it != event_map.second; it++) {
-            auto &req = it->second;
-            if (req.sta_mac == sta_mac) {
-                req.dialog_token = hal_data->dialog_token;
-                LOG(INFO) << "Updated dialog_token for STA: " << sta_mac;
-                found = true;
-                break;
-            }
-        }
-
-        if (!found) {
-            LOG(WARNING) << "Received 11k request status for STA: " << sta_mac
-                         << ", but no request was sent...";
-        }
-
-    } break;
-
-    case Event::RRM_Beacon_Response: {
-        /* TODO: The AP Manager already handles all the related stuff for
-         * Beacon Metrics Response, remove this case.
-         */
+    case Event::RRM_Beacon_Request_Status:
+        // TX status is not a measurement and must not reassign another request's token.
         break;
 
-        auto hal_data = static_cast<bwl::SBeaconResponse11k *>(data);
-        LOG(INFO) << "Received beacon measurement response on BSSID: "
-                  << (sMacAddr &)hal_data->bssid
-                  << ", dialog_token: " << int(hal_data->dialog_token);
-        auto bssid_str = tlvf::mac_to_string((sMacAddr &)hal_data->bssid);
-
-        // TODO: Can be changed to iterator loop?
-        auto event_map = pending_11k_events.equal_range("RRM_EVENT_BEACON_REP_RXED");
-        for (auto it = event_map.first; it != event_map.second;) {
-            if (((it->second.dialog_token == hal_data->dialog_token) ||
-                 (hal_data->dialog_token == 0)) &&
-                ((it->second.bssid.empty()) || (it->second.bssid == bssid_str) ||
-                 (it->second.bssid == beerocks::net::network_utils::WILD_MAC_STRING))) {
-
-                auto id = it->second.id;
-
-                auto response = message_com::create_vs_message<
-                    beerocks_message::cACTION_MONITOR_CLIENT_BEACON_11K_RESPONSE>(cmdu_tx, id);
-                if (response == nullptr) {
-                    LOG(ERROR) << "Failed building cACTION_MONITOR_CLIENT_BEACON_11K_RESPONSE "
-                                  "message!";
-                    break;
-                }
-
-                // TODO: TEMPORARY CONVERSION!
-                response->params().channel                  = hal_data->channel;
-                response->params().op_class                 = hal_data->op_class;
-                response->params().dialog_token             = hal_data->dialog_token;
-                response->params().measurement_token        = hal_data->measurement_token;
-                response->params().rep_mode                 = hal_data->rep_mode;
-                response->params().phy_type                 = hal_data->phy_type;
-                response->params().frame_type               = hal_data->frame_type;
-                response->params().rcpi                     = hal_data->rcpi;
-                response->params().rsni                     = hal_data->rsni;
-                response->params().ant_id                   = hal_data->ant_id;
-                response->params().duration                 = hal_data->duration;
-                response->params().parent_tsf               = hal_data->parent_tsf;
-                response->params().start_time               = hal_data->start_time;
-                response->params().new_ch_width             = hal_data->new_ch_width;
-                response->params().new_ch_center_freq_seg_0 = hal_data->new_ch_center_freq_seg_0;
-                response->params().new_ch_center_freq_seg_1 = hal_data->new_ch_center_freq_seg_1;
-                response->params().use_optional_wide_band_ch_switch =
-                    hal_data->use_optional_wide_band_ch_switch;
-                tlvf::mac_from_array(hal_data->sta_mac.oct, response->params().sta_mac);
-                tlvf::mac_from_array(hal_data->bssid.oct, response->params().bssid);
-
-                it = pending_11k_events.erase(it);
-                LOG(INFO) << "Sending beacon measurement response on BSSID: "
-                          << response->params().bssid << " to task_id: " << id;
-
-                send_cmdu(cmdu_tx);
-                break;
-            } else {
-                ++it;
-            }
+    case Event::RRM_Beacon_Response: {
+#ifdef BEACON_REPORTS_FROM_MONITOR
+        const auto *response = static_cast<const bwl::SBeaconResponse11k *>(data);
+        if (!response || response->rep_mode) {
+            break;
         }
-
+        sMacAddr sta{};
+        tlvf::mac_from_array(response->sta_mac.oct, sta);
+        uint16_t collection;
+        if (!m_beacon_dialogs.lookup(sta, response->vap_id, response->dialog_token,
+                                    BeaconDialogs::Clock::now(), collection)) {
+            break;
+        }
+        if (!cmdu_tx.create(collection, ieee1905_1::eMessageType::BEACON_METRICS_RESPONSE_MESSAGE)) {
+            return false;
+        }
+        auto tlv = cmdu_tx.addClass<wfa_map::tlvBeaconMetricsResponse>();
+        if (!tlv) {
+            return false;
+        }
+        tlv->associated_sta_mac() = sta;
+        return append_beacon_report(*tlv, *response) && send_cmdu(cmdu_tx);
+#endif
     } break;
 
     case Event::Interface_Connected_OK:

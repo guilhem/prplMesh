@@ -148,7 +148,7 @@ void CapabilityReportingTask::handle_client_capability_query(ieee1905_1::CmduMes
                 client_found             = true;
                 response_bssid           = client_it->second.bssid;
                 association_frame        = client_it->second.association_frame.data();
-                association_frame_length = client_it->second.association_frame_length;
+                association_frame_length = client_it->second.association_frame.size();
             }
         }
     }
@@ -174,7 +174,7 @@ void CapabilityReportingTask::handle_client_capability_query(ieee1905_1::CmduMes
             return;
         }
 
-        LOG(ERROR) << "Association frame is empty for client mac: " << client_mac;
+        LOG(DEBUG) << "Association frame unavailable for client mac: " << client_mac;
         failure_reason = wfa_map::tlvErrorCode::CLIENT_CAPABILITY_REPORT_UNSPECIFIED_FAILURE;
     } else {
         LOG(ERROR) << "Client capability not found mac: " << client_mac;

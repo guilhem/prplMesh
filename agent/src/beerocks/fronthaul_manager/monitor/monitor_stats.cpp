@@ -64,16 +64,10 @@ void monitor_stats::add_request(uint16_t id, uint8_t sync, const sMacAddr &sta_m
 void monitor_stats::send_hostap_measurements(const sMeasurementsRequest &request,
                                              const monitor_radio_node::SRadioStats &radio_stats)
 {
-    auto response = message_com::create_vs_message<
-        beerocks_message::cACTION_MONITOR_HOSTAP_STATS_MEASUREMENT_RESPONSE>(cmdu_tx);
+    using Response = beerocks_message::cACTION_MONITOR_HOSTAP_STATS_MEASUREMENT_RESPONSE;
+    auto response  = message_com::create_vs_message<Response>(cmdu_tx, request.message_id);
     if (!response) {
         LOG(ERROR) << "Failed building cACTION_MONITOR_HOSTAP_STATS_MEASUREMENT_RESPONSE message!";
-        return;
-    }
-
-    auto beerocks_header = message_com::get_beerocks_header(cmdu_tx);
-    if (!beerocks_header) {
-        LOG(ERROR) << "Failed getting beerocks_header!";
         return;
     }
 
@@ -134,8 +128,7 @@ void monitor_stats::send_hostap_measurements(const sMeasurementsRequest &request
 
         if (elements_to_allocate == sta_count) {
             m_slave_client->send_cmdu(cmdu_tx);
-            response = message_com::create_vs_message<
-                beerocks_message::cACTION_MONITOR_HOSTAP_STATS_MEASUREMENT_RESPONSE>(cmdu_tx);
+            response = message_com::create_vs_message<Response>(cmdu_tx, request.message_id);
             if (!response) {
                 LOG(ERROR) << "Failed building "
                               "cACTION_MONITOR_HOSTAP_STATS_MEASUREMENT_RESPONSE message!";
@@ -165,7 +158,6 @@ void monitor_stats::send_hostap_measurements(const sMeasurementsRequest &request
         sta_count++;
     }
 
-    beerocks_header->actionhdr()->id() = request.message_id;
     m_slave_client->send_cmdu(cmdu_tx);
 }
 

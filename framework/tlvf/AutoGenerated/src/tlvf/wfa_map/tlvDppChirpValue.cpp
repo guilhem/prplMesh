@@ -59,6 +59,7 @@ bool tlvDppChirpValue::alloc_dest_sta_mac() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_dest_sta_mac->struct_init(); }
     m_dest_sta_mac_allocated = true;
     return true;
 }
@@ -181,7 +182,6 @@ bool tlvDppChirpValue::init()
     if ((m_flags->enrollee_mac_address_present) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_dest_sta_mac->struct_init(); }
     m_hash_length = reinterpret_cast<uint8_t*>(m_buff_ptr__);
     if (!m_parse__) *m_hash_length = 0;
     if (!buffPtrIncrementSafe(sizeof(uint8_t))) {

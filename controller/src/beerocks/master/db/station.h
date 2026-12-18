@@ -11,6 +11,7 @@
 
 #include <bcl/beerocks_defines.h>
 #include <bcl/network/network_utils.h>
+#include <bcl/son/steering_beacon.h>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -175,7 +176,7 @@ public:
     // Keep unsolicited EasyMesh observations separate from solicited roaming measurements.
     struct sBeaconObservation {
         std::chrono::steady_clock::time_point received;
-        uint64_t start_tsf;
+        son::BeaconTime tsf;
         sMacAddr bssid;
         uint8_t op_class;
         uint8_t channel;

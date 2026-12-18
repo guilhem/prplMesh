@@ -11,6 +11,7 @@
 #include "../backhaul_manager/backhaul_manager.h"
 #include "../helpers/media_type.h"
 #include "../son_slave_thread.h"
+#include "../gate/client_inventory.h"
 #include "../gate/dpp_enrolment.h"
 
 #include <bcl/network/network_utils.h>
@@ -28,7 +29,6 @@
 
 #include <tlvf/wfa_map/tlvAgentApMldConfiguration.h>
 #include <tlvf/wfa_map/tlvApOperationalBSS.h>
-#include <tlvf/wfa_map/tlvAssociatedClients.h>
 #include <tlvf/wfa_map/tlvAssociatedStaMldConfigurationReport.h>
 #include <tlvf/wfa_map/tlvBackhaulStaMldConfiguration.h>
 #include <tlvf/wfa_map/tlvBackhaulStaRadioCapabilities.h>
@@ -1090,55 +1090,7 @@ bool TopologyTask::add_ap_operational_bss_tlv()
 bool TopologyTask::add_associated_clients_tlv()
 {
     auto db = AgentDB::get();
-
-    std::shared_ptr<wfa_map::tlvAssociatedClients> clients;
-    const auto now = std::chrono::steady_clock::now();
-    for (const auto radio : db->get_radios_list()) {
-        if (!radio) {
-            continue;
-        }
-        for (const auto &bss : radio->front.bssids) {
-            if (!gate::advertised_bss(*radio, bss)) {
-                continue;
-            }
-            if (std::none_of(radio->associated_clients.begin(), radio->associated_clients.end(),
-                             [&](const auto &sta) { return sta.second.bssid == bss.mac; })) {
-                continue;
-            }
-            if (!clients) {
-                clients = m_cmdu_tx.addClass<wfa_map::tlvAssociatedClients>();
-                if (!clients) {
-                    return false;
-                }
-            }
-            auto entry = clients->create_bss_list();
-            if (!entry) {
-                return false;
-            }
-            entry->bssid() = bss.mac;
-            for (const auto &sta : radio->associated_clients) {
-                if (sta.second.bssid != bss.mac) {
-                    continue;
-                }
-                auto info = entry->create_clients_associated_list();
-                if (!info) {
-                    return false;
-                }
-                auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-                                   now - sta.second.association_time).count();
-                info->mac() = sta.first;
-                info->time_since_last_association_sec() =
-                    elapsed < 0 || elapsed > UINT16_MAX ? UINT16_MAX : elapsed;
-                if (!entry->add_clients_associated_list(info)) {
-                    return false;
-                }
-            }
-            if (!clients->add_bss_list(entry)) {
-                return false;
-            }
-        }
-    }
-    return true;
+    return gate::add_associated_clients(m_cmdu_tx, db->get_radios_list());
 }
 
 bool TopologyTask::add_backhaul_sta_radio_capabilities()

@@ -8,7 +8,7 @@ int main()
 {
     for (auto cmd : {"STATUS", "PING", "GET_CONFIG", "STA-FIRST", "STA-NEXT 02:00:00:00:00:01",
                      "STA 02:00:00:00:00:01", "REQ_BEACON 02:00:00:00:00:01 req_mode=00 5101",
-                     "BSS_TM_REQ 02:00:00:00:00:01 pref=1 neighbor=02:00:00:00:00:02,0,131,5,0"}) {
+                     "BSS_TM_REQ 02:00:00:00:00:01 pref=1 neighbor=02:00:00:00:00:02,3,131,5,0,0301ff"}) {
         assert(allowed_control_request(cmd));
     }
     for (auto cmd : {"UPDATE ", "RELOAD", "ENABLE", "DISABLE", "SET channel 44", "CHAN_SWITCH 5 5220",

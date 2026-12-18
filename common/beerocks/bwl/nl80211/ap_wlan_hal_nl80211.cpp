@@ -301,9 +301,9 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
         cmd += " valid_int=" + std::to_string(params.valid_int_btt);
     }
 
-    // Target BSSID
-    cmd += std::string() + " neighbor=" + tlvf::mac_to_string(params.bssid) + ",0," +
-           std::to_string(params.oper_class) + "," + std::to_string(params.chan) + ",0";
+    // The client just reported this reachable BSS. Give it maximum candidate preference.
+    cmd += " neighbor=" + tlvf::mac_to_string(params.bssid) + ",3," +
+           std::to_string(params.oper_class) + "," + std::to_string(params.chan) + ",0,0301ff";
 
     // Send command
     if (!wpa_ctrl_send_msg(cmd, m_radio_info.available_vaps[params.vap_id].bss)) {
@@ -519,14 +519,16 @@ bool ap_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
         // Initialize the message
         memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION));
 
-        if (vap_id < 0) {
+        const auto vap = m_radio_info.available_vaps.find(vap_id);
+        if (vap == m_radio_info.available_vaps.end()) {
             LOG(ERROR) << "Invalid vap_id " << vap_id;
             return false;
         }
 
-        std::string src_mac      = parsed_obj[bwl::EVENT_KEYLESS_PARAM_MAC];
+        const auto &src_mac      = parsed_obj[bwl::EVENT_KEYLESS_PARAM_MAC];
         msg->params.vap_id       = vap_id;
         msg->params.mac          = tlvf::mac_from_string(src_mac);
+        msg->params.bssid        = tlvf::mac_from_string(vap->second.mac);
         msg->params.capabilities = {};
 
         //init the freq band cap with the target radio freq band info
@@ -535,35 +537,26 @@ bool ap_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
             (son::wireless_utils::which_freq_type(m_radio_info.vht_center_freq) ==
              beerocks::eFreqType::FREQ_24G);
 
-        auto assoc_frame_type = assoc_frame::AssocReqFrame::UNKNOWN;
-
-        if (m_latest_assoc_frame.find(src_mac) == m_latest_assoc_frame.end()) {
-            LOG(WARNING) << "STA-CONNECTED without previously receiving a (re-)association frame!";
-            msg->params.association_frame_length = 0;
-        } else {
-            // Add the latest association frame
-            // PPM-1718: parse the association frame and make sure it belongs to the right MAC address.
-            auto &frame_info  = m_latest_assoc_frame[src_mac];
-            msg->params.bssid = frame_info->bssid;
-            auto &frame_body  = frame_info->data;
-            // Add the latest association frame
-            std::copy(frame_body.begin(), frame_body.end(), msg->params.association_frame);
-            msg->params.association_frame_length = frame_body.size();
-            assoc_frame_type                     = assoc_frame::AssocReqFrame::ASSOCIATION_REQUEST;
-            if (frame_info->type == eManagementFrameType::REASSOCIATION_REQUEST) {
-                assoc_frame_type = assoc_frame::AssocReqFrame::REASSOCIATION_REQUEST;
+        // Stock hostapd may report only AP-STA-CONNECTED. Never attach a
+        // cached request from a different VAP or reuse it on a later roam.
+        auto cached = m_latest_assoc_frame.find(src_mac);
+        if (cached != m_latest_assoc_frame.end()) {
+            auto frame = std::move(cached->second);
+            m_latest_assoc_frame.erase(cached);
+            if (frame->bssid == msg->params.bssid && !frame->data.empty() &&
+                frame->data.size() <= sizeof(msg->params.association_frame)) {
+                std::copy(frame->data.begin(), frame->data.end(), msg->params.association_frame);
+                msg->params.association_frame_length = frame->data.size();
+                const auto type = frame->type == eManagementFrameType::REASSOCIATION_REQUEST
+                                      ? assoc_frame::AssocReqFrame::REASSOCIATION_REQUEST
+                                      : assoc_frame::AssocReqFrame::ASSOCIATION_REQUEST;
+                auto request = assoc_frame::AssocReqFrame::parse(
+                    msg->params.association_frame, msg->params.association_frame_length, type);
+                if (!son::assoc_frame_utils::get_station_capabilities_from_assoc_frame(
+                        request, msg->params.capabilities)) {
+                    LOG(WARNING) << "Unable to parse station capabilities for " << src_mac;
+                }
             }
-        }
-
-        auto assoc_frame = assoc_frame::AssocReqFrame::parse(
-            msg->params.association_frame, msg->params.association_frame_length, assoc_frame_type);
-
-        auto res = son::assoc_frame_utils::get_station_capabilities_from_assoc_frame(
-            assoc_frame, msg->params.capabilities);
-        if (!res) {
-            LOG(ERROR) << "Failed to get station capabilities.";
-        } else {
-            son::wireless_utils::print_station_capabilities(msg->params.capabilities);
         }
 
         // Add the message to the queue

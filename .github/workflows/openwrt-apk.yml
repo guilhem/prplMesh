@@ -143,11 +143,11 @@ jobs:
           pattern: unsigned-*
           merge-multiple: true
           path: ${{ runner.temp }}/input
-      - name: Check out the signed r8 baseline
+      - name: Check out the signed r9 baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: guilhem/prplMesh
-          ref: b3bd5c7550f039ae4e0585f0652c2e4fa6726731
+          ref: d1b6f797c2e7a4fa10a36aad0b1cae2b88068fe8
           path: previous
           persist-credentials: false
       - name: Install packaging and emulation prerequisites

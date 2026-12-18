@@ -630,10 +630,12 @@ private:
      * @brief Process client association information from notification and store in database.
      * Handles both MLO and legacy (non-MLO) clients internally.
      *
+     * @param radio Radio identified by the reporting AP manager.
      * @param notification_in Pointer to the client associated notification
      * @return true on success, false on failure
      */
     bool process_client_association(
+        AgentDB::sRadio &radio,
         const std::shared_ptr<beerocks_message::cACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION>
             notification_in);
     bool set_client_wds_iface(AgentDB::sRadio &radio, const sMacAddr &client_mac,

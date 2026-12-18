@@ -43,6 +43,7 @@ agent_monitoring_task::agent_monitoring_task(db &database_, ieee1905_1::CmduMess
                                              task_pool &tasks_, const std::string &task_name_)
     : task(task_name_), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_)
 {
+    database.assign_agent_monitoring_task_id(id);
 }
 
 void agent_monitoring_task::work()
@@ -70,6 +71,8 @@ bool agent_monitoring_task::handle_ieee1905_1_msg(const sMacAddr &src_mac,
         agent->inventory_pending = true;
         break;
     }
+#ifdef ENABLE_NBAPI
+    // Only the NBAPI event history needs its own topology and AP statistics snapshots.
     case ieee1905_1::eMessageType::TOPOLOGY_RESPONSE_MESSAGE: {
         start_agent_monitoring(src_mac, cmdu_rx);
         break;
@@ -79,6 +82,7 @@ bool agent_monitoring_task::handle_ieee1905_1_msg(const sMacAddr &src_mac,
         save_radio_statistics(src_mac, cmdu_rx);
         break;
     }
+#endif
     default: {
         return false;
     }
@@ -90,6 +94,9 @@ void agent_monitoring_task::handle_event(int event_type, void *obj)
 {
     switch (event_type) {
     case (DISCONNECTED): {
+        if (!NBAPI_ON) {
+            return;
+        }
         if (!obj) {
             LOG(ERROR) << "Missing required Agent MAC";
             return;
@@ -151,10 +158,6 @@ bool agent_monitoring_task::start_agent_monitoring(const sMacAddr &src_mac,
         LOG(ERROR) << "Failed to add " << agent_connected_event_path << ".Neighbor";
         return false;
     }
-    if (database.get_agent_monitoring_task_id() == db::TASK_ID_NOT_FOUND) {
-        database.assign_agent_monitoring_task_id(id);
-    }
-
     return true;
 }
 

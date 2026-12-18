@@ -72,13 +72,12 @@ public:
             std::make_shared<beerocks_header>(tlv->payload(), tlv->payload_length(), false);
         if (!hdr)
             return nullptr;
-        if (!hdr->addClass<beerocks_message::cACTION_HEADER>())
-            return nullptr;
-        if (!hdr->addClass<T>())
+        auto header = hdr->addClass<beerocks_message::cACTION_HEADER>();
+        if (!header)
             return nullptr;
 
         beerocks_message::eAction action = beerocks_message::eAction::ACTION_NONE;
-        auto action_op                   = hdr->getClass<T>()->get_action_op();
+        auto action_op                   = T::get_action_op();
         if (typeid(action_op) == typeid(beerocks_message::eActionOp_1905_VS))
             action = beerocks_message::eAction::ACTION_1905_VS;
         else if (typeid(action_op) == typeid(beerocks_message::eActionOp_CONTROL))
@@ -102,9 +101,12 @@ public:
             return nullptr;
         }
 
-        hdr->actionhdr()->action()    = (beerocks_message::eAction)action;
-        hdr->actionhdr()->action_op() = action_op;
-        hdr->actionhdr()->id()        = id;
+        // Adding the payload finalizes the header and converts its ID to network order.
+        header->action()    = action;
+        header->action_op() = action_op;
+        header->id()        = id;
+        if (!hdr->addClass<T>())
+            return nullptr;
         tlv->addInnerClassList(hdr);
 
         return hdr;

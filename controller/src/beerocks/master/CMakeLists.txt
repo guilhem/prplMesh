@@ -16,6 +16,10 @@ file(GLOB controller_vbss ${VBSS_PATH}/*.cpp)
 
 if (ENABLE_NBAPI)
     file(GLOB controller_actions ${ACTION_PATH}/*.cpp)
+else()
+    list(REMOVE_ITEM controller_tasks_sources
+        ${MODULE_PATH}/tasks/ieee1905_task.cpp
+        ${MODULE_PATH}/tasks/ieee1905_query_sender_impl.cpp)
 endif()
 
 if (USE_PRPLMESH_WHM)

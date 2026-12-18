@@ -1064,6 +1064,8 @@ public:
     std::shared_ptr<Station>
     add_station(const sMacAddr &al_mac, const sMacAddr &mac,
                 const sMacAddr &parent_mac = beerocks::net::network_utils::ZERO_MAC);
+    std::shared_ptr<Station> restore_station(const sMacAddr &al_mac, const sMacAddr &mac,
+                                             const sMacAddr &bssid);
     void set_station_bss(std::shared_ptr<Station> station,
                          std::shared_ptr<Agent::sRadio::sBss> bss);
 

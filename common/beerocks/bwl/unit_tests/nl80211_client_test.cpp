@@ -140,6 +140,19 @@ TEST(nl80211_client_test, interval_utilization_discards_missing_reset_and_cross_
     EXPECT_EQ(0, sample(5975, 200, 80));
     EXPECT_EQ(0, sample(5975, 210, 220));
     EXPECT_EQ(0, sample(5975, 220, 100));
+    EXPECT_EQ(1, sample(5975, 1318, 104));
+    EXPECT_EQ(0, sample(5975, 2318, 104));
+    EXPECT_EQ(1, sample(5975, 3318, 105));
+
+    // An omitted busy counter must not create a zero baseline for the next interval.
+    survey.data.back()               = {};
+    survey.data.back().in_use        = true;
+    survey.data.back().frequency_mhz = 5975;
+    survey.data.back().time_on_ms    = 4318;
+    EXPECT_EQ(0, survey.sample_utilization(previous));
+    EXPECT_EQ(0, sample(5975, 5318, 105));
+    EXPECT_EQ(0, sample(5975, 6318, 0));
+    EXPECT_EQ(1, sample(5975, 7318, 1));
 }
 
 TEST(nl80211_client_test, voluntary_btm_requires_live_sae_and_extended_capability_bit_19)

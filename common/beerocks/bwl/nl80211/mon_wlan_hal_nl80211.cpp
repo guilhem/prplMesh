@@ -7,6 +7,7 @@
  */
 
 #include "mon_wlan_hal_nl80211.h"
+#include "beacon_measurement.h"
 
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
@@ -432,15 +433,12 @@ bool mon_wlan_hal_nl80211::sta_beacon_11k_request(const std::string &vap_iface_n
     LOG(DEBUG) << __func__ << " - " << cmd;
 
     // Send the command
-    parsed_obj_map_t reply;
-    if (!wpa_ctrl_send_msg(cmd, reply, vap_iface_name)) {
-        LOG(ERROR) << __func__ << " failed";
+    char *reply = nullptr;
+    if (!wpa_ctrl_send_msg(cmd, &reply, vap_iface_name) || !reply) {
         return false;
     }
-
-    dialog_token = 0; //tmp_int;
-
-    return true;
+    dialog_token = beacon_token(reply);
+    return dialog_token != 0;
 }
 
 bool mon_wlan_hal_nl80211::channel_scan_trigger(int dwell_time_msec,
@@ -587,97 +585,15 @@ bool mon_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
 
     case Event::RRM_Beacon_Response: {
 
-        // Allocate response object
-        auto resp_buff = ALLOC_SMART_BUFFER(sizeof(SBeaconResponse11k));
-        auto resp      = reinterpret_cast<SBeaconResponse11k *>(resp_buff.get());
-        LOG_IF(!resp, FATAL) << "Memory allocation failed!";
-
-        // Initialize the message
-        memset(resp_buff.get(), 0, sizeof(SBeaconResponse11k));
-
-        // STA Mac Address
-        tlvf::mac_from_string(resp->sta_mac.oct, parsed_obj["_mac"]);
-
-        // Dialog token and rep_mode
-        resp->dialog_token = beerocks::string_utils::stoi(parsed_obj["_arg0"]);
-        resp->rep_mode     = beerocks::string_utils::stoi(parsed_obj["_arg1"]);
-
-        // Parse the report
-        auto report = parsed_obj["_arg2"];
-        if (report.length() < 52) {
-            LOG(WARNING) << "Invalid 11k report length!";
-            break;
+        auto response = std::make_shared<SBeaconResponse11k>();
+        if (vap_id < 0 || !beerocks::net::network_utils::is_valid_mac(parsed_obj["_mac"]) ||
+            !decode_beacon(parsed_obj["_arg0"], parsed_obj["_arg1"], parsed_obj["_arg2"],
+                           *response)) {
+            break; // Includes ordinary empty, incapable and refused reports.
         }
-
-        // TODO: Check for argument validity and use a safer stoi version
-        int idx = 0;
-
-        // op_class
-        resp->op_class = std::strtoul(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // channel
-        resp->channel = std::strtoul(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // start_time
-        resp->start_time = std::strtoull(report.substr(idx, 16).c_str(), 0, 16);
-        resp->start_time = be64toh(resp->start_time);
-        idx += 16;
-
-        // measurement_duration
-        resp->duration = std::strtoul(report.substr(idx, 4).c_str(), 0, 16);
-        resp->duration = be16toh(resp->duration);
-        idx += 4;
-
-        // phy_type
-        resp->phy_type = std::strtoul(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // rcpi
-        resp->rcpi = std::strtol(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // rsni
-        resp->rsni = std::strtol(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // bssid
-        resp->bssid.oct[0] = std::strtoul(report.substr(idx + 0, 2).c_str(), 0, 16);
-        resp->bssid.oct[1] = std::strtoul(report.substr(idx + 2, 2).c_str(), 0, 16);
-        resp->bssid.oct[2] = std::strtoul(report.substr(idx + 4, 2).c_str(), 0, 16);
-        resp->bssid.oct[3] = std::strtoul(report.substr(idx + 6, 2).c_str(), 0, 16);
-        resp->bssid.oct[4] = std::strtoul(report.substr(idx + 8, 2).c_str(), 0, 16);
-        resp->bssid.oct[5] = std::strtoul(report.substr(idx + 10, 2).c_str(), 0, 16);
-        idx += 12;
-
-        // ant_id
-        resp->ant_id = std::strtoul(report.substr(idx, 2).c_str(), 0, 16);
-        idx += 2;
-
-        // parent_tsf
-        resp->parent_tsf = std::strtoull(report.substr(idx, 8).c_str(), 0, 16);
-        idx += 8;
-
-        // TODO: Ignore everything else?
-        // WLAN_BEACON_REPORT_SUBELEM_FRAME_BODY == 01
-        // frame_body.length = ??
-
-        LOG(DEBUG) << "Beacon Response:" << std::endl
-                   << "  op_class = " << int(resp->op_class) << std::endl
-                   << "  channel = " << int(resp->channel) << std::endl
-                   << "  start_time = " << int(resp->start_time) << std::endl
-                   << "  duration = " << int(resp->duration) << std::endl
-                   << "  phy_type = " << int(resp->phy_type) << std::endl
-                   << "  rcpi = " << int(resp->rcpi) << std::endl
-                   << "  rsni = " << int(resp->rsni) << std::endl
-                   << "  bssid = " << resp->bssid.oct << std::endl
-                   << "  ant_id = " << int(resp->ant_id) << std::endl
-                   << "  parent_tfs = " << int(resp->parent_tsf);
-
-        // Add the message to the queue
-        event_queue_push(event, resp_buff);
-
+        response->vap_id = vap_id;
+        tlvf::mac_from_string(response->sta_mac.oct, parsed_obj["_mac"]);
+        event_queue_push(event, response);
     } break;
 
     // Gracefully ignore unhandled events

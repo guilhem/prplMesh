@@ -468,7 +468,6 @@ std::shared_ptr<Agent> db::add_gateway(const sMacAddr &mac)
 
     auto data_model_path = dm_add_device_element(mac);
     if (data_model_path.empty()) {
-        LOG(ERROR) << "Failed to add device element for the gateway, mac: " << mac;
         return agent;
     }
 
@@ -526,7 +525,6 @@ std::shared_ptr<Agent> db::add_agent(const sMacAddr &mac, const sMacAddr &parent
 
     auto data_model_path = dm_add_device_element(mac);
     if (data_model_path.empty()) {
-        LOG(ERROR) << "Failed to add device element for the ire, mac: " << mac;
         return agent;
     }
 
@@ -564,6 +562,9 @@ bool db::remove_agent(const sMacAddr &mac)
 
     m_agents.erase(mac);
 
+    if (!NBAPI_ON && agent->dm_path.empty()) {
+        return true;
+    }
     return dm_remove_device_element(mac);
 }
 
@@ -692,9 +693,9 @@ void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
         if (!std::get<0>(entry)) {
             return;
         }
-        auto &report         = std::get<1>(entry);
-        const auto start_tsf = beacon_tsf(report);
-        if (!start_tsf || (latest && start_tsf <= latest->start_tsf)) {
+        auto &report   = std::get<1>(entry);
+        const auto tsf = beacon_time(report);
+        if (!tsf.newer_than(latest ? latest->tsf : BeaconTime{})) {
             continue;
         }
 
@@ -724,7 +725,7 @@ void db::record_steering_beacon_metrics(const sMacAddr &src_mac,
             latest = std::make_unique<Station::sBeaconObservation>();
         }
         *latest = {received,
-                   start_tsf,
+                   tsf,
                    report.bssid(),
                    report.op_class(),
                    report.channel(),
@@ -836,6 +837,22 @@ std::shared_ptr<Station> db::add_station(const sMacAddr &al_mac, const sMacAddr 
     }
 
     return station;
+}
+
+std::shared_ptr<Station> db::restore_station(const sMacAddr &al_mac, const sMacAddr &mac,
+                                             const sMacAddr &bssid)
+{
+    // The old AP can list an inactive client for minutes after a fast transition.
+    // Only a new association event may replace another live agent's association.
+    auto sta = m_stations.get(mac);
+    if (sta && sta->state == STATE_CONNECTED && sta->al_mac != al_mac) {
+        auto parent = m_agents.get(sta->al_mac);
+        auto bss    = sta->get_bss();
+        if (parent && parent->operational() && bss && bss->enabled) {
+            return {};
+        }
+    }
+    return add_station(al_mac, mac, bssid);
 }
 
 void db::set_station_bss(std::shared_ptr<Station> station, std::shared_ptr<Agent::sRadio::sBss> bss)
@@ -6630,7 +6647,7 @@ bool db::is_prplmesh(const sMacAddr &mac)
 void db::set_prplmesh(const sMacAddr &mac)
 {
     auto local_bridge_mac        = get_local_bridge_mac();
-    std::shared_ptr<Agent> agent = get_agent(mac);
+    std::shared_ptr<Agent> agent = m_agents.get(mac);
     if (!agent) {
         if (local_bridge_mac == mac) {
             agent = add_gateway(mac);
@@ -6662,7 +6679,7 @@ bool db::is_prplmesh_compatibility_fallback(const sMacAddr &mac)
 void db::set_prplmesh_compatibility_fallback(const sMacAddr &mac)
 {
     auto local_bridge_mac        = get_local_bridge_mac();
-    std::shared_ptr<Agent> agent = get_agent(mac);
+    std::shared_ptr<Agent> agent = m_agents.get(mac);
     if (!agent) {
         if (local_bridge_mac == mac) {
             agent = add_gateway(mac);
@@ -7317,7 +7334,10 @@ std::string db::dm_add_device_element(const sMacAddr &mac)
 
     auto device_path = m_ambiorix_datamodel->add_instance(DATAELEMENTS_ROOT_DM ".Network.Device");
     if (device_path.empty()) {
-        LOG(ERROR) << "Failed to add instance " << device_path << ". Device mac: " << mac;
+        // The dummy backend leaves the in-memory agent without a corresponding device instance.
+        if (NBAPI_ON) {
+            LOG(ERROR) << "Failed to add Network.Device for " << mac;
+        }
         return {};
     }
 

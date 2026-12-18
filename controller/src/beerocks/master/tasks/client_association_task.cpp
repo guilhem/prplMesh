@@ -32,10 +32,13 @@ bool client_association_task::handle_ieee1905_1_msg(const sMacAddr &src_mac,
                                                     ieee1905_1::CmduMessageRx &cmdu_rx)
 {
     switch (cmdu_rx.getMessageType()) {
+#ifdef ENABLE_NBAPI
+    // topology_task owns station membership. This handler only records the association event.
     case ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE: {
         verify_sta_association(src_mac, cmdu_rx);
         break;
     }
+#endif
     case ieee1905_1::eMessageType::CLIENT_CAPABILITY_REPORT_MESSAGE: {
         return handle_cmdu_1905_client_capability_report_message(src_mac, cmdu_rx);
     }
@@ -165,6 +168,7 @@ bool client_association_task::handle_cmdu_1905_client_capability_report_message(
         return false;
     }
 
+#ifdef ENABLE_NBAPI
     // Save station capabilities into DM AssocEvent object
     dm_add_sta_association_event_caps(client_info_tlv->client_mac(), client_info_tlv->bssid());
 
@@ -174,6 +178,7 @@ bool client_association_task::handle_cmdu_1905_client_capability_report_message(
         LOG(ERROR) << "Failed to save client capabilities.";
         return false;
     }
+#endif
 
     // Update the station's link bw with the received caps
     WifiChannel sta_wifi_channel = m_database.get_sta_wifi_channel(sta_mac_str);

@@ -15,6 +15,7 @@
 #include <bcl/beerocks_wifi_channel.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_wireless_utils.h>
+#include <bcl/son/steering_beacon.h>
 #include <bcl/son/steering_config.h>
 #include <beerocks/tlvf/beerocks_message.h>
 #include <beerocks/tlvf/enums/eDfsState.h>
@@ -39,6 +40,8 @@
 #include <unordered_set>
 
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace beerocks {
 
@@ -327,24 +330,20 @@ public:
         } statuses;
 
         struct sClient {
-            sClient(sMacAddr bssid_, size_t association_frame_length_, uint8_t *association_frame_,
-                    uint8_t btm_supported_)
+            sClient(sMacAddr bssid_, std::vector<uint8_t> frame, uint8_t btm_supported_)
                 : bssid(bssid_), association_time(std::chrono::steady_clock::now()),
-                  association_frame_length(association_frame_length_), supports_11v(btm_supported_)
+                  association_frame(std::move(frame)), supports_11v(btm_supported_)
             {
-                std::copy_n(association_frame_, association_frame_length_,
-                            association_frame.begin());
             }
             // A new association must replace the client, including its beacon evidence.
             const sMacAddr bssid;
             const std::chrono::steady_clock::time_point association_time;
-            size_t association_frame_length;
-            std::array<uint8_t, ASSOCIATION_FRAME_SIZE> association_frame;
+            std::vector<uint8_t> association_frame;
             bool supports_11v;
             std::string wds_iface_name;
 
             struct {
-                uint64_t tsf = 0;
+                son::BeaconTime tsf;
                 std::chrono::steady_clock::time_point expires{};
                 sMacAddr controller{};
                 sMacAddr target{};

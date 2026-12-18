@@ -65,6 +65,7 @@ bool tlvSteeringBTMReport::alloc_target_bssid() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_target_bssid->struct_init(); }
     m_target_bssid_allocated = true;
     return true;
 }
@@ -91,7 +92,6 @@ void tlvSteeringBTMReport::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_length));
     m_bssid->struct_swap();
     m_sta_mac->struct_swap();
-    tlvf_swap(8*sizeof(eBTMStatusCode), reinterpret_cast<uint8_t*>(m_btm_status_code));
     if (*m_btm_status_code == eBTMStatusCode::ACCEPT) {
         m_target_bssid->struct_swap();
     }
@@ -142,6 +142,7 @@ bool tlvSteeringBTMReport::init()
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
     if (!m_parse__) { m_sta_mac->struct_init(); }
     m_btm_status_code = reinterpret_cast<eBTMStatusCode*>(m_buff_ptr__);
+    if (!m_parse__) *m_btm_status_code = eBTMStatusCode::REJECT_UNSPECIFIED;
     if (!buffPtrIncrementSafe(sizeof(eBTMStatusCode))) {
         return false;
     }
@@ -150,7 +151,6 @@ bool tlvSteeringBTMReport::init()
     if ((*m_btm_status_code == eBTMStatusCode::ACCEPT) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_target_bssid->struct_init(); }
     if (m_parse__) { class_swap(); }
     if (m_parse__) {
         if (*m_type != eTlvTypeMap::TLV_STEERING_BTM_REPORT) {

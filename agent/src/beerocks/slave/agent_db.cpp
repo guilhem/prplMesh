@@ -73,6 +73,10 @@ void AgentDB::remove_radio_from_radios_list(const std::string &iface_name)
 
 AgentDB::sRadio *AgentDB::get_radio_by_mac(const sMacAddr &mac, eMacType mac_type_hint)
 {
+    // Empty VAP slots and unassigned radio addresses must never match.
+    if (mac == net::network_utils::ZERO_MAC) {
+        return nullptr;
+    }
     bool all_mac_types = mac_type_hint == eMacType::ALL;
     auto radio_it = std::find_if(m_radios.begin(), m_radios.end(), [&](const sRadio &radio_entry) {
         if (all_mac_types || mac_type_hint == eMacType::RADIO) {

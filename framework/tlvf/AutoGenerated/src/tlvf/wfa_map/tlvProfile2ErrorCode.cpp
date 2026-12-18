@@ -58,6 +58,7 @@ bool tlvProfile2ErrorCode::alloc_bssid() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_bssid->struct_init(); }
     m_bssid_allocated = true;
     return true;
 }
@@ -171,7 +172,6 @@ bool tlvProfile2ErrorCode::init()
     if ((*m_reason_code == eReasonCode::DEFAULT_PCP_OR_PRIMARY_VLAN_ID_NOT_PROVIDED || *m_reason_code == eReasonCode::NUMBER_OF_UNIQUE_VLAN_ID_EXCEEDS_MAXIMUM_SUPPORTED) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_bssid->struct_init(); }
     m_service_prioritization_rule_id = reinterpret_cast<uint32_t*>(m_buff_ptr__);
     if ((*m_reason_code == eReasonCode::SERVICE_PRIORITIZATION_RULE_NOT_FOUND || *m_reason_code == eReasonCode::NUMBER_OF_SERVICE_PRIORITIZATION_RULES_EXCEEDED_THE_MAXIMUM_SUPPORTED) && !buffPtrIncrementSafe(sizeof(uint32_t))) {
         return false;
