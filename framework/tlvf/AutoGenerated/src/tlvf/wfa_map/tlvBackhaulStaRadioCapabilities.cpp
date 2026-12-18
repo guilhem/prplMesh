@@ -61,6 +61,7 @@ bool tlvBackhaulStaRadioCapabilities::alloc_sta_mac() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_sta_mac->struct_init(); }
     m_sta_mac_allocated = true;
     return true;
 }
@@ -137,7 +138,6 @@ bool tlvBackhaulStaRadioCapabilities::init()
     if ((*m_sta_mac_included == eStaMacIncluded::FIELD_PRESENT) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_sta_mac->struct_init(); }
     if (m_parse__) { class_swap(); }
     if (m_parse__) {
         if (*m_type != eTlvTypeMap::TLV_BACKHAUL_STA_RADIO_CAPABILITIES) {

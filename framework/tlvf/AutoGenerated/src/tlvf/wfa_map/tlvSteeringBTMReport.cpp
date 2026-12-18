@@ -65,6 +65,7 @@ bool tlvSteeringBTMReport::alloc_target_bssid() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_target_bssid->struct_init(); }
     m_target_bssid_allocated = true;
     return true;
 }
@@ -150,7 +151,6 @@ bool tlvSteeringBTMReport::init()
     if ((*m_btm_status_code == eBTMStatusCode::ACCEPT) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_target_bssid->struct_init(); }
     if (m_parse__) { class_swap(); }
     if (m_parse__) {
         if (*m_type != eTlvTypeMap::TLV_STEERING_BTM_REPORT) {

@@ -60,6 +60,7 @@ bool tlv1905EncapDpp::alloc_dest_sta_mac() {
         return false;
     }
     if(m_length){ (*m_length) += len; }
+    if (!m_parse__) { m_dest_sta_mac->struct_init(); }
     m_dest_sta_mac_allocated = true;
     return true;
 }
@@ -189,7 +190,6 @@ bool tlv1905EncapDpp::init()
     if ((m_frame_flags->enrollee_mac_address_present) && !buffPtrIncrementSafe(sizeof(sMacAddr))) {
         return false;
     }
-    if (!m_parse__) { m_dest_sta_mac->struct_init(); }
     m_frame_type = reinterpret_cast<eFrameType*>(m_buff_ptr__);
     if (!buffPtrIncrementSafe(sizeof(eFrameType))) {
         return false;

@@ -987,8 +987,11 @@ protected:
 
     void btm(BTM::eBTMStatusCode status)
     {
-        uint8_t buf[256]{};
-        ieee1905_1::CmduMessageTx reply(buf, sizeof(buf));
+        // Header, BTM report with an optional six-byte target, then the end-of-message TLV.
+        const size_t frame_size = status == BTM::ACCEPT ? 33 : 27;
+        uint8_t buf[34]{};
+        buf[frame_size] = 0xa5;
+        ieee1905_1::CmduMessageTx reply(buf, frame_size);
         ASSERT_TRUE(reply.create(1, Message::CLIENT_STEERING_BTM_REPORT_MESSAGE));
         auto report = reply.addClass<BTM>();
         ASSERT_TRUE(report);
@@ -999,9 +1002,8 @@ protected:
             ASSERT_TRUE(report->set_target_bssid(target->bssid));
         }
         ASSERT_TRUE(reply.finalize());
-        // The DPP transport expects the end-of-message TLV immediately after the report.
-        const auto size = BTM::get_initial_size() + (status == BTM::ACCEPT ? sizeof(sMacAddr) : 0);
-        ASSERT_EQ(8 + size + 3, reply.getMessageLength());
+        ASSERT_EQ(frame_size, reply.getMessageLength());
+        EXPECT_EQ(0xa5, buf[frame_size]);
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
         steering->handle_ieee1905_1_msg(sender, rx);

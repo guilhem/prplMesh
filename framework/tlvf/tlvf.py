@@ -889,10 +889,6 @@ class TlvF:
                 lines_cpp.append("%sreturn false;" % (self.getIndentation(1)))
                 lines_cpp.append("%s}" % (self.getIndentation(0)))
 
-                if TypeInfo(param_type).type == TypeInfo.STRUCT:
-                    lines_cpp.append(
-                        "if (!m_%s__) { m_%s->struct_init(); }" % (self.MEMBER_PARSE, param_name))
-
                 self.insertLineCpp(obj_meta.name, self.CODE_CLASS_INIT_FUNC_INSERT, lines_cpp)
 
                 lines_h = []
@@ -1566,6 +1562,10 @@ class TlvF:
             lines_cpp.append("%s}" % (self.getIndentation(1)))
             if obj_meta.is_tlv_class:
                 lines_cpp.append("%sif(m_length){ (*m_length) += len; }" % (self.getIndentation(1)))
+            # A conditional field only owns its bytes after allocation moves the following fields.
+            if TypeInfo(param_type).type == TypeInfo.STRUCT:
+                lines_cpp.append("%sif (!m_%s__) { m_%s->struct_init(); }" % (
+                    self.getIndentation(1), self.MEMBER_PARSE, param_name))
             # mark it as allocated:
             lines_cpp.append("%sm_%s_allocated = true;" % (self.getIndentation(1), param_name))
             lines_cpp.append("%sreturn true;" % (self.getIndentation(1)))
