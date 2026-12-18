@@ -11,7 +11,10 @@ tlvSteeringBTMReport:
   length: uint16_t
   bssid: sMacAddr
   sta_mac: sMacAddr
-  btm_status_code: eBTMStatusCode
+  # ACCEPT would reserve the optional address before set_target_bssid allocates it.
+  btm_status_code:
+    _type: eBTMStatusCode
+    _value: eBTMStatusCode::REJECT_UNSPECIFIED
   target_bssid:
     _type: sMacAddr
     _condition:

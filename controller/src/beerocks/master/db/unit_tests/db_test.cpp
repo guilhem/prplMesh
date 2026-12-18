@@ -999,6 +999,9 @@ protected:
             ASSERT_TRUE(report->set_target_bssid(target->bssid));
         }
         ASSERT_TRUE(reply.finalize());
+        // The DPP transport expects the end-of-message TLV immediately after the report.
+        const auto size = BTM::get_initial_size() + (status == BTM::ACCEPT ? sizeof(sMacAddr) : 0);
+        ASSERT_EQ(8 + size + 3, reply.getMessageLength());
         ieee1905_1::CmduMessageRx rx(buf, reply.getMessageLength());
         ASSERT_TRUE(rx.parse());
         steering->handle_ieee1905_1_msg(sender, rx);
@@ -1438,7 +1441,8 @@ TEST_F(Voluntary, matches_steering_error_to_source_mid_and_station)
 TEST_F(Voluntary, refusal_is_not_a_legacy_failure_and_starts_cooldown)
 {
     ASSERT_NO_FATAL_FAILURE(offer());
-    btm(BTM::REJECT_INSUFFICIENT_CAPACITY);
+    btm(BTM::REJECT_STA_BSS_CANDIDATE_LIST_PROVIDED);
+    EXPECT_FALSE(m_db->is_steering_candidate(sta->mac));
     advance(299);
     EXPECT_EQ(3U, queries);
     EXPECT_EQ(0U, steering->successes());

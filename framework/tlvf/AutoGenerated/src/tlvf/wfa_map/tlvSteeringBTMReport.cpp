@@ -91,7 +91,6 @@ void tlvSteeringBTMReport::class_swap()
     tlvf_swap(16, reinterpret_cast<uint8_t*>(m_length));
     m_bssid->struct_swap();
     m_sta_mac->struct_swap();
-    tlvf_swap(8*sizeof(eBTMStatusCode), reinterpret_cast<uint8_t*>(m_btm_status_code));
     if (*m_btm_status_code == eBTMStatusCode::ACCEPT) {
         m_target_bssid->struct_swap();
     }
@@ -142,6 +141,7 @@ bool tlvSteeringBTMReport::init()
     if(m_length && !m_parse__){ (*m_length) += sizeof(sMacAddr); }
     if (!m_parse__) { m_sta_mac->struct_init(); }
     m_btm_status_code = reinterpret_cast<eBTMStatusCode*>(m_buff_ptr__);
+    if (!m_parse__) *m_btm_status_code = eBTMStatusCode::REJECT_UNSPECIFIED;
     if (!buffPtrIncrementSafe(sizeof(eBTMStatusCode))) {
         return false;
     }
