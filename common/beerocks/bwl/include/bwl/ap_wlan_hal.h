@@ -259,6 +259,23 @@ public:
     virtual bool can_suggest_transition(int8_t, const sMacAddr &) { return false; }
 
     /**
+     * @brief Ask a client to acknowledge a frame, which resets its inactivity time.
+     *
+     * @return true if the AP still knows the client and sent the probe.
+     */
+    virtual bool probe_sta(int8_t, const sMacAddr &) { return false; }
+
+    /**
+     * @brief Drop a client without sending it any frame, if it stayed silent since the given time.
+     *
+     * @return true if the client was removed.
+     */
+    virtual bool forget_silent_sta(int8_t, const sMacAddr &, std::chrono::steady_clock::time_point)
+    {
+        return false;
+    }
+
+    /**
      * @brief Update wifi credentials.
      *
      * @param [in] bss_info_conf_list List of wifi credentials.

@@ -7,6 +7,7 @@
  */
 
 #include "1905_beacon_query_to_vs.h"
+#include "client_departure.h"
 #include "client_inventory.h"
 #include "controller_discovery.h"
 #include "dpp_enrolment.h"
@@ -586,6 +587,45 @@ protected:
                                                        cooldowns);
     }
 };
+
+TEST_F(SteeringObservation, ForgetsOnlyClientsThatAnotherAgentReportsJoined)
+{
+    using namespace beerocks;
+    using Event = wfa_map::tlvClientAssociationEvent;
+    const sMacAddr peer{0x02, 0, 0, 0, 0x10, 1}, local{0x02, 0, 0, 0, 0x10, 2};
+    uint8_t wire[256]{};
+    auto joined = [&](sMacAddr al, sMacAddr client, sMacAddr bssid, Event::eAssociationEvent what) {
+        std::fill(std::begin(wire), std::end(wire), 0);
+        ieee1905_1::CmduMessageTx tx(wire, sizeof(wire));
+        EXPECT_TRUE(tx.create(7, ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE));
+        auto al_tlv = tx.addClass<ieee1905_1::tlvAlMacAddress>();
+        auto event  = tx.addClass<Event>();
+        EXPECT_TRUE(al_tlv && event);
+        al_tlv->mac()              = al;
+        event->client_mac()        = client;
+        event->bssid()             = bssid;
+        event->association_event() = what;
+        EXPECT_TRUE(tx.finalize());
+        ieee1905_1::CmduMessageRx rx(wire, tx.getMessageLength());
+        EXPECT_TRUE(rx.parse());
+        return bool(gate::client_joined_elsewhere(rx, peer, local));
+    };
+    EXPECT_TRUE(joined(peer, sta, target, Event::CLIENT_HAS_JOINED_THE_BSS));
+    EXPECT_FALSE(joined(peer, sta, target, Event::CLIENT_HAS_LEFT_THE_BSS));
+    EXPECT_FALSE(joined(local, sta, target, Event::CLIENT_HAS_JOINED_THE_BSS));
+    EXPECT_FALSE(joined(peer, {}, target, Event::CLIENT_HAS_JOINED_THE_BSS));
+    EXPECT_FALSE(joined(peer, sta, {}, Event::CLIENT_HAS_JOINED_THE_BSS));
+    const sMacAddr broadcast{0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    EXPECT_FALSE(joined(peer, broadcast, target, Event::CLIENT_HAS_JOINED_THE_BSS));
+
+    radio.front.bssids[1]     = radio.front.bssids[0];
+    radio.front.bssids[0].mac = other;
+    EXPECT_EQ(IFACE_VAP_ID_MIN + 1, gate::departed_vap(radio, sta, target));
+    EXPECT_EQ(IFACE_ID_INVALID, gate::departed_vap(radio, sta, source));
+    EXPECT_EQ(IFACE_ID_INVALID, gate::departed_vap(radio, controller, target));
+    radio.front.bssids[1].mac = {};
+    EXPECT_EQ(IFACE_ID_INVALID, gate::departed_vap(radio, sta, target));
+}
 
 TEST_F(SteeringObservation, ImportsFramelessClientOnExactVapForTopologyAndSteering)
 {

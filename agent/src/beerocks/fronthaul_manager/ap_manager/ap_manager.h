@@ -24,6 +24,7 @@
 #include <atomic>
 #include <list>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 namespace son {
@@ -148,6 +149,7 @@ private:
                                      int32_t status);
     void remove_client_from_disallowed_list(const sMacAddr &mac, const sMacAddr &bssid);
     void allow_expired_clients();
+    void forget_departed_clients();
     bool register_ext_events_handlers(int fd);
 
     // Class constants
@@ -189,6 +191,14 @@ private:
     };
 
     std::list<pending_disable_vap_t> pending_disable_vaps;
+
+    struct sDepartedClient {
+        int8_t vap_id;
+        std::chrono::steady_clock::time_point probed;
+    };
+
+    // Clients reported on another AP, waiting for the result of a probe.
+    std::unordered_map<sMacAddr, sDepartedClient> m_departed_clients;
 
     /**
      * File descriptor to the external events queue.

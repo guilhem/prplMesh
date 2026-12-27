@@ -12,6 +12,7 @@
 #include "tlvf_utils.h"
 
 #include "cac_status_database.h"
+#include "gate/client_departure.h"
 #include "gate/client_inventory.h"
 #include "gate/dpp_enrolment.h"
 #include "gate/steering_mandate.h"
@@ -124,6 +125,7 @@ const std::set<ieee1905_1::eMessageType> generic_ieee1905_message_types = {
 };
 
 const std::set<ieee1905_1::eMessageType> easymesh_message_types = {
+    ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE,
     ieee1905_1::eMessageType::AP_AUTOCONFIGURATION_RESPONSE_MESSAGE,
     ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE,
     ieee1905_1::eMessageType::AGENT_LIST_MESSAGE,
@@ -828,6 +830,8 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
         return false;
     case ieee1905_1::eMessageType::CLIENT_STEERING_REQUEST_MESSAGE:
         return handle_client_steering_request(cmdu_rx, src_mac);
+    case ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE:
+        return handle_topology_notification(cmdu_rx, src_mac);
     default: {
         m_task_pool.handle_cmdu(cmdu_rx, iface_index, dst_mac, src_mac,
                                 beerocks::net::FileDescriptor::invalid_descriptor);
@@ -5171,6 +5175,37 @@ bool slave_thread::handle_ack_message(int fd, ieee1905_1::CmduMessageRx &cmdu_rx
     const auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "Received ACK_MESSAGE, mid=" << std::dec << int(mid);
     return true;
+}
+
+bool slave_thread::handle_topology_notification(ieee1905_1::CmduMessageRx &cmdu_rx,
+                                                const sMacAddr &src_mac)
+{
+    auto db    = AgentDB::get();
+    auto event = gate::client_joined_elsewhere(cmdu_rx, src_mac, db->bridge.mac);
+    if (!event) {
+        return true;
+    }
+    // A roaming client does not tell its old AP. Until hostapd times it out, the AP keeps
+    // sending frames from its other clients over the air instead of through the bridge.
+    bool sent = true;
+    for (auto radio : db->get_radios_list()) {
+        const auto vap_id = gate::departed_vap(*radio, event->client_mac(), event->bssid());
+        if (vap_id == IFACE_ID_INVALID) {
+            continue;
+        }
+        auto request = message_com::create_vs_message<
+            beerocks_message::cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST>(cmdu_tx);
+        if (!request) {
+            LOG(ERROR) << "Failed building ACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST message!";
+            return false;
+        }
+        LOG(INFO) << "Client " << event->client_mac() << " joined " << event->bssid()
+                  << ", checking whether it left " << radio->front.iface_name;
+        request->mac()    = event->client_mac();
+        request->vap_id() = vap_id;
+        sent &= send_cmdu(get_ap_manager_fd(radio->front.iface_name), cmdu_tx);
+    }
+    return sent;
 }
 
 bool slave_thread::handle_client_steering_request(ieee1905_1::CmduMessageRx &cmdu_rx,
