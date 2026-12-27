@@ -373,8 +373,8 @@ void PlatformManager::handle_disconnected(int fd)
         m_agent_fd = beerocks::net::FileDescriptor::invalid_descriptor;
         bpl_iface_wlan_params_map.clear();
     } else {
-        LOG(ERROR) << "Unkown socket disconnected! fd = " << fd;
-        return;
+        // The Backhaul Manager and short-lived BML clients (CLI, LuCI) also connect here.
+        LOG(DEBUG) << "Non-agent socket disconnected, fd = " << fd;
     }
 }
 
