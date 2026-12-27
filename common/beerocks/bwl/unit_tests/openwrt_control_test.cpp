@@ -8,6 +8,7 @@ int main()
 {
     for (auto cmd : {"STATUS", "PING", "GET_CONFIG", "STA-FIRST", "STA-NEXT 02:00:00:00:00:01",
                      "STA 02:00:00:00:00:01", "REQ_BEACON 02:00:00:00:00:01 req_mode=00 5101",
+                     "POLL_STA 02:00:00:00:00:01", "DEAUTHENTICATE 02:00:00:00:00:01 tx=0",
                      "BSS_TM_REQ 02:00:00:00:00:01 pref=1 neighbor=02:00:00:00:00:02,3,131,5,0,0301ff"}) {
         assert(allowed_control_request(cmd));
     }
@@ -15,6 +16,13 @@ int main()
                      "ADD bss_config=phy0", "REMOVE phy0-ap1", "WPS_PBC", "REASSOCIATE",
                      "ADD_NETWORK", "SET_NETWORK", "DENY_ACL ADD_MAC 02:00:00:00:00:01",
                      "DEAUTHENTICATE 02:00:00:00:00:01", "DISASSOCIATE 02:00:00:00:00:01",
+                     "DEAUTHENTICATE 02:00:00:00:00:01 tx=1",
+                     "DEAUTHENTICATE 02:00:00:00:00:01 reason=1 tx=0",
+                     "DEAUTHENTICATE 02:00:00:00:00:01 tx=0 test=1",
+                     "DEAUTHENTICATE ff:ff:ff:ff:ff:ff tx=0",
+                     "DEAUTHENTICATE 03:00:00:00:00:01 tx=0",
+                     "DEAUTHENTICATE 02:00:00:00:00-01 tx=0", "DEAUTHENTICATE tx=0",
+                     "POLL_STA ff:ff:ff:ff:ff:ff", "POLL_STA 02:00:00:00:00:01 x", "POLL_STA ",
                      "BSS_TM_REQ 02:00:00:00:00:01 disassoc_imminent=1",
                      "BSS_TM_REQ 02:00:00:00:00:01 disassoc_timer=10",
                      "BSS_TM_REQ 02:00:00:00:00:01 abridged=1",
@@ -23,6 +31,13 @@ int main()
         assert(!allowed_control_request(cmd));
     }
     assert(!allowed_control_request(std::string("STA a\0b", 7)));
+
+    assert(silent_for("3020", 3000));
+    assert(silent_for("250000", 3000));
+    // An answer received as the probe left reads as 3000, or 3010 after rounding.
+    for (auto active : {"0", "2999", "3000", "3010", "", "-1", "4000 ", "x"}) {
+        assert(!silent_for(active, 3000));
+    }
 
     // An SSID may contain '='. Only exact SSID and BSSID matches are eligible.
     const std::string bssid = "02:00:00:00:00:01";

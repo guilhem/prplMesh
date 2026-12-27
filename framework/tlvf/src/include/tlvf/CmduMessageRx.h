@@ -9,6 +9,7 @@
 #ifndef _CmduMessageRX_H_
 #define _CmduMessageRX_H_
 
+#include <array>
 #include <tlvf/CmduMessage.h>
 #include <tlvf/vendor_example/eVendorExampleTlvTypeMap.h>
 #include <tlvf/wfa_map/eTlvTypeMap.h>
@@ -31,6 +32,9 @@ public:
 
     bool parse();
     CmduMessageRx &operator=(const CmduMessageRx &) = delete;
+
+    // Supplied by the local transport after DPP authentication.
+    std::array<uint8_t, 24> authenticated_agent{};
 
     // Helper method to get the buffer pointer for the current TLV
     uint8_t *getTlvBuffPtr() const

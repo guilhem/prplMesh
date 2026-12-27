@@ -766,6 +766,16 @@ int main(int argc, char *argv[])
             beerocks::os_utils::touch_pid_file(pid_file_path);
             touch_time_stamp_timeout = std::chrono::steady_clock::now() +
                                        std::chrono::seconds(beerocks::TOUCH_PID_TIMEOUT_SECONDS);
+#ifdef PRPLMESH_PROCD
+            // The controller database owns an immutable local AL. Let procd
+            // rebuild it when netifd changes the bridge without a reboot.
+            std::string current;
+            if (beerocks::net::network_utils::linux_iface_get_mac(bridge_iface, current) &&
+                current != bridge_info.mac) {
+                LOG(WARNING) << "Bridge MAC changed, restarting controller";
+                break;
+            }
+#endif
         }
 
         // Run application event loop and break on error.

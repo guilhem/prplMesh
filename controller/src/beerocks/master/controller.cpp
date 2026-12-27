@@ -937,7 +937,27 @@ bool Controller::handle_bss_configuration_request(Agent &agent, ieee1905_1::Cmdu
         return false;
     }
 
-    // RUIDs are network-wide identifiers. Another AL entity cannot claim a live radio.
+    // The local agent uses IPC. For remote agents only the transport can
+    // establish continuity between two AL addresses, never a radio report.
+    const auto &identity = rx.authenticated_agent;
+    const bool remote    = agent.al_mac != database.get_local_bridge_mac();
+    if (remote != (identity != Agent::DppIdentity{}) ||
+        (agent.dpp_identity != Agent::DppIdentity{} && agent.dpp_identity != identity)) {
+        return false;
+    }
+    std::shared_ptr<Agent> previous;
+    if (remote) {
+        for (const auto &other : database.m_agents) {
+            if (other.first != agent.al_mac && other.second->dpp_identity == identity) {
+                if (previous || other.second->is_gateway) {
+                    return false;
+                }
+                previous = other.second;
+            }
+        }
+    }
+
+    // RUIDs are network-wide identifiers. Another key cannot claim a live radio.
     std::unordered_set<sMacAddr> radios, advanced;
     for (auto &radio : rx.getClassList<tlvApRadioBasicCapabilities>()) {
         const auto &ruid = radio->radio_uid();
@@ -946,8 +966,8 @@ bool Controller::handle_bss_configuration_request(Agent &agent, ieee1905_1::Cmdu
             return false;
         }
         for (const auto &other : database.m_agents) {
-            if (other.first != agent.al_mac && (other.second->radios.get(ruid) ||
-                                                other.second->pending_radios.count(ruid))) {
+            if (other.first != agent.al_mac && other.second != previous &&
+                (other.second->radios.get(ruid) || other.second->pending_radios.count(ruid))) {
                 return false;
             }
         }
@@ -957,8 +977,22 @@ bool Controller::handle_bss_configuration_request(Agent &agent, ieee1905_1::Cmdu
             return false;
         }
     }
-    if (radios.empty() || radios != advanced ||
-        !cmdu_tx.create(rx.getMessageId(), ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE)) {
+    if (radios.empty() || radios != advanced) {
+        return false;
+    }
+    if (previous) {
+        database.retire_agent_clients(*previous, [&](const std::string &mac) {
+            son_actions::handle_dead_station(mac, true, database, m_task_pool);
+        });
+        for (const auto &radio : previous->radios) {
+            son_actions::handle_dead_radio(radio.first, true, database, m_task_pool);
+        }
+        if (!database.remove_agent(previous->al_mac)) {
+            return false;
+        }
+    }
+    agent.dpp_identity = identity;
+    if (!cmdu_tx.create(rx.getMessageId(), ieee1905_1::eMessageType::BSS_CONFIGURATION_RESPONSE_MESSAGE)) {
         return false;
     }
 

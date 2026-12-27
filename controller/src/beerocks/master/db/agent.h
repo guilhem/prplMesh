@@ -51,6 +51,8 @@ public:
 
     /** AL-MAC address of the agent. */
     const sMacAddr al_mac;
+    using DppIdentity = std::array<uint8_t, 24>;
+    DppIdentity dpp_identity{};
 
     std::string dm_path; /**< data model path */
 

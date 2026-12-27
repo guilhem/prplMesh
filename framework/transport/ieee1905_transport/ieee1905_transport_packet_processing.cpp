@@ -397,7 +397,13 @@ void Ieee1905Transport::receive_network_packet(Packet &packet)
     }
     Packet local = packet;
     local.payload = {plain.data(), plain.size()};
-    if (!send_packet_to_broker(local)) {
+    // Only the pairwise protected BSS request proves ownership of the radios.
+    std::array<uint8_t, 24> identity{};
+    if (!group && ntohs(header->messageType) ==
+                      static_cast<uint16_t>(ieee1905_1::eMessageType::BSS_CONFIGURATION_REQUEST_MESSAGE)) {
+        identity = link_->agent_identity(as_mac(packet.src.oct));
+    }
+    if (!send_packet_to_broker(local, identity)) {
         remove_packet_from_de_duplication_map(packet);
     }
 }
@@ -447,7 +453,9 @@ void Ieee1905Transport::transmit_local_packet(Packet &packet)
         wire.dst_if_index = 0;
         for (const auto &neighbor : neighbors_map_) {
             wire.dst = neighbor.second.al_mac;
-            sent |= send_wire_packet(wire);
+            if (link_->active(as_mac(wire.dst.oct))) {
+                sent |= send_wire_packet(wire);
+            }
         }
     }
     if (!sent) {

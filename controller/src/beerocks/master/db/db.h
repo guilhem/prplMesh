@@ -1032,6 +1032,11 @@ public:
      */
     bool remove_agent(const sMacAddr &mac);
 
+    // Drop only clients still owned by the retired AL. Disconnect callbacks
+    // run while their old BSS and radio are still available.
+    void retire_agent_clients(const Agent &agent,
+                              const std::function<void(const std::string &)> &disconnect);
+
     /**
      * @brief add wireless backhaul node and Station object.
      *

@@ -1,15 +1,32 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
 #pragma once
 
+#include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
 namespace bwl {
 namespace nl80211 {
 
-// Only observations, 802.11k measurements and voluntary transition suggestions
-// may cross this socket. ATTACH/DETACH use the separate event socket.
+// hostapd treats a broadcast address as "every station". Accept one client only.
+inline bool unicast_address(const std::string &mac)
+{
+    if (mac.size() != 17 || !std::strchr("02468aceACE", mac[1])) {
+        return false;
+    }
+    for (size_t i = 0; i < mac.size(); ++i) {
+        if (i % 3 == 2 ? mac[i] != ':' : !std::isxdigit(static_cast<unsigned char>(mac[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Only observations, 802.11k measurements, voluntary transition suggestions and
+// the silent removal (tx=0) of a client that roamed away may cross this socket.
+// ATTACH/DETACH use the separate event socket.
 inline bool allowed_control_request(const std::string &cmd)
 {
     if (cmd.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
@@ -20,9 +37,26 @@ inline bool allowed_control_request(const std::string &cmd)
         cmd.compare(0, 11, "REQ_BEACON ") == 0) {
         return true;
     }
+    if (cmd.compare(0, 9, "POLL_STA ") == 0) {
+        return unicast_address(cmd.substr(9));
+    }
+    if (cmd.compare(0, 15, "DEAUTHENTICATE ") == 0) {
+        return cmd.size() == 37 && unicast_address(cmd.substr(15, 17)) &&
+               cmd.compare(32, 5, " tx=0") == 0;
+    }
     return cmd.compare(0, 11, "BSS_TM_REQ ") == 0 &&
            cmd.find("disassoc") == std::string::npos && cmd.find("bss_term") == std::string::npos &&
            cmd.find("abridged") == std::string::npos && cmd.find("url=") == std::string::npos;
+}
+
+// A missing or malformed counter is not evidence that the client left. The kernel
+// counts in jiffies of up to 10 ms, so an answer near the start needs a margin.
+inline bool silent_for(const std::string &inactive_msec, uint64_t msec)
+{
+    constexpr uint64_t margin_msec = 20;
+    return !inactive_msec.empty() &&
+           inactive_msec.find_first_not_of("0123456789") == std::string::npos &&
+           std::strtoull(inactive_msec.c_str(), nullptr, 10) >= msec + margin_msec;
 }
 
 // GET_CONFIG can include passwords. Examine its fields in place, retaining

@@ -7,7 +7,6 @@
 'require ui';
 
 const getStations = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], reject: true });
-const getHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 
 async function getAP({ device, info }) {
 	if (!info?.mode)
@@ -40,16 +39,14 @@ function rate(kbps) {
 
 function row(ap, station, hints) {
 	const mac = station.mac.toUpperCase();
-	const host = hints[mac] || hints[mac.toLowerCase()];
-	const label = host?.name || host?.ipaddrs?.[0] || host?.ip6addrs?.[0];
+	const host = mesh.host(hints, mac);
 	const client = ap.clients[mac] || ap.clients[mac.toLowerCase()];
 	const freq = ap.info.frequency;
 	// iwinfo transports the signed dBm reading in a 32-bit ubus field.
 	const signal = station.signal | 0;
 
 	return [
-		E('span', { 'data-value': label || mac }, label
-			? [ label, E('br'), E('small', {}, [ mac ]) ] : [ mac ]),
+		mesh.identity(mac, host.name, host.ip),
 		E('span', { 'data-value': ap.device, 'title': ap.info.bssid }, [
 			ap.info.ssid || '–', E('br'), E('small', {}, [ ap.device ])
 		]),
@@ -60,6 +57,7 @@ function row(ap, station, hints) {
 			rate(station.rx?.rate), E('br'), rate(station.tx?.rate)
 		]),
 		capability(client?.rrm, 5),
+		capability(client?.rrm, 4),
 		capability(client?.extended_capabilities, 19)
 	];
 }
@@ -80,7 +78,7 @@ return view.extend({
 			return { state, aps: radios };
 
 		const [ aps, hints ] = await Promise.all([
-			Promise.all(radios.map(getAP)), L.resolveDefault(getHints(), {})
+			Promise.all(radios.map(getAP)), mesh.hints()
 		]);
 		return { state, aps, hints };
 	},
@@ -98,7 +96,7 @@ return view.extend({
 		const warning = E('p', { 'class': 'alert-message warning' });
 		const table = new ui.Table([
 			_('Client'), _('Access point'), _('Frequency'), _('Signal'),
-			_('RX / TX rate'), _('802.11k'), _('802.11v')
+			_('RX / TX rate'), _('802.11k active'), _('802.11k passive'), _('802.11v')
 		], { id: 'prplmesh-clients' });
 
 		function update(snapshot) {
@@ -127,7 +125,8 @@ return view.extend({
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, [ _('Local Wi-Fi clients') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Clients on all local access points are listed, including those outside prplMesh. Support for 802.11k and 802.11v does not guarantee 6 GHz support.')
+				_('Clients on all local access points are listed, including those outside prplMesh. Support for 802.11k and 802.11v does not guarantee 6 GHz support.'),
+				' ', _('prplMesh requests active beacon measurements for 2.4 and 5 GHz targets and passive measurements for 6 GHz targets.')
 			]),
 			warning, E('div', { 'style': 'overflow-x: auto' }, [ table.render() ])
 		]);

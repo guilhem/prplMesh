@@ -54,7 +54,8 @@ function peerState(address, pid, details) {
 
 	// Only trust the current process, bridge and peer file. A saved pin alone
 	// does not prove that the two transports have completed authentication.
-	const live = split(trim(readfile('/var/run/prplmesh-dpp.state', 65536) || ''), '\n');
+	// Each runtime row also holds an address and a timestamp.
+	const live = split(trim(readfile('/var/run/prplmesh-dpp.state', 131072) || ''), '\n');
 	const header = split(shift(live) || '', ' ');
 	const current = pid && address && header[0] == '' + pid && header[1] == address &&
 		header[2] == '' + meta.inode;
@@ -63,10 +64,11 @@ function peerState(address, pid, details) {
 	if (current) {
 		for (let line in live) {
 			const entry = split(line, ' ');
-			if (validMac(entry[0]) && match(entry[1] || '', /^[0-9]+$/)) {
+			if (length(entry) == 3 && validMac(entry[0]) && entry[0] != address &&
+			    match(entry[1], /^[0-9]+$/) && publicURI(entry[2])) {
 				const age = now - int(entry[1]);
 				if (age >= 0 && age < 180)
-					contacts[entry[0]] = age;
+					contacts[entry[2]] = { mac: entry[0], age };
 			}
 		}
 	}
@@ -76,12 +78,22 @@ function peerState(address, pid, details) {
 		if (!length(line) || substr(line, 0, 1) == '#')
 			continue;
 		const parts = split(line, /[[:space:]]+/);
-		const mac = lc(parts[0]);
-		if (length(parts) != 2 || !validMac(mac) || !publicURI(parts[1]))
+		const policy = parts[0], uri = parts[1];
+		// Existing registrations already pin a MAC. New fixed peers learn
+		// their first address from the authenticated native transport.
+		const pinned = validMac(lc(policy)) ? lc(policy) : null;
+		if (length(parts) != 2 || (!pinned && policy != 'fixed' && policy != 'dynamic') || !publicURI(uri))
 			return { identity: result.identity, peers: [], error: 'inventory' };
-		const peer = { mac, age: contacts[mac] ?? null };
-		if (details)
-			peer.uri = parts[1];
+		const livePeer = contacts[uri];
+		const peer = { mac: null, age: null, dynamic: policy == 'dynamic' };
+		if (livePeer && (!pinned || livePeer.mac == pinned)) {
+			peer.mac = livePeer.mac;
+			peer.age = livePeer.age;
+		}
+		if (details) {
+			peer.uri = uri;
+			peer.pinned = pinned;
+		}
 		push(result.peers, peer);
 	}
 	return result;
@@ -166,7 +178,8 @@ function execute(req, args, change) {
 		// if the command timed out and durability could not be confirmed.
 		const after = stat(directory + 'peers')?.inode;
 		if (failed && (!after || after == change.inode))
-			return finish({ error: 'rejected' });
+			// Earlier transports reject the new argument count with a usage error.
+			return finish({ error: reply?.code == 2 ? 'upgrade' : 'rejected' });
 		const result = { saved: true, uncertain: !!failed };
 		if (!change.restart)
 			return finish(result);
@@ -196,10 +209,10 @@ function identity(req, create) {
 
 function updatePeer(req) {
 	const state = status(false), a = req.args;
-	if (!state.canPair || state.pairing.error || state.role !== a.role || state.address !== a.local)
+	if (!state.canPair || state.pairing.error || state.role !== a.role)
 		return { error: 'setup' };
-	if (!validMac(a.mac) || !publicURI(a.uri) ||
-	    (a.action != 'add' && a.action != 'remove' && a.action != 'replace') ||
+	if (type(a.dynamic) != 'bool' || !publicURI(a.uri) ||
+	    (a.action != 'add' && a.action != 'remove' && a.action != 'replace' && a.action != 'policy') ||
 	    (a.action == 'replace' ? !publicURI(a.previous) : a.previous != '-'))
 		return { error: 'invalid' };
 	// Use argv throughout. Link validates the keys and the complete peer set
@@ -208,8 +221,8 @@ function updatePeer(req) {
 	if (!active || (active != 'stopped' && !state.enabled))
 		return { error: 'setup' };
 	return execute(req, [ '--dpp-peer', state.role == agentRole ? 'agent' : 'controller',
-		state.address, a.action, a.mac, a.uri, a.previous ],
-		{ inode: stat(directory + 'peers')?.inode, restart: active != 'stopped' });
+		a.action, a.uri, a.previous, a.dynamic ? 'dynamic' : 'fixed' ],
+		{ inode: stat(directory + 'peers')?.inode, restart: state.enabled });
 }
 
 // The BML CLI can spin for 120 seconds. Run only a fixed, bounded query on
@@ -286,7 +299,7 @@ return {
 		pairing: { call: function(req) { return identity(req, false); } },
 		createIdentity: { call: function(req) { return identity(req, true); } },
 		updatePeer: {
-			args: { role: '', local: '', action: '', mac: '', uri: '', previous: '' },
+			args: { role: '', action: '', uri: '', previous: '', dynamic: false },
 			call: updatePeer
 		},
 		topology: { call: topology },

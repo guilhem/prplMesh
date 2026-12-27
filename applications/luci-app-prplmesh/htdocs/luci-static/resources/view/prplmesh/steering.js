@@ -42,34 +42,75 @@ function breakdown(event) {
 
 function history(state) {
 	const table = new ui.Table([
-		_('Time'), _('Client'), _('Bands'), _('Target BSSID'), _('Current score'),
+		_('Time'), _('Client'), _('Bands'), _('Target access point'), _('Current score'),
 		_('Target score'), _('Gain'), _('Rounds'), _('Decision')
 	], { id: 'prplmesh-decisions' });
+	let reply, hints = {}, clients = [], aps = state.aps || [];
+	const hideMissing = E('input', {
+		'type': 'checkbox', 'class': 'cbi-input-checkbox', 'aria-controls': 'prplmesh-decisions', 'change': update
+	});
+	const count = E('span');
+	const filter = E('div', { 'hidden': true }, [
+		E('p', {}, [ _('Scores require a recent 802.11k beacon report, the client’s signal at the current access point and channel load at both access points. Check Clients on the current access point.') ]),
+		E('label', {}, [ hideMissing, ' ', _('Hide incomplete measurements'), ' ', count ])
+	]);
 
-	poll.add(async function() {
-		const reply = await L.resolveDefault(getDecisions(), null);
-		const rows = (reply?.events || []).slice().reverse().map(e => {
+	function update() {
+		const events = reply?.events || [];
+		const filtered = events.filter(e => e.result !== 'missing');
+		const missing = events.length - filtered.length;
+		filter.hidden = !missing;
+		count.textContent = '(' + missing + ')';
+		const rows = (hideMissing.checked ? filtered : events.slice()).reverse().map(e => {
+			const client = clients.find(c => c.mac.toLowerCase() === e.sta.toLowerCase());
+			const host = mesh.host(hints, e.sta, client?.name, client?.ipv4);
+			const ap = e.target && aps.find(a => a.bssid.toLowerCase() === e.target.toLowerCase());
 			const measured = e.score != null && e.current != null && e.result !== 'missing';
 			const gain = e.score - e.current;
 			return [
-				[ e.time, new Date(e.time).toLocaleTimeString() ], E('span', {}, [ e.sta ]),
-				e.from ? e.from + ' → ' + e.to + ' GHz' : '–', E('span', {}, [ e.target || '–' ]),
+				[ e.time, new Date(e.time).toLocaleTimeString() ], mesh.identity(e.sta, host.name, host.ip),
+				e.from ? e.from + ' → ' + e.to + ' GHz' : '–',
+				e.target ? mesh.identity(e.target, ap && mesh.apLabel(ap, hints, state.address)) : '–',
 				measured ? e.current : '–', measured ? breakdown(e) : '–',
 				measured ? (gain > 0 ? '+' : '') + gain : '–',
 				measured && e.hits != null ? e.hits + ' / 3' : '–', outcomes[e.result] || '–'
 			];
 		});
 		const empty = !reply?.events ? _('Decision history unavailable')
+			: events.length && !rows.length ? _('All recent decisions have incomplete measurements.')
 			: !state.steering_enabled ? _('Band steering is disabled. No recent decisions.')
 			: _('No recent decisions. The controller needs measurements from eligible clients and access points.');
 		table.update(rows, E('em', {}, [ empty ]));
+	}
+
+	poll.add(async function() {
+		[ reply, hints ] = await Promise.all([ L.resolveDefault(getDecisions(), null), mesh.hints() ]);
+		update();
 	}, 15);
 
-	return E('div', { 'class': 'cbi-section' }, [
+	const nodes = [
 		E('h3', {}, [ _('Recent controller decisions') ]),
-		E('p', {}, [ _('Expand a target score to see each criterion on a scale of 0 to 100. Up to 25 decisions appear from the last 250 local log entries.') ]),
-		E('div', { 'style': 'overflow-x: auto' }, [ table.render() ])
-	]);
+		E('p', {}, [ _('Expand a target score to see each criterion on a scale of 0 to 100. Up to 25 decisions appear from the last 250 local log entries.') ])
+	];
+	if (state.cli && state.processes?.controller === 'running') {
+		nodes.push(E('button', {
+			'type': 'button', 'class': 'btn cbi-button cbi-button-action',
+			'click': ui.createHandlerFn(null, async function() {
+				const map = await L.resolveDefault(mesh.getMap(), null);
+				const error = mesh.mapError(map);
+				if (error) {
+					ui.addNotification(null, E('p', {}, [ error ]), 'warning');
+					return;
+				}
+				const topology = mesh.parseMap(map.lines);
+				clients = topology.clients;
+				aps = [ ...(state.aps || []), ...topology.aps ];
+				update();
+			})
+		}, [ _('Look up device names') ]));
+	}
+	nodes.push(filter, E('div', { 'style': 'overflow-x: auto' }, [ table.render() ]));
+	return E('div', { 'class': 'cbi-section' }, nodes);
 }
 
 function scoring(s) {
@@ -103,7 +144,17 @@ function scoring(s) {
 }
 
 return view.extend({
-	load: mesh.status,
+	async load() {
+		const state = await mesh.status();
+		const role = mesh.role(state);
+		if (!role.supported || !role.controller)
+			return state;
+
+		const radios = await mesh.accessPoints();
+		const aps = (radios || []).filter(r => r.info?.bssid)
+			.map(r => ({ ...r.info, bridge: { mac: state.address } }));
+		return { ...state, aps };
+	},
 
 	async render(state) {
 		const role = mesh.role(state);

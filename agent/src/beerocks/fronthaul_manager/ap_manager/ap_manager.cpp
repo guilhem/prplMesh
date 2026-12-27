@@ -65,6 +65,8 @@
 constexpr auto fsm_timer_period = std::chrono::milliseconds(1000);
 
 constexpr auto vaps_refresh_retry_period        = std::chrono::seconds(5);
+// hostapd also waits three seconds for a polled client before disconnecting it.
+constexpr auto departed_client_probe_period     = std::chrono::seconds(3);
 
 #define SELECT_TIMEOUT_MSC 1000
 #define ACS_READ_SLEEP_USC 1000
@@ -683,6 +685,8 @@ bool ApManager::ap_manager_fsm(bool &continue_processing)
                 now + std::chrono::seconds(HEARTBEAT_NOTIFICATION_DELAY_SEC);
         }
 
+        forget_departed_clients();
+
         // Long running operations prevent the event loop from doing anything else (i.e.: the
         // event loop is not able to react to any incoming request in the meantime).
         // Therefore, limit the maximum amount of time that the following method can run,
@@ -964,6 +968,23 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
             response->params().rx_packets = -1;
 
             send_cmdu(cmdu_tx);
+        }
+        break;
+    }
+    case beerocks_message::ACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST: {
+        auto request =
+            beerocks_header
+                ->addClass<beerocks_message::cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST>();
+        if (!request) {
+            LOG(ERROR) << "addClass cACTION_APMANAGER_CLIENT_DISCONNECT_REQUEST failed";
+            return;
+        }
+        // The client may have returned, or the other AP may have replayed an old association.
+        // Only its silence after a probe proves that it left.
+        // Read the clock first: the client can answer before probe_sta() returns.
+        const auto probed = std::chrono::steady_clock::now();
+        if (ap_wlan_hal->probe_sta(request->vap_id(), request->mac())) {
+            m_departed_clients.insert({request->mac(), {request->vap_id(), probed}});
         }
         break;
     }
@@ -1327,6 +1348,7 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
         }
 
         cancel_beacon_response(msg->params.mac);
+        m_departed_clients.erase(msg->params.mac);
         LOG(INFO) << "STA_Connected mac = " << notification->mac()
                   << " BSSID = " << notification->bssid();
 
@@ -1401,6 +1423,7 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
         auto msg = static_cast<bwl::sACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION *>(data);
         std::string mac = tlvf::mac_to_string(msg->params.mac);
         cancel_beacon_response(msg->params.mac);
+        m_departed_clients.erase(msg->params.mac);
         LOG(INFO) << "STA_Disconnected client " << mac;
 
         auto it = std::find_if(
@@ -2636,6 +2659,22 @@ void ApManager::allow_expired_clients()
         } else {
             it++;
         }
+    }
+}
+
+void ApManager::forget_departed_clients()
+{
+    const auto now = std::chrono::steady_clock::now();
+    for (auto it = m_departed_clients.begin(); it != m_departed_clients.end();) {
+        if (now - it->second.probed < departed_client_probe_period) {
+            ++it;
+            continue;
+        }
+        const bool forgotten =
+            ap_wlan_hal->forget_silent_sta(it->second.vap_id, it->first, it->second.probed);
+        LOG(INFO) << (forgotten ? "Forgot" : "Kept") << " client " << it->first
+                  << " reported on another AP";
+        it = m_departed_clients.erase(it);
     }
 }
 

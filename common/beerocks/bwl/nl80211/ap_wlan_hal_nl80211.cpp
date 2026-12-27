@@ -7,6 +7,7 @@
  */
 
 #include "ap_wlan_hal_nl80211.h"
+#include "hostapd_control.h"
 #include "steering.h"
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
@@ -273,6 +274,31 @@ bool ap_wlan_hal_nl80211::can_suggest_transition(int8_t vap_id, const sMacAddr &
         return false;
     }
     return supports_voluntary_btm(reply["flags"], reply["AKMSuiteSelector"], reply["ext_capab"]);
+}
+
+bool ap_wlan_hal_nl80211::probe_sta(int8_t vap_id, const sMacAddr &sta)
+{
+    return check_vap_id(vap_id) && wpa_ctrl_send_msg("POLL_STA " + tlvf::mac_to_string(sta),
+                                                     m_radio_info.available_vaps[vap_id].bss);
+}
+
+bool ap_wlan_hal_nl80211::forget_silent_sta(int8_t vap_id, const sMacAddr &sta,
+                                            std::chrono::steady_clock::time_point since)
+{
+    parsed_obj_map_t reply;
+    const auto mac = tlvf::mac_to_string(sta);
+    if (!check_vap_id(vap_id) ||
+        !wpa_ctrl_send_msg("STA " + mac, reply, m_radio_info.available_vaps[vap_id].bss)) {
+        return false;
+    }
+    // Measure after the reply, so that a slow request cannot hide an answer.
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - since);
+    if (!nl80211::silent_for(reply["inactive_msec"], elapsed.count())) {
+        return false;
+    }
+    return wpa_ctrl_send_msg("DEAUTHENTICATE " + mac + " tx=0",
+                             m_radio_info.available_vaps[vap_id].bss);
 }
 
 bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
