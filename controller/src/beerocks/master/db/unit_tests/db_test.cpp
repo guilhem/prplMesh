@@ -20,6 +20,7 @@
 
 #include "../db.h"
 #include "../../openwrt_messages.h"
+#include "protection.h"
 #include "../../tasks/voluntary_steering_task.h"
 #include <tlvf/wfa_map/tlvApMetricQuery.h>
 #include <tlvf/wfa_map/tlvErrorCode.h>
@@ -181,6 +182,49 @@ TEST(OpenWrtMessages, OnlyMeasurementsAndVoluntaryMoves)
     request->request_flags().btm_disassociation_imminent_bit = 0;
     ASSERT_TRUE(tx.addClass<Request>());
     EXPECT_FALSE(son::allowed_controller_message(tx, true, 5));
+}
+
+TEST(OpenWrtMessages, RepeatsOnlyAClientJoinToOtherAgents)
+{
+    using Message = ieee1905_1::eMessageType;
+    using Event   = wfa_map::tlvClientAssociationEvent;
+    const auto local  = tlvf::mac_from_string("02:00:00:00:00:01");
+    const auto client = tlvf::mac_from_string("02:00:00:00:00:02");
+    const auto bssid  = tlvf::mac_from_string("02:00:00:00:00:03");
+    uint8_t bytes[1024]{};
+    ieee1905_1::CmduMessageTx tx(bytes, sizeof(bytes));
+    ASSERT_TRUE(tx.create(1, Message::TOPOLOGY_NOTIFICATION_MESSAGE));
+    EXPECT_FALSE(son::allowed_controller_message(tx, true));
+    ASSERT_TRUE(son::build_client_joined(tx, local, client, bssid));
+    EXPECT_TRUE(son::allowed_controller_message(tx, false));
+    tx.getClass<Event>()->association_event() = Event::CLIENT_HAS_LEFT_THE_BSS;
+    EXPECT_FALSE(son::allowed_controller_message(tx, false));
+    ASSERT_TRUE(son::build_client_joined(tx, local, client, bssid));
+    ASSERT_TRUE(tx.addClass<Event>());
+    EXPECT_FALSE(son::allowed_controller_message(tx, false));
+
+    ASSERT_TRUE(son::build_client_joined(tx, local, client, bssid));
+    ASSERT_TRUE(tx.finalize());
+    // The transport must accept and authenticate this exact message as unicast.
+    const mesh_dpp::Mac from{2, 0, 0, 0, 0, 1}, to{2, 0, 0, 0, 0, 4};
+    const mesh_dpp::Key pairwise{1}, group{2};
+    mesh_dpp::Protection sender, receiver;
+    sender.install(to, pairwise, group, 1);
+    receiver.install(from, pairwise, group, 1);
+    mesh_dpp::Bytes wire(bytes, bytes + tx.getMessageLength());
+    const auto plain = wire;
+    ASSERT_TRUE(sender.seal(from, to, wire));
+    ASSERT_NE(plain, wire);
+    ASSERT_TRUE(receiver.open(from, to, wire));
+    ASSERT_EQ(plain, wire);
+    ieee1905_1::CmduMessageRx rx(wire.data(), wire.size());
+    ASSERT_TRUE(rx.parse());
+    auto al    = rx.getClass<ieee1905_1::tlvAlMacAddress>();
+    auto event = rx.getClass<Event>();
+    ASSERT_TRUE(al && event);
+    EXPECT_EQ(local, al->mac());
+    EXPECT_EQ(client, event->client_mac());
+    EXPECT_EQ(bssid, event->bssid());
 }
 
 namespace {

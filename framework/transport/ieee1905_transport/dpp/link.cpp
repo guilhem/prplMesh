@@ -21,7 +21,7 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 using Context = std::unique_ptr<connector, decltype(&connector_free)>;
 constexpr Mac group{0x01, 0x80, 0xc2, 0, 0, 0x13};
-constexpr uint16_t search = 7, response = 8, direct = 0x802a, eapol = 0x8030;
+constexpr uint16_t search = 7, response = 8, renew = 0x000a, direct = 0x802a, eapol = 0x8030;
 constexpr uint8_t chirp = 0xd3, dpp_frame = 0xd1, eapol_frame = 0xce;
 
 struct File {
@@ -508,6 +508,22 @@ struct Link::Impl {
         p.rotate = false;
     }
 
+    // Sealed with the pairwise key that the rotation is about to discard.
+    void request_onboarding(const Peer &p, const Send &send)
+    {
+        if (p.active == Mac{}) {
+            return;
+        }
+        auto m = header(renew, ++mid);
+        append(m, 1, Bytes(local.begin(), local.end()));
+        append(m, 0x0f, {0});
+        append(m, 0x10, {0});
+        append(m, 0, {});
+        if (protection.seal(local, p.active, m)) {
+            send(p.active, m);
+        }
+    }
+
     void authenticate(const Mac &src, Peer &p, const Bytes &in, const Send &send)
     {
         if (!p.ctx) {
@@ -590,11 +606,15 @@ struct Link::Impl {
                 gtk = p.exchange->gtk();
                 for (auto &other : peers) {
                     if (&other != &p) {
+                        // Without this, a connected agent only notices after
+                        // three minutes without contact.
+                        request_onboarding(other, send);
                         protection.erase(other.active);
                         other.active = {};
                         other.pending = {};
                         other.exchange.reset();
                         other.ctx.reset();
+                        other.retry = Clock::now();
                     }
                 }
             }
@@ -734,6 +754,18 @@ bool Link::receive(const Mac &src, const Mac &dst, Bytes &m, const Send &send)
         return false;
     }
     auto *peer = impl->active_peer(src);
+    if (type == renew) {
+        // Only the controller can seal this for one agent. Group members share
+        // the multicast key, so never accept a multicast Renew.
+        Bytes al;
+        if (!impl->controller && peer && dst == impl->local &&
+            impl->protection.open(src, dst, m) && fields(m, 1, al) &&
+            al == Bytes(src.begin(), src.end())) {
+            peer->last  = now - 180s;
+            peer->retry = now;
+        }
+        return false;
+    }
     if (!peer || !impl->protection.open(src, dst, m) || !permitted(m)) {
         return false;
     }

@@ -24,7 +24,7 @@ if (BUILD_TESTS)
         set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_FLAGS "--coverage -fPIC -O0")
         set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "--coverage")
     endif()
-    target_link_libraries(${PROJECT_NAME} mapfcommon bpl btlvf nbapi gtest_main gmock)
+    target_link_libraries(${PROJECT_NAME} mapfcommon bpl btlvf nbapi mesh_dpp gtest_main gmock)
     if (NOT ENABLE_NBAPI)
         target_sources(${PROJECT_NAME} PRIVATE
             ../../tasks/agent_monitoring_task.cpp
@@ -36,6 +36,7 @@ if (BUILD_TESTS)
     target_include_directories(${PROJECT_NAME}
         PRIVATE
             ${PLATFORM_INCLUDE_DIR}
+            ${CMAKE_SOURCE_DIR}/framework/transport/ieee1905_transport/dpp
         PUBLIC
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     )
