@@ -968,7 +968,9 @@ bool LinkMetricsCollectionTask::send_ap_metric_query_message(
                 continue;
             }
             bssid_query.emplace_back(bssid.mac);
-            if (bssid_list.empty() || bssid_list.find(bssid.mac) != bssid_list.end()) {
+            // The Controller only knows the BSSes advertised in the Topology Response.
+            if (gate::advertised_bss(*radio, bssid) &&
+                (bssid_list.empty() || bssid_list.find(bssid.mac) != bssid_list.end())) {
                 collection.requested.insert(bssid.mac);
             }
         }
