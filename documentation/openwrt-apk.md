@@ -406,12 +406,14 @@ file ordering. Local edits outside the pinned commit do not enter the archive.
 * Channel lookups avoid temporary sets. Scan reports keep a single snapshot
   of the neighbors and stop cleanly if the radio disappears.
 * A client that roams to another agent does not tell its previous access point.
-  Starting with r16, each agent listens for the other agents' association
-  announcements, probes the client and removes its old hostapd entry after three
+  Starting with r16, an agent that receives another node's association
+  announcement probes the client and removes its old hostapd entry after three
   to four seconds without an answer. Otherwise clients left on the previous
   access point cannot reach it until hostapd's inactivity timeout, five minutes
-  by default. Removal sends no frame, so a client that stayed is never disconnected
-  over the air. Look for `Forgot client` in `logread`. Install r16 on every access point.
+  by default. Removal sends no frame over the air. Look for `Forgot client` in
+  `logread`. Install r16 on every access point. This covers roams to or from the
+  node that runs the controller. DPP pairs a remote agent with the controller
+  only, so roams between two remote agents still wait for the hostapd timeout.
 * The agent checks each 802.11k beacon report before reading it. A truncated
   frame contributes no measurements. An empty result can share a frame with
   valid measurements.
