@@ -5,10 +5,12 @@
 #include <bcl/son/steering_config.h>
 #include <tlvf/CmduMessageRx.h>
 #include <tlvf/CmduMessageTx.h>
+#include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
 #include <tlvf/ieee_1905_1/tlvWsc.h>
 #include <tlvf/wfa_map/tlvAgentList.h>
 #include <tlvf/wfa_map/tlvBssConfigurationReport.h>
 #include <tlvf/wfa_map/tlvBssConfigurationResponse.h>
+#include <tlvf/wfa_map/tlvClientAssociationEvent.h>
 #include <tlvf/wfa_map/tlvMetricReportingPolicy.h>
 #include <tlvf/wfa_map/tlvSteeringRequest.h>
 
@@ -59,6 +61,30 @@ inline bool build_agent_list(ieee1905_1::CmduMessageTx &cmdu_tx,
     return true;
 }
 
+// DPP pairs a remote agent with the controller only, so it cannot authenticate
+// the Topology Notification of another remote agent. Repeat the event as our own.
+inline bool build_client_joined(ieee1905_1::CmduMessageTx &cmdu_tx, const sMacAddr &local,
+                                const sMacAddr &client, const sMacAddr &bssid)
+{
+    using Event = wfa_map::tlvClientAssociationEvent;
+    auto header = cmdu_tx.create(0, ieee1905_1::eMessageType::TOPOLOGY_NOTIFICATION_MESSAGE);
+    if (!header) {
+        return false;
+    }
+    // The transport drops a unicast CMDU that asks to be relayed.
+    header->flags().relay_indicator = false;
+    auto al    = cmdu_tx.addClass<ieee1905_1::tlvAlMacAddress>();
+    auto event = cmdu_tx.addClass<Event>();
+    if (!al || !event) {
+        return false;
+    }
+    al->mac()                  = local;
+    event->client_mac()        = client;
+    event->bssid()             = bssid;
+    event->association_event() = Event::CLIENT_HAS_JOINED_THE_BSS;
+    return true;
+}
+
 inline bool allowed_controller_message(ieee1905_1::CmduMessageTx &cmdu_tx, bool scoring_enabled,
                                        uint16_t scoring_mid = 0,
                                        const std::unordered_set<sMacAddr> *pending_radios = nullptr)
@@ -84,6 +110,15 @@ inline bool allowed_controller_message(ieee1905_1::CmduMessageTx &cmdu_tx, bool 
     case Message::BEACON_METRICS_QUERY_MESSAGE:
     case Message::ACK_MESSAGE:
         break;
+    case Message::TOPOLOGY_NOTIFICATION_MESSAGE: {
+        using Event = wfa_map::tlvClientAssociationEvent;
+        auto al     = cmdu_tx.getClass<ieee1905_1::tlvAlMacAddress>();
+        auto event  = cmdu_tx.getClass<Event>();
+        return al && event && event->association_event() == Event::CLIENT_HAS_JOINED_THE_BSS &&
+               !cmdu_tx.getCmduHeader()->flags().relay_indicator &&
+               cmdu_tx.getMessageLength() ==
+                   cmdu_tx.getCmduHeaderLength() + al->getLen() + event->getLen();
+    }
     case Message::AGENT_LIST_MESSAGE: {
         auto list = cmdu_tx.getClass<wfa_map::tlvAgentList>();
         return list && list->number_of_agents() &&

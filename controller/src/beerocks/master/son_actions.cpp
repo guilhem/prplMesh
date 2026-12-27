@@ -7,6 +7,7 @@
  */
 
 #include "son_actions.h"
+#include "openwrt_messages.h"
 
 #include "db/db_algo.h"
 #include "tasks/agent_monitoring_task.h"
@@ -66,6 +67,19 @@ void son_actions::handle_completed_connection(db &database, ieee1905_1::CmduMess
     info->client_mac() = client->mac;
     info->bssid()      = bss->bssid;
     send_cmdu_to_agent(client->al_mac, cmdu_tx, database);
+
+    // Every agent already hears the one that shares our AL address.
+    const auto &local = database.get_local_bridge_mac();
+    if (client->al_mac == local || client->is_bSta()) {
+        return;
+    }
+    for (const auto &entry : database.m_agents) {
+        const auto &al_mac = entry.first;
+        if (al_mac != local && al_mac != client->al_mac &&
+            build_client_joined(cmdu_tx, local, client->mac, bss->bssid)) {
+            send_cmdu_to_agent(al_mac, cmdu_tx, database);
+        }
+    }
 }
 
 bool son_actions::add_station_to_default_location(db &database, std::string client_mac)

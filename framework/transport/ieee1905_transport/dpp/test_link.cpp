@@ -280,6 +280,88 @@ void dynamic_addresses()
     CHECK(agent.active(stranger) && !agent.active(gateway));
     CHECK(a.record() == "dynamic " + c.uri && c.record() == "dynamic " + a.uri);
 }
+
+// One controller and two agents. An agent restart rotates the group key, which
+// must bring the other agent back at once and without another rotation.
+void two_agents()
+{
+    const Mac group{1, 0x80, 0xc2, 0, 0, 0x13};
+    Directory a, b, c;
+    a.pin("fixed", c.uri);
+    b.pin("fixed", c.uri);
+    c.pin("fixed", a.uri);
+    CHECK(update_peer(c.path, "controller", "add", b.uri, "-", "fixed"));
+    Link first(ap, false, a.path, ""), second(stranger, false, b.path, "");
+    Link master(gateway, true, c.path, "");
+    std::deque<Packet> wire;
+    auto from = [&wire](const Mac &src) {
+        return [&wire, src](const Mac &dst, const Bytes &m) { wire.push_back({src, dst, m}); };
+    };
+    // Deliver everything in flight and return the last Renew.
+    auto run = [&](Link &one, bool deliver_renew = true) {
+        Packet seen{};
+        for (int count = 0; !wire.empty(); wire.pop_front()) {
+            CHECK(++count <= 40);
+            auto pkt = wire.front();
+            if (pkt.data[2] == 0 && pkt.data[3] == 0x0a) {
+                CHECK(pkt.src == gateway && pkt.dst == stranger && pkt.data[8] == 0xac);
+                seen = pkt;
+                if (!deliver_renew) {
+                    continue;
+                }
+            }
+            if (pkt.dst == gateway || pkt.dst == group) {
+                CHECK(!master.receive(pkt.src, pkt.dst, pkt.data, from(gateway)));
+            } else {
+                auto &agent = pkt.dst == ap ? one : second;
+                CHECK(!agent.receive(pkt.src, pkt.dst, pkt.data, from(pkt.dst)));
+            }
+        }
+        return seen;
+    };
+    auto works = [&](Link &agent, const Mac &mac) {
+        auto msg = query;
+        CHECK(master.transmit(gateway, mac, msg) && agent.receive(gateway, mac, msg, {}));
+        Bytes discovery{0, 0, 0, 0, 0, 9, 0, 0x80, 1, 0, 6};
+        discovery.insert(discovery.end(), mac.begin(), mac.end());
+        discovery.insert(discovery.end(), {0, 0, 0});
+        CHECK(agent.transmit(mac, group, discovery) &&
+              master.receive(mac, group, discovery, {}));
+    };
+    first.tick(from(ap));
+    CHECK(run(first).data.empty());
+    second.tick(from(stranger));
+    CHECK(run(first).data.empty());
+    works(first, ap);
+    works(second, stranger);
+
+    sleep(1);
+    Link restarted(ap, false, a.path, "");
+    restarted.tick(from(ap));
+    auto request = run(restarted, false);
+    CHECK(!request.data.empty() && master.active(ap) && !master.active(stranger));
+    // A changed, redirected or group copy must not restart onboarding.
+    auto bad = request.data;
+    bad[40] ^= 1;
+    CHECK(!second.receive(gateway, stranger, bad, from(stranger)));
+    bad = request.data;
+    CHECK(!second.receive(gateway, group, bad, from(stranger)));
+    bad = request.data;
+    CHECK(!second.receive(ap, stranger, bad, from(stranger)));
+    second.tick(from(stranger));
+    CHECK(wire.empty());
+
+    auto good = request.data;
+    CHECK(!second.receive(gateway, stranger, good, from(stranger)) && wire.empty());
+    second.tick(from(stranger));
+    CHECK(!wire.empty() && run(restarted).data.empty()); // no second rotation
+    works(restarted, ap);
+    works(second, stranger);
+    sleep(1);
+    CHECK(!second.receive(gateway, stranger, request.data, from(stranger)));
+    second.tick(from(stranger));
+    CHECK(wire.empty());
+}
 } // namespace
 
 int main()
@@ -287,6 +369,7 @@ int main()
     inventory();
     first_use();
     dynamic_addresses();
+    two_agents();
     Directory a, c, wrong;
     const auto state = c.dir + "/state";
     CHECK(!Link(ap, false, a.path, "").ready());

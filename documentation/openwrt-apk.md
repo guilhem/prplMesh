@@ -138,11 +138,12 @@ four-way handshake. BSS responses carry a null SSID and the radio identifier
 only. The agent checks the exact JSON emitted by this fork, rejecting an
 added BSSID, credentials, VLAN settings or other configuration. It advertises
 only eligible local APs. A returning agent triggers rotation of the group
-key. Other remote agents must pair again automatically after the timeout.
+key. The controller then asks the other remote agents to pair again at once.
+An agent that misses this request retries after three minutes without contact.
 
 This DPP-only implementation deliberately retries DPP on timeout instead of
 the WSC fallback in section 5.3.5. It supports neither wireless onboarding
-nor independent in-session group rekey. Use matching builds on the two nodes.
+nor independent in-session group rekey. Use matching builds on all nodes.
 Interoperability with third-party controllers and EasyMesh certification
 have not been established.
 
@@ -411,9 +412,12 @@ file ordering. Local edits outside the pinned commit do not enter the archive.
   to four seconds without an answer. Otherwise clients left on the previous
   access point cannot reach it until hostapd's inactivity timeout, five minutes
   by default. Removal sends no frame over the air. Look for `Forgot client` in
-  `logread`. Install r16 on every access point. This covers roams to or from the
-  node that runs the controller. DPP pairs a remote agent with the controller
-  only, so roams between two remote agents still wait for the hostapd timeout.
+  `logread`. Install r16 on every access point.
+* Starting with r17, the controller repeats a remote agent's announcement to the
+  other remote agents, which cannot authenticate each other. Roams between any
+  two access points then remove the old entry. When an agent restarts, the
+  controller also asks the other agents to pair again at once after it rotates
+  the group key. Install r17 on the controller and every agent.
 * The agent checks each 802.11k beacon report before reading it. A truncated
   frame contributes no measurements. An empty result can share a frame with
   valid measurements.
